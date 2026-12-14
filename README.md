@@ -42,6 +42,7 @@ ln -sf ~/Agy-usage/agy-watch ~/.local/bin/agy-watch
 | --- | --- |
 | `./agy-watch` or `./agy-watch status` | Shows your latest saved summary and quota without going online |
 | `./agy-watch refresh` | Checks live quota, scans local Antigravity SQLite logs, and updates `report.html`, `FINDINGS.md`, and CSVs |
+| `./agy-watch publish` | Runs `refresh`, copies the fresh snapshot into `examples/`, and pushes only `examples/` to update GitHub Pages |
 | `./agy-watch open` | Opens `report.html` in your browser (`termux-open` on Android, `open` on macOS, `xdg-open` on Linux) |
 
 Optional refresh flags:

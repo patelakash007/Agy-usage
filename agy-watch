@@ -12,6 +12,38 @@ case "${1:-status}" in
     shift
     exec python3 -B "$root/check_usage.py" "$@"
     ;;
+  publish)
+    shift
+    python3 -B "$root/check_usage.py" "$@"
+    if [ ! -s "$root/report.html" ]; then
+      echo "Refresh did not produce report.html; skipping publish." >&2
+      exit 1
+    fi
+    if [ ! -d "$root/.git" ]; then
+      echo "Not a git repository: $root" >&2
+      exit 1
+    fi
+    mkdir -p "$root/examples"
+    files=""
+    for f in report.html FINDINGS.md history.csv daily_history.csv cap_history.csv; do
+      if [ -f "$root/$f" ]; then
+        cp "$root/$f" "$root/examples/$f"
+        files="$files examples/$f"
+      fi
+    done
+    cd "$root"
+    # shellcheck disable=SC2086
+    git add -- $files
+    if git diff --cached --quiet -- $files; then
+      echo "Public demo is already up to date."
+      exit 0
+    fi
+    stamp="$(date '+%Y-%m-%d %H:%M')"
+    # shellcheck disable=SC2086
+    git commit --only -m "Update public demo snapshot ($stamp)" -- $files
+    git push origin HEAD
+    echo "Published! Live GitHub Pages will update in ~30 seconds."
+    ;;
   open)
     if [ ! -s "$root/report.html" ]; then
       echo "Run agy-watch refresh first." >&2
@@ -41,7 +73,7 @@ case "${1:-status}" in
     echo "Update with agy-watch refresh · View charts with agy-watch open"
     ;;
   help|--help|-h)
-    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] | open]"
+    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] | publish | open]"
     ;;
   *)
     echo "Use agy-watch --help." >&2

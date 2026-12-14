@@ -70,7 +70,7 @@ If the user ever asks to recheck live quota caps or hidden model weights:
 | `index.html`, `examples/` | Public live showcase (`report.html`, `FINDINGS.md`, CSVs, light/dark phone PNGs) served at `https://patelakash007.github.io/Agy-usage/` |
 
 - **Local runtime files (gitignored):** `/history.csv`, `/daily_history.csv`, `/cap_history.csv`, `/report.html`, `/FINDINGS.md`, and `/archive/` stay local on the user's device so cloning starts clean for others.
-- **Updating the live demo (`examples/`):** Updating `examples/` (and pushing to GitHub Pages) is free and welcome whenever refreshing/updating the UI or when the user asks to publish fresh results — always verify zero secrets or chat text before pushing.
+- **Updating the live demo (`examples/`):** Run `agy-watch publish` (refreshes local data, copies only the 5 snapshot files into `examples/`, commits with `--only` so uncommitted code edits are never pushed by accident, and pushes to GitHub Pages). Always verify zero secrets or chat text before publishing.
 
 ---
 
