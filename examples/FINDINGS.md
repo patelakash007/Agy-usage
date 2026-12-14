@@ -1,0 +1,148 @@
+# Antigravity usage on this phone
+
+Updated 2026-12-15 03:17:59 local time · CLI 1.5.30 · 31 saved quota readings
+
+## At a glance
+
+- **Status:** No confirmed limit change (isolated mismatch) — This check didn't line up cleanly with phone logs — often from Cloud Agents, a reset, or brief meter lag. Wait for a repeat before worrying.
+- **Quota left:** Gemini 43.0% 5h (Dec 15, 05:46 (in 2h 28m)) · 80.6% week (Dec 21, 03:07 (in 5d 23h)) | Claude & GPT 60.4% 5h (Dec 15, 05:47 (in 2h 29m)) · 62.8% week (Dec 18, 23:31 (in 3d 20h))
+- **Value & cache:** 407.00M tokens · $223.52 API value ($379/mo pace = 18.9× $20 plan) · 91.9% cache saved $975.37 (5.4× budget stretch)
+- **Most-used models:** Gemini 4 Neon (High) alone would use 82% of a week at your recent pace and 100% of five hours at your busiest burst (heavy sessions can exceed limits). | Gemini 4 Neon (Medium) alone would use 52% of a week at your recent pace and 64% of five hours at your busiest burst (fits comfortably).
+- **What changed:** Gemini usage went from $65.65 to $99.96 (+52.3%): you made 18.3% more calls (1,570 → 1,857) and each call cost 28.7% more on average ($0.0418 → $0.0538), while caching actually improved (90.7% → 93.8%).
+
+## 1. Live quota & status
+
+| Pool | 5 hours left | Week left | Comparable checks |
+| --- | ---: | ---: | ---: |
+| Gemini | 43.04% | 80.63% | 16 |
+| Claude & GPT | 60.44% | 62.80% | 2 |
+
+Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and ~$4.45/week (2:1).
+
+<!-- end quick status -->
+
+### Latest check notes
+
+- Gemini 5h vs weekly ratio was 2.39:1 (usually 4.00:1) — single checks can reflect temporary meter lag or Cloud Agent usage.
+- Gemini implied weekly cap ($75.76) differed from $120 — check again before concluding a change.
+- 3P limits not re-checked yet — waiting for a bit more phone usage before the next reset.
+
+### What changed & why
+
+- Gemini usage went from $65.65 to $99.96 (+52.3%): you made 18.3% more calls (1,570 → 1,857) and each call cost 28.7% more on average ($0.0418 → $0.0538), while caching actually improved (90.7% → 93.8%).
+- Claude & GPT usage went from $4.62 to $1.68 (-63.6%): you made 58.8% fewer calls (165 → 68) and each call cost 11.7% less on average ($0.0280 → $0.0247), while cache hit rate fell (90.9% → 79.1%).
+- Gemini 4 Hydrogen (High) averaged +63.3% average cost per call versus the previous week (244 → 55 calls).
+- Gemini 4 Hydrogen (High) averaged +43.5% thinking tokens per call versus the previous week (244 → 55 calls).
+- Claude Opus 5.5 (Medium) averaged -50.8% average cost per call versus the previous week (30 → 22 calls).
+
+### Will my usual pace fit each model?
+
+- Gemini 4 Neon (High) alone would use 82% of a week at your recent pace and 100% of five hours at your busiest burst (heavy sessions can exceed limits).
+- Gemini 4 Neon (Medium) alone would use 52% of a week at your recent pace and 64% of five hours at your busiest burst (fits comfortably).
+- Gemini 4 Hydrogen (High) alone would use 42% of a week at your recent pace and 52% of five hours at your busiest burst (fits comfortably).
+- Claude Sonnet 5.5 (Medium) alone would use 832% of a week at your recent pace and 513% of five hours at your busiest burst (weekly pace exceeds limit).
+
+### Value & caching
+
+- Your 30-day pace is $378.85 at API rates (18.9× the $20/mo reference plan).
+- Retained local usage ($223.52) equals 11.2 months of a $20 plan at API rates.
+- Output + thinking is just 1.48% of your tokens, but 37.6% of estimated cost.
+- Caching stretched your budget by about 5.36× (estimated cost fell from $1,198.89 to $223.52, saving $975.37).
+- 15–30 min: 14 of 16 follow-ups reused cached input.
+- 30–60 min: 2 of 5 follow-ups reused cached input.
+- After a model or effort switch: 7 of 29 follow-ups reused cached input.
+- Staying on the same model reused 93.2% of input vs. 13.4% after switching models or effort.
+
+## 2. Usage in retained conversations
+
+| Period | Calls | Tokens | Cache hit | Gemini | Claude & GPT | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Since 2026-11-27 | 4,997 | 406,998,217 | 91.91% | $212.95 | $10.57 | $223.52 |
+| Last 5 hours | 342 | 51,522,046 | 96.28% | $17.01 | $0.89 | $17.90 |
+| Last 7 days | 1,925 | 202,722,510 | 93.63% | $99.96 | $1.68 | $101.64 |
+| Last 30 days | 4,997 | 406,998,217 | 91.91% | $212.95 | $10.57 | $223.52 |
+
+| Token type | Tokens | Estimated cost |
+| --- | ---: | ---: |
+| Fresh input | 32,435,711 | $87.95 |
+| Cached input | 368,520,621 | $51.54 |
+| Thinking | 2,428,705 | $34.22 |
+| Visible output | 3,613,180 | $49.81 |
+
+Estimated cache savings: **$975.37**. Reference rates: [9c0ba90f3b53f93d.json](archive/rates/9c0ba90f3b53f93d.json). Open [the dashboard](report.html) for charts or [the guide](README.md) for commands.
+
+<!-- end automatic summary -->
+
+## 3. Earlier caching observations
+
+These notes describe prior experiments and percentages as of December 12, 2026. Cache behavior and pricing may change across models and CLI versions.
+
+1. **The Neon reference rate gives a 95% discount on cached input.**
+   - Example on **Gemini 4 Neon** (`$3.00` fresh in / `$0.15` cache hit / `$15.00` output + thinking per 1M tokens): your `91.10%` cache hit rate cuts total spend by nearly **80%**.
+2. **Fresh cache misses (`40.4%`) and Output + Thinking (`38.4%`) together drive `78.8%` of your spend.**
+   - Per token, **output + hidden thinking** are by far the most expensive (`$15/M` on Neon = **5×** fresh input and **100×** cached reads — just `1.62%` of your tokens eat `38.4%` of your quota).
+   - **Neon Medium vs. Neon High:** Same per-token price, but **Neon Medium averaged about one-third less per call** in that sample. Thinking and prompt size both differed.
+3. **Earlier tests saw reuse around 28 minutes. Changing models can reduce reuse.**
+   - See the dashboard for observed reuse after different breaks. There is no guaranteed expiry time in these records.
+   - Switching models on a giant conversation (e.g., `Orchestrator` → `Neon High` at 448k context) triggers a full cold-start re-read (`~$1.34` in one turn). For quick follow-ups like `git push`, open a fresh chat or stay on the same model.
+4. **Flash / Flash-Lite sub-agents start with a cold cache.**
+   - Spawning sub-agents just to read files doesn't share your main chat's warm cache, so it isn't a reliable quota saver.
+5. **The earlier plugin test found no measurable impact.**
+   - Tested and confirmed your installed plugins had zero negative impact on cache hit rate.
+6. **Remote usage may affect the same quota.**
+   - Cloud runs don't write local transcripts to Termux. Other possible causes of a gap include missing records, timing differences and changed rates.
+7. **No banked resets (yet).**
+   - Resets are automatic on the 5-hour and weekly schedules. Note from Google's API response: the **weekly cap (`$120`)** is tied directly to your tier, while the **5-hour cap (`$30`)** smooths global demand.
+
+---
+
+## 4. Prior experiment log
+
+The entries below preserve the earlier findings. The saved CSV begins on December 12 at 17:08 IST and cannot independently establish the earlier results.
+
+| Date (2026) | What Was Tested | Previously reported result |
+| :--- | :--- | :--- |
+| **Nov 27–28** | First live `/usage` checks + cache billing audit | Proved cache hits are ~95% discounted (not `$0`), and Gemini pool was already `1:4` from day one. |
+| **Nov 29** | Live decimal-precision meter check (5h vs. weekly drop) + plugin & sub-agent tests | Confirmed `4.00006×` ratio (`$30 / $120`); plugins don't hurt cache; sub-agents start cold. |
+| **Dec 1** | Hydrogen vs. Neon cache longevity benchmark | Confirmed `1:4` ratio on Hydrogen too; Hydrogen Medium/High shares the `$120/wk` Gemini pool at `$1.50 / $0.075 / $7.50`. |
+| **Dec 3** | Tested X rumor of `1:2 → 1:4` quota nerf | **Debunked:** Gemini pool was always `1:4` (`$30/$120`); Third-Party (3P) Claude/GPT pool was always `1:2` (`~$2.22/~$4.45`). |
+| **Dec 5–6** | Post-reset live checks + 9-day Neon Medium replay | Verified `$30.00 / 5h` and `$120.00 / wk` exact to the penny after weekly reset; zero nerf. |
+| **Dec 9–10** | Heavy Neon High repo audit (`$7.01` in 1 hour) + repeat checks | Exact `1:4` drop (`-23.37%` 5h / `-5.84%` wk = `$7.01`); caught `$1.34` cold-start cost from mid-chat model switch. |
+| **Dec 12** | 6-turn isolated Neon Medium benchmark (`agy usage --json` per turn) | Matched `$30.0000 / 5h` and `$120.0000 / wk` (`4.0000 : 1`) to **`$0.000000` error** across Turns 2–6, including Turn 6 cache pass-through. |
+
+---
+
+## 5. Where Your Raw Data Lives on This Device
+
+You never need to copy raw logs into this folder — `check_usage.py` reads them directly:
+- **Live Quota (0 tokens):** `agy usage --json` *(only source of live remaining % and reset times — not saved to disk by Antigravity)*
+- **Exact Token + Thinking + Cache DBs:** `~/.gemini/antigravity-cli/conversations/*.db` (`gen_metadata` + `steps.metadata`)
+- **Chat & Sub-Agent Index:** `~/.gemini/antigravity-cli/conversation_summaries.db`
+- **Readable JSONL Transcripts:** `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` *(has input/cache/output, omits thinking split)*
+
+---
+
+## 6. Future Analysis Playbook (How to Spot Any Change)
+
+### Manual checks
+
+See [the guide](README.md) for the commands. To refresh immediately, run
+```bash
+python3 ~/Agy-usage/check_usage.py
+```
+- Refreshes `report.html` (open in your Android browser for the mobile dashboard).
+- When all four fractions are valid, appends a timestamped row to `history.csv` (preserves lifetime totals even if you delete old chats later).
+- Automatically flags a yellow alert banner if the **CLI version**, **available models**, **unpriced new models**, **rolling 7d / baseline cache hit rate**, **live quota check**, **DB scan errors**, **same-window `4:1` / `2:1` drain ratios**, or **implied dollar caps** (catching proportional cap/price nerfs!) drift.
+- Optional flags: `--changelog` (check Google's latest changelog headings), `--paid-inr 489` (show custom bundle multiple), `--no-log` (refresh HTML without adding a CSV row).
+
+Cap checks require two readings with enough activity in the same reset windows. Weekly runs alone cannot establish the drain ratio. Run the checker before and after normal usage within one five-hour window. Run `python3 -m unittest -v` in this directory for offline tests.
+
+### December 12 reference rates per million tokens ( `Fresh In / Cache Hit / Output+Thinking`)
+- **Gemini 4 Neon** (High / Medium / XHigh / Orchestrator): `$3.00 / $0.15 / $15.00`
+- **Gemini 4 Hydrogen** (High / Medium / Low / Flash-worker): `$1.50 / $0.075 / $7.50`
+- **Gemini 4 Carbon / Argon** (and Orchestrators): `$4.00 / $0.20 / $20.00`
+- **Gemini 3.8 Flash:** `$0.50 / $0.05 / $3.00` · **Gemini 3.5 Flash Lite:** `$0.10 / $0.01 / $0.40`
+- **Claude Opus 5.5:** `$4.00 / $0.20 / $20.00` · **Claude Sonnet 5.5:** `$2.00 / $0.10 / $10.00` · **GPT-OSS 120B:** `$0.15 / $0.015 / $0.60`
+
+### Paste This Into Any Future Chat If Something Feels Off
+> Read `~/Agy-usage/FINDINGS.md` and `~/Agy-usage/history.csv`, run `python3 ~/Agy-usage/check_usage.py --changelog`, and verify with a quick live `agy usage --json` before/after check whether my `$30 / 5h` and `$120 / week` (`1:4`) Gemini caps, cache pass-through, or thinking ratio have changed.

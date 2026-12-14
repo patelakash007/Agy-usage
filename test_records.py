@@ -1,0 +1,440 @@
+import json
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import insights
+import records
+import check_usage as tracker
+
+
+class RecordsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.enterContext(patch.object(records, "ROOT", self.root))
+
+    def rows(self):
+        with (self.root / "daily_history.csv").open() as f:
+            return list(csv.DictReader(f))
+
+    def test_ten_day_gap(self):
+        usage = {"calls": 1, "total": 30, "cost": .15}
+        records.daily({"2026-12-01": usage}, "2026-12-01 10:00:00", "v1")
+        records.daily({"2026-12-08": usage}, "2026-12-11 10:00:00", "v2")
+        rows = self.rows()
+        self.assertEqual(len(rows), 11)
+        self.assertEqual([int(r["calls"]) for r in rows], [1]+[0]*6+[1]+[0]*3)
+        self.assertEqual(rows[0]["rate_id"], "v1")
+        self.assertFalse((self.root / "history.csv").exists())
+
+    def test_preserve_prices_and_revisions(self):
+        day = "2026-12-01"
+        for version, count, cost in (("a",1,1), ("b",1,3), ("c",2,6)):
+            records.daily({day: dict(calls=count, total=count, cost=cost)}, day+" 01:00:00", version)
+            if version == "b":
+                self.assertEqual(float(self.rows()[0]["cost"]), 1)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.rows()[0]["calls"], "2")
+        self.assertEqual(len(list(self.root.rglob("*.json"))), 1)
+
+    def test_caps_and_exclusions(self):
+        a = dict(timestamp_local="a", gemini_5h_reset="same", gemini_weekly_reset="same",
+                 gemini_5h_rem=1, gemini_weekly_rem=1, lifetime_gemini_usd=20, rate_id="a")
+        b = dict(a, timestamp_local="b", gemini_5h_rem=.9, gemini_weekly_rem=.975,
+                 lifetime_gemini_usd=23)
+        p, = records.comparisons([a, b])
+        self.assertEqual((p["cap_5h"],p["cap_weekly"]), (30,120))
+        for change in (dict(rate_id="b"),dict(quality="partial"),dict(gemini_5h_reset="new"),
+                       dict(gemini_weekly_rem=1),dict(gemini_5h_rem=0),dict(lifetime_gemini_usd=10)):
+            self.assertFalse(list(records.comparisons([a, dict(b, **change)])))
+        self.assertIn("Waiting", records.trend_html([p], tracker.CAPS))
+
+    def test_findings_keep_notes(self):
+        f = self.root / "FINDINGS.md"
+        f.write_text("My experiments")
+        quota = dict.fromkeys(tracker.CAPS)
+        for stamp in ("old", "new"):
+            records.findings(stamp, "1", quota, tracker.agg([]), [], "today", [], [], [], "v", tracker.CAPS)
+        self.assertEqual(f.read_text().count("My experiments"), 1)
+        self.assertIn("Updated new", f.read_text())
+        self.assertNotIn("Updated old", f.read_text())
+
+
+class AnalysisTests(unittest.TestCase):
+    def call(self, ts=0, cid="a", name="Gemini 4 Neon (Medium)", fresh=100, cached=900):
+        rec = tracker._build_call_record(ts,cid,False,name,"",{2:fresh,5:cached,3:100,9:40,10:60},100000)
+        rec["timed"] = True
+        return rec
+
+    def test_cost_explanation_reconciles(self):
+        old = tracker.agg([self.call()])
+        new = tracker.agg([self.call(fresh=500),self.call(cached=0)])
+        parts = dict(insights.drivers(old,new))
+        self.assertAlmostEqual(sum(parts.values()),new["cost"]-old["cost"])
+        self.assertAlmostEqual(parts["call volume"],old["cost"])
+        self.assertAlmostEqual(parts["thinking per call"],0)
+
+    def test_cache_repricing(self):
+        calls = [self.call(), self.call(name="Gemini 4 Hydrogen")]
+        prices = dict(insights.cache_scenarios(calls))
+        self.assertAlmostEqual(prices[0],tracker.agg(calls)["cost_uncached"])
+        self.assertAlmostEqual(prices[90],tracker.agg(calls)["cost"])
+        self.assertAlmostEqual(prices[100],(.15+.075)*.001+(15+7.5)*.0001)
+
+    def test_gaps_and_context(self):
+        calls = [self.call(),self.call(30,cid="b"),self.call(300),self.call(600,name="Claude Opus 5.5"),
+                 self.call(900)]
+        calls[-1]["timed"] = False
+        data = insights.reuse_groups(calls)
+        self.assertEqual(len(data["Context ≥100k"]),5)
+        self.assertEqual(len(data["5–15 min"]),1)
+        self.assertEqual(len(data["After a model or effort switch"]),1)
+        self.assertEqual(len(data["Unchanged model and effort"]),1)
+
+    def test_peaks_and_partial_week(self):
+        calls = [self.call(t) for t in (0,1,18000)]
+        self.assertEqual(insights.max_count(calls,18000),2)
+        self.assertFalse(insights.weekly(calls,18001,tracker.agg)[2])
+        self.assertTrue(insights.weekly(calls,14*86400,tracker.agg)[2])
+
+    def test_prevent_idle_cross_window_comparison(self):
+        a = {"timestamp_local":"2026-12-01 10:00:00","3p_5h_rem":"1.00000000",
+             "3p_weekly_rem":.9,"3p_weekly_reset":"a","lifetime_3p_usd":1}
+        b = dict(a,timestamp_local="2026-12-01 15:00:00",lifetime_3p_usd=1.222)
+        b.update({"3p_5h_rem":.9,"3p_weekly_rem":.85,"3p_5h_reset":"b"})
+        self.assertFalse(list(records.comparisons([a,b])))
+        self.assertFalse(tracker.detect_changes(a,b,quota={"ok":True})[2])
+        b["timestamp_local"]="2026-12-01 11:00:00"
+        self.assertEqual(len(list(records.comparisons([a,b]))),1)
+        self.assertEqual(tracker.detect_changes(a,b,quota={"ok":True})[2],["3P"])
+
+    def test_weekly_check_across_short_reset(self):
+        a = dict(gemini_5h_rem=1,gemini_weekly_rem=1,gemini_weekly_reset="w",
+                 gemini_5h_reset="x",lifetime_gemini_usd=100)
+        b = dict(a,gemini_5h_reset="y",gemini_weekly_rem=.9,lifetime_gemini_usd=106)
+        notes, alert, verified = tracker.detect_changes(a,b,quota={"ok":True})
+        self.assertTrue(alert)
+        self.assertFalse(verified)
+        self.assertIn("weekly only"," ".join(notes))
+
+    def test_discount_sensitivity(self):
+        a = dict(gemini_5h_rem=1,gemini_weekly_rem=1,gemini_weekly_reset="w",
+                 gemini_5h_reset="x",lifetime_gemini_usd=100,gemini_cache_usd=1,gemini_discount_usd=19)
+        b = dict(a,gemini_weekly_rem=.975,gemini_5h_rem=.9,lifetime_gemini_usd=102.5,
+                 gemini_cache_usd=2,gemini_discount_usd=38)
+        notes, alert, verified = tracker.detect_changes(a,b,quota={"ok":True})
+        self.assertTrue(alert)
+        self.assertFalse(verified)
+        self.assertIn("92.5%"," ".join(notes))
+
+    def test_reprice_same_calls(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            old={"patterns":[["gemini 4 neon",[2,.15,15],"gemini"]],"exact":{}}
+            records.save(root/"archive/rates/abc.json",json.dumps(old))
+            msg=insights.repricing([self.call(fresh=1000000)],"abc","def",root)
+            self.assertIn("+1.00 USD", msg)
+
+    def test_empty_and_escaped(self):
+        a=insights.analyze([],{},[],0,tracker.agg,tracker.CAPS,0,None,85)
+        self.assertIn("No observations",a["score"])
+        self.assertNotIn("<script>",insights.table(["Name"],[["<script>"]]))
+
+
+class QuotaRegressionTests(unittest.TestCase):
+    @staticmethod
+    def sample(i, price=.06):
+        return dict(timestamp_local=f"2026-12-12 10:{i:02}:00", rate_id="abc",
+                    gemini_5h_rem=1-i*.004, gemini_weekly_rem=1-i*.001,
+                    gemini_5h_reset="short", gemini_weekly_reset="week",
+                    lifetime_gemini_usd=10+i*price)
+
+    def check(self, rows):
+        return tracker.detect_changes(rows[-2], rows[-1], quota={"ok": True}, history=rows[:-1])
+
+    def test_ten_small_drops(self):
+        rows = [self.sample(i) for i in range(11)]
+        notes, alert, checked = self.check(rows)
+        self.assertTrue(alert)
+        self.assertFalse(checked)
+        self.assertIn("$15.00/5h", " ".join(notes))
+        points = list(records.comparisons(rows))
+        self.assertEqual(len(points), 5)
+        self.assertTrue(all((p["cap_5h"],p["cap_weekly"]) == (15,60) for p in points))
+        self.assertEqual(self.check([self.sample(i,.12) for i in range(11)])[1:], (False,["Gemini"]))
+
+    def test_reset_rate_partial_or_drop_breaks_chain(self):
+        for change in (dict(rate_id="def"), dict(gemini_5h_reset="new"),
+                       dict(gemini_weekly_reset="new"), dict(quality="partial"),
+                       dict(lifetime_gemini_usd=9), dict(gemini_weekly_rem="")):
+            rows = [self.sample(0),dict(self.sample(1),**change),self.sample(2)]
+            self.assertFalse(list(records.comparisons(rows)))
+            self.assertEqual(records.comparison_start(rows[:-1],rows[1],rows[-1],"gemini"),rows[1])
+
+    def test_flat_meters(self):
+        a = self.sample(0)
+        rows = [dict(a, lifetime_gemini_usd=10+i*.06) for i in range(4)]
+        self.assertFalse(self.check(rows[:2])[1])
+        notes, alert, checked = self.check(rows)
+        self.assertTrue(alert)
+        self.assertFalse(checked)
+        self.assertIn("stayed flat", " ".join(notes))
+        self.assertFalse(list(records.comparisons(rows)))
+        self.assertFalse(self.check([a,dict(a,lifetime_gemini_usd=15,gemini_5h_reset="new")])[1])
+
+    def test_exhaustion_keeps_other_meter(self):
+        a = self.sample(0)
+        for field, other in (("gemini_5h_rem","weekly"),("gemini_weekly_rem","five-hour")):
+            b = dict(self.sample(10,.12), **{field:0})
+            notes, alert, checked = self.check([a,b])
+            self.assertFalse(alert)
+            self.assertFalse(checked)
+            self.assertIn(other+" only", " ".join(notes))
+            self.assertFalse(list(records.comparisons([a,b])))
+            self.assertTrue(self.check([a,dict(b,lifetime_gemini_usd=10.6)])[1])
+        both = dict(self.sample(10),gemini_weekly_rem=0,gemini_5h_rem=0)
+        self.assertEqual(self.check([a,both])[1:],(False,[]))
+
+    def test_chart_boundary(self):
+        first = list(records.comparisons([self.sample(0),self.sample(2)]))[0]
+        second = dict(first,rate_id="def")
+        html = records.trend_html([first,second],tracker.CAPS)
+        self.assertNotIn("<polyline",html)
+        self.assertIn("New reference rates",html)
+        self.assertIn("Price set",html)
+        self.assertEqual(records.trend_html([first,first],tracker.CAPS).count("<polyline"),2)
+
+    def test_bad_wire_data_is_not_silently_accepted(self):
+        for tail in (b"\x12\x14\x01",b"\x11\x01",b"\x15\x00",b"\x00\x00",
+                     b"\x0f", b"\x08"+b"\xff"*9+b"\x02"):
+            with self.assertRaises(ValueError):
+                tracker._decode_shallow(b"\x08\x05"+tail)
+        self.assertEqual(tracker._decode_shallow(b"\x08\x05"),[(1,"v",5)])
+
+    def test_bad_database_rows_counted(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tracker,"AGY_DIR",tmp):
+            folder = Path(tmp) / "conversations"
+            folder.mkdir()
+            db = sqlite3.connect(folder / "demo.db")
+            db.executescript("""
+                CREATE TABLE steps(idx INTEGER, metadata BLOB);
+                CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
+                INSERT INTO steps VALUES(0, X'0805121401');
+                INSERT INTO gen_metadata VALUES(0, X'0A03220180');
+            """)
+            db.close()
+            calls, _, diag = tracker.scan_all_calls({})
+            self.assertEqual(calls,[])
+            self.assertEqual(diag["row_errors"],2)
+            self.assertTrue(tracker.detect_changes(None,{},quota={"ok":True},scan_diag=diag)[1])
+
+    def test_unkeyed_call_not_double_counted(self):
+        import sqlite3
+        def varint(n):
+            out = bytearray()
+            while True:
+                b = n & 0x7F
+                n >>= 7
+                if n:
+                    out.append(b | 0x80)
+                else:
+                    out.append(b)
+                    return bytes(out)
+        def pb_varint(fn, val):
+            return varint((fn << 3) | 0) + varint(val)
+        def pb_bytes(fn, data):
+            return varint((fn << 3) | 2) + varint(len(data)) + data
+
+        # Usage blob with NO field 7 (rid): enum=1532 (Neon High), in=1000, out=200, cache=5000
+        usage_dup = pb_varint(1, 1532) + pb_varint(2, 1000) + pb_varint(3, 200) + pb_varint(5, 5000)
+        usage_only = pb_varint(1, 1532) + pb_varint(2, 300) + pb_varint(3, 50) + pb_varint(5, 0)
+        step_meta_dup = pb_bytes(9, usage_dup)
+        step_meta_only = pb_bytes(9, usage_only)
+        inner = pb_bytes(4, usage_dup) + pb_bytes(19, b"gemini-4-neon") + pb_bytes(21, b"Gemini 4 Neon (High)")
+        gm_data = pb_bytes(1, inner)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tracker, "AGY_DIR", tmp):
+            folder = Path(tmp) / "conversations"
+            folder.mkdir()
+            db = sqlite3.connect(folder / "conv1.db")
+            db.executescript("""
+                CREATE TABLE steps(idx INTEGER, metadata BLOB);
+                CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
+            """)
+            db.execute("INSERT INTO steps VALUES(0, ?)", (step_meta_dup,))
+            db.execute("INSERT INTO steps VALUES(1, ?)", (step_meta_only,))
+            db.execute("INSERT INTO gen_metadata VALUES(0, ?)", (gm_data,))
+            db.commit()
+            db.close()
+            calls, _, diag = tracker.scan_all_calls({})
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(diag["steps_only_calls"], 1)
+            self.assertEqual(sum(c["fresh_in"] for c in calls), 1300)
+
+    def test_quota_increase_in_same_window_is_not_cut_alert(self):
+        a = dict(timestamp_local="2026-12-15 01:00:00", rate_id="abc",
+                 gemini_5h_rem=0.80, gemini_weekly_rem=0.90,
+                 gemini_5h_reset="short", gemini_weekly_reset="week",
+                 lifetime_gemini_usd=100.0)
+        b = dict(a, timestamp_local="2026-12-15 01:10:00",
+                 gemini_5h_rem=0.95, gemini_weekly_rem=0.89,
+                 lifetime_gemini_usd=100.5)
+        notes, alert, verified = tracker.detect_changes(a, b, quota={"ok": True}, history=[a])
+        self.assertFalse(alert)
+        self.assertFalse(verified)
+        self.assertIn("early reset or quota adjustment", " ".join(notes))
+
+    def test_verdict_distinguishes_isolated_vs_repeated_shifts(self):
+        quota = {"ok": True}
+        # Opposite-direction hiccups (like Dec 15) should NOT escalate to repeated shift warning.
+        mixed = [
+            dict(pool="gemini", rate_id="r1", cap_5h=10.7, cap_weekly=188.0, ratio=17.5),
+            dict(pool="gemini", rate_id="r1", cap_5h=34.8, cap_weekly=128.1, ratio=3.68),
+        ]
+        level, title, _ = records.verdict(quota, True, [], mixed, tracker.CAPS, rate_id="r1")
+        self.assertEqual(level, "info")
+        self.assertIn("No confirmed limit change", title)
+
+        # Two consecutive same-direction lower caps SHOULD escalate to warn.
+        repeated = [
+            dict(pool="gemini", rate_id="r1", cap_5h=20.0, cap_weekly=80.0, ratio=4.0),
+            dict(pool="gemini", rate_id="r1", cap_5h=19.5, cap_weekly=78.0, ratio=4.0),
+        ]
+        level2, title2, _ = records.verdict(quota, True, [], repeated, tracker.CAPS, rate_id="r1")
+        self.assertEqual(level2, "warn")
+        self.assertIn("Repeated limit shift", title2)
+
+        # Two consecutive single-limit increases should also be caught symmetrically.
+        higher_5h = [
+            dict(pool="gemini", rate_id="r1", cap_5h=40.0, cap_weekly=120.0, ratio=3.0),
+            dict(pool="gemini", rate_id="r1", cap_5h=42.0, cap_weekly=120.0, ratio=2.86),
+        ]
+        level3, title3, _ = records.verdict(quota, True, [], higher_5h, tracker.CAPS, rate_id="r1")
+        self.assertEqual(level3, "warn")
+        self.assertIn("Repeated limit shift", title3)
+
+    def test_workload_is_model_neutral(self):
+        calls = [
+            tracker._build_call_record(i * 70000, "c", False, "Gemini 4 Hydrogen (High)", "gemini-4-hydrogen",
+                                       {2: 50000, 5: 450000, 3: 5000})
+            for i in range(12)
+        ]
+        for c in calls:
+            c["timed"] = True
+        ms = tracker.agg(calls)
+        ms["pool"], ms["known_price"] = "gemini", True
+        html, notes = insights.workload(calls, {"2026-12-01": ms, "2026-12-09": ms},
+                                        tracker.CAPS, [("Gemini 4 Hydrogen (High)", ms)], calls, 12 * 70000)
+        self.assertTrue(any("Gemini 4 Hydrogen (High)" in n for n in notes))
+        self.assertIn("Your most-used models", html)
+
+    def test_cloud_agent_does_not_poison_next_phone_check(self):
+        # Check 0 -> Check 1: Cloud Agent drains 10% of 5h / 2.5% of weekly with $0 on phone.
+        # Check 1 -> Check 2: Normal $3 phone work drains another 10% / 2.5%.
+        # Must NOT combine Check 0 -> Check 2 into a false $15/5h halved-cap reading.
+        c0 = dict(timestamp_local="2026-12-15 01:00:00", rate_id="r1",
+                  gemini_5h_rem=1.0, gemini_weekly_rem=1.0,
+                  gemini_5h_reset="s1", gemini_weekly_reset="w1", lifetime_gemini_usd=100.0)
+        for phone_noise in (0.0, 0.02):
+            c1 = dict(c0, timestamp_local="2026-12-15 01:15:00",
+                      gemini_5h_rem=0.90, gemini_weekly_rem=0.975,
+                      lifetime_gemini_usd=100.0 + phone_noise)
+            c2 = dict(c1, timestamp_local="2026-12-15 01:30:00",
+                      gemini_5h_rem=0.80, gemini_weekly_rem=0.950,
+                      lifetime_gemini_usd=103.0 + phone_noise)
+            pts = list(records.comparisons([c0, c1, c2]))
+            self.assertEqual(len(pts), 1)
+            self.assertEqual((pts[0]["start"], pts[0]["end"]), (c1["timestamp_local"], c2["timestamp_local"]))
+            self.assertAlmostEqual(pts[0]["cap_5h"], 30.0, places=2)
+            self.assertAlmostEqual(pts[0]["cap_weekly"], 120.0, places=2)
+            notes, alert, verified = tracker.detect_changes(c1, c2, quota={"ok": True}, history=[c0, c1])
+            self.assertFalse(alert, notes)
+            self.assertEqual(verified, ["Gemini"])
+
+        # Small real 3P phone calls ($0.03 + $0.03) should still accumulate normally.
+        p0 = dict(timestamp_local="2026-12-15 01:00:00", rate_id="r1",
+                  **{"3p_5h_rem": 1.0, "3p_weekly_rem": 1.0, "3p_5h_reset": "s1", "3p_weekly_reset": "w1", "lifetime_3p_usd": 10.0})
+        p1 = dict(p0, timestamp_local="2026-12-15 01:10:00",
+                  **{"3p_5h_rem": 1.0 - 0.03/2.22, "3p_weekly_rem": 1.0 - 0.03/4.45, "lifetime_3p_usd": 10.03})
+        p2 = dict(p0, timestamp_local="2026-12-15 01:20:00",
+                  **{"3p_5h_rem": 1.0 - 0.06/2.22, "3p_weekly_rem": 1.0 - 0.06/4.45, "lifetime_3p_usd": 10.06})
+        p_pts = list(records.comparisons([p0, p1, p2]))
+        self.assertEqual(len(p_pts), 1)
+        self.assertAlmostEqual(p_pts[0]["cap_5h"], 2.22, places=2)
+
+    def test_split_cloud_agent_drops_do_not_skew_estimates(self):
+        def row(i, drop_pct, usd):
+            return dict(
+                timestamp_local=f"2026-12-15 02:{i:02}:00", rate_id="r1",
+                gemini_5h_rem=1.0 - drop_pct / 100.0,
+                gemini_weekly_rem=1.0 - drop_pct / 400.0,
+                gemini_5h_reset="s1", gemini_weekly_reset="w1",
+                lifetime_gemini_usd=100.0 + usd,
+            )
+
+        # 1. Pure split Cloud Agent drops (0.4% / $0.01 x3) followed by normal phone usage (+1.2% / +$0.36).
+        seq = [row(0, 0.0, 0.0), row(1, 0.4, 0.01), row(2, 0.8, 0.02), row(3, 1.2, 0.03), row(4, 2.4, 0.39)]
+        notes_mid, alert_mid, ver_mid = self.check(seq[:-1])
+        self.assertTrue(alert_mid)
+        self.assertFalse(ver_mid)
+        self.assertIn("Cloud Agent", " ".join(notes_mid))
+        self.assertFalse(list(records.comparisons(seq[:-1])))
+
+        notes_end, alert_end, ver_end = self.check(seq)
+        self.assertFalse(alert_end, notes_end)
+        self.assertEqual(ver_end, ["Gemini"])
+        pts = list(records.comparisons(seq))
+        self.assertEqual(len(pts), 1)
+        self.assertAlmostEqual(pts[0]["cap_5h"], 30.0, places=2)
+        self.assertAlmostEqual(pts[0]["cap_weekly"], 120.0, places=2)
+
+        # 2. Normal small phone check -> split Cloud Agent -> normal phone check.
+        mixed = [row(0, 0.0, 0.0), row(1, 0.3, 0.09), row(2, 0.7, 0.10), row(3, 1.1, 0.11), row(4, 2.3, 0.47)]
+        pts_m = list(records.comparisons(mixed))
+        self.assertEqual(len(pts_m), 1)
+        self.assertEqual((pts_m[0]["start"], pts_m[0]["end"]), (mixed[3]["timestamp_local"], mixed[4]["timestamp_local"]))
+        self.assertAlmostEqual(pts_m[0]["cap_5h"], 30.0, places=2)
+        notes_m, alert_m, ver_m = self.check(mixed)
+        self.assertFalse(alert_m, notes_m)
+        self.assertEqual(ver_m, ["Gemini"])
+
+        # 3. Delayed meter catch-up (flat meter with phone spend, then meter drops with $0 spend) still accumulates.
+        lag = [row(0, 0.0, 0.0), row(1, 0.0, 0.30), row(2, 1.0, 0.30)]
+        pts_lag = list(records.comparisons(lag))
+        self.assertEqual(len(pts_lag), 1)
+        self.assertAlmostEqual(pts_lag[0]["cap_5h"], 30.0, places=2)
+
+        # 4. Genuine 50% nerf split across tiny steps ($15/5h: 0.2% / $0.03 per step) is still caught.
+        nerf = [row(i, i * 0.2, i * 0.03) for i in range(4)]
+        pts_n = list(records.comparisons(nerf))
+        self.assertEqual(len(pts_n), 1)
+        self.assertAlmostEqual(pts_n[0]["cap_5h"], 15.0, places=2)
+        notes_n, alert_n, ver_n = self.check(nerf)
+        self.assertTrue(alert_n)
+        self.assertFalse(ver_n)
+        self.assertIn("$15.00/5h", " ".join(notes_n))
+
+    def test_plain_english_weekly_and_tiny_sample_filter(self):
+        # Need earliest call <= now - 2*WEEK for complete=True; place prior call inside (now-2*WEEK, now-WEEK]
+        anchor = tracker._build_call_record(0, "a0", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 100000, 5: 900000, 3: 10000})
+        old_c = tracker._build_call_record(1000, "a", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 100000, 5: 900000, 3: 10000})
+        new_c1 = tracker._build_call_record(7*86400 + 1000, "b", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 200000, 5: 1800000, 3: 20000})
+        new_c2 = tracker._build_call_record(7*86400 + 2000, "b", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 200000, 5: 1800000, 3: 20000})
+        for c in (anchor, old_c, new_c1, new_c2):
+            c["timed"] = True
+        _, _, complete, summary, _ = insights.weekly([anchor, old_c, new_c1, new_c2], 14*86400 + 500, tracker.agg)
+        self.assertTrue(complete)
+        self.assertIn("more calls", summary[0])
+        self.assertIn("on average", summary[0])
+
+        # Single model switch (n=1) should not clutter cache headline facts.
+        s1 = tracker._build_call_record(100, "c", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000, 5: 9000, 3: 100})
+        s2 = tracker._build_call_record(120, "c", False, "Gemini 4 Neon (Medium)", "gemini-4-neon", {2: 1000, 5: 0, 3: 100})
+        s1["timed"] = s2["timed"] = True
+        _, facts = insights.cache_panel([s1, s2], tracker.agg([s1, s2]), tracker.agg)
+        self.assertFalse(any("After a model or effort switch" in f for f in facts))

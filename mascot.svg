@@ -1,0 +1,17 @@
+<svg aria-hidden="true" viewBox="0 0 222 146" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#141412" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+  <g transform="rotate(37 115 73)">
+    <path d="M92 103L82 129 99 124 112 154 128 122 143 129 136 100Z" fill="#ff7851"/>
+    <path d="M103 105L109 127 116 118 123 124 126 101" fill="#ffdf3e"/>
+    <path fill="#141412" d="M116 -8Q82 9 81 63Q52 80 60 126L94 101 94 111H143L140 98 175 121Q180 69 155 61Q152 12 116 -8Z"/>
+    <path fill="#ab96ff" d="M81 57Q50 69 55 118L90 94H137L170 111Q172 67 143 55Z"/>
+    <path fill="#fffdf6" d="M112 -11Q59 26 87 98H139Q166 24 112 -11Z"/>
+    <path fill="#ff7950" d="M112 -11Q94 2 85 22H140Q131 2 112 -11Z"/>
+    <circle cx="113" cy="55" r="22" fill="#8ddaff"/>
+    <path d="M103 52Q104 46 111 44" stroke="#fff" stroke-width="6"/>
+    <path fill="#ffdf3e" d="M91 98H135V107H91Z"/>
+    <path d="M68 44V24M155 28V40M71 119V143"/>
+  </g>
+  <path fill="#ffdf3e" d="M51 2Q53 24 73 26Q53 28 51 48Q49 28 29 26Q49 24 51 2Z"/>
+  <path fill="#ab96ff" d="M181 77Q183 94 200 96Q183 98 181 115Q179 98 162 96Q179 94 181 77Z"/>
+  <path d="M48 103L21 123M65 118L44 136M186 43L201 39M187 57L199 61"/>
+</svg>

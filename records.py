@@ -1,0 +1,440 @@
+"""Local history and dashboard helpers. No prompts or conversation text are saved."""
+import csv
+import hashlib
+import io
+import json
+import math
+import os
+import tempfile
+from datetime import date, datetime, timedelta
+from html import escape
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def save(path, text):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf8", delete=False) as f:
+        try:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+            os.replace(f.name, path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def save_csv(path, rows):
+    if rows:
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        save(path, buf.getvalue())
+
+
+def rates(caps, models, exact, enums):
+    text = json.dumps(dict(caps=caps, patterns=models, exact=exact, models=enums,
+                           units=["fresh", "cached", "output"], currency="USD per million"),
+                      sort_keys=True, indent=2) + "\n"
+    return hashlib.sha256(text.encode()).hexdigest()[:16], text
+
+
+def daily(days, stamp, rate):
+    path = ROOT / "daily_history.csv"
+    old = {}
+    if path.exists():
+        with path.open(newline="") as f:
+            old = {r["day"]: r for r in csv.DictReader(f, strict=True)}
+    start = min([*days, *old, stamp[:10]])
+    day = date.fromisoformat(start)
+    today = date.fromisoformat(stamp[:10])
+    preserved = 0
+    while day <= today:
+        key = day.isoformat()
+        day += timedelta(days=1)
+        stats = days.get(key, {})
+        prev = old.get(key)
+        row = dict(day=key, recorded=stamp, rate_id=rate)
+        for k in ("calls", "fresh_in", "cache_read", "out", "thinking", "visible", "total"):
+            row[k] = str(stats.get(k, 0))
+        for k in ("cache_hit_pct", "cost", "gemini_cost", "3p_cost", "cache_saved"):
+            row[k] = f"{stats.get(k, 0):.8f}"
+        if prev:
+            if any(int(prev[k]) > int(row[k]) for k in ("calls", "total")):
+                preserved += 1
+                continue
+            if all(prev[k] == row[k] for k in ("calls", "total", "thinking", "cache_read")):
+                continue
+            # Retain earlier daily totals when late calls or rate changes revise a day.
+            save(ROOT / "archive" / "days" / key / (prev["recorded"].replace(":", "-") + ".json"),
+                 json.dumps(prev, indent=2))
+        old[key] = row
+    save_csv(path, [old[d] for d in sorted(old)])
+    return preserved
+
+
+def idle_start(before, after):
+    try:
+        elapsed = datetime.fromisoformat(after["timestamp_local"]) - datetime.fromisoformat(before["timestamp_local"])
+        return (timedelta(0) < elapsed < timedelta(hours=5)
+                and not before.get("3p_5h_reset") and bool(after.get("3p_5h_reset"))
+                and float(before["3p_5h_rem"]) == 1)
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
+def _interval(before, after, pool):
+    """Return meter drops and spend only for compatible full readings."""
+    if (before.get("rate_id") or "") != (after.get("rate_id") or ""):
+        return None
+    if any(r.get("quality") == "partial" for r in (before, after)):
+        return None
+    drops = []
+    try:
+        for suffix in ("_5h", "_weekly"):
+            k = pool + suffix
+            reset = before.get(k+"_reset")
+            if not (reset and reset == after.get(k+"_reset")):
+                if k != "3p_5h" or not idle_start(before, after):
+                    return None
+            a, b = float(before[k+"_rem"]), float(after[k+"_rem"])
+            if not 0 < b <= a <= 1:
+                return None
+            drops.append(a-b)
+        cost = "lifetime_" + pool + "_usd"
+        delta = float(after[cost]) - float(before[cost])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not math.isfinite(delta) or delta < 0:
+        return None
+    return (*drops, delta)
+
+
+def _off_device(sample, pool):
+    """True when live quota dropped with zero or disproportionately tiny local phone spend."""
+    short, week, delta = sample
+    if (short > 1e-5 or week > 1e-5) and delta < 1e-6:
+        return True
+    if delta < 0.05 - 1e-9:
+        floor = 10.0 if pool == "gemini" else 0.75
+        wk_floor = floor * (4.0 if pool == "gemini" else 2.0)
+        if (short > 1e-5 and delta / short < floor) or (week > 1e-5 and delta / week < wk_floor):
+            return True
+    return False
+
+
+def intervals(history, pool):
+    """Accumulate small samples without crossing a reset, bad scan, rate revision or off-device drop."""
+    anchor = last = None
+    for current in history:
+        if last is None:
+            anchor = last = current
+            continue
+        pair = _interval(last, current, pool)
+        if pair is None:
+            anchor = current
+            yield last, current, None
+        else:
+            combined = _interval(anchor, current, pool)
+            if combined is None:
+                anchor, combined = last, pair
+            # Allow delayed meter catch-up when anchor -> last had phone spend with flat meters.
+            prev_span = _interval(anchor, last, pool) if anchor is not last else None
+            lag_catchup = (
+                prev_span is not None
+                and prev_span[0] <= 1e-5 and prev_span[1] <= 1e-5 and prev_span[2] > 1e-6
+                and not _off_device(combined, pool)
+            )
+            pair_off = not lag_catchup and _off_device(pair, pool)
+            if pair_off or _off_device(combined, pool):
+                yield last if pair_off else anchor, current, None
+                anchor = current
+            else:
+                short, week, delta = combined
+                ready = short >= .005 - 1e-9 and week > .0002 and delta >= .05 - 1e-9
+                yield anchor, current, combined if ready else None
+                if ready:
+                    anchor = current
+        last = current
+
+
+def comparison_start(history, prev, cur, pool):
+    if not history or history[-1] != prev:
+        return prev
+    start = prev
+    for start, _, _ in intervals([*history, cur], pool):
+        pass
+    return start
+
+
+def comparisons(history):
+    points = []
+    for pool in ("gemini", "3p"):
+        for before, after, sample in intervals(history, pool):
+            if sample is None:
+                continue
+            short, week, delta = sample
+            points.append(dict(start=before["timestamp_local"], end=after["timestamp_local"],
+                               pool=pool, rate_id=after.get("rate_id") or "legacy",
+                               spend_usd=round(delta, 6), ratio=round(short/week, 5),
+                               cap_5h=round(delta/short, 4), cap_weekly=round(delta/week, 4)))
+    yield from sorted(points, key=lambda p: p["end"])
+
+
+def _point_direction(point, caps):
+    """Classify a comparable interval as 'normal', 'lower', 'higher', or 'mixed'."""
+    pool = point["pool"]
+    ref_5h = caps[pool + "_5h"]
+    ref_wk = caps[pool + "_weekly"]
+    exp_ratio = ref_wk / ref_5h
+    d5 = point["cap_5h"] / ref_5h - 1
+    dw = point["cap_weekly"] / ref_wk - 1
+    ratio_off = abs(point["ratio"] - exp_ratio) > 0.25
+    if abs(d5) <= 0.08 and abs(dw) <= 0.08 and not ratio_off:
+        return "normal"
+    if d5 < -0.08 and dw < -0.08:
+        return "lower"
+    if d5 > 0.08 and dw > 0.08:
+        return "higher"
+    if d5 < -0.08 and abs(dw) <= 0.08:
+        return "lower_5h"
+    if dw < -0.08 and abs(d5) <= 0.08:
+        return "lower_wk"
+    if d5 > 0.08 and abs(dw) <= 0.08:
+        return "higher_5h"
+    if dw > 0.08 and abs(d5) <= 0.08:
+        return "higher_wk"
+    return "mixed"
+
+
+def repeated_shifts(points, caps, rate_id=None):
+    """Detect only repeated same-direction shifts (2+ consecutive comparable intervals)."""
+    repeated = {}
+    for pool in ("gemini", "3p"):
+        samples = [p for p in points if p["pool"] == pool and (not rate_id or p["rate_id"] == rate_id)]
+        if len(samples) < 2:
+            continue
+        last_dir = _point_direction(samples[-1], caps)
+        if last_dir in ("normal", "mixed"):
+            continue
+        streak = 0
+        for p in reversed(samples):
+            if _point_direction(p, caps) == last_dir:
+                streak += 1
+            else:
+                break
+        if streak >= 2:
+            repeated[pool] = (last_dir, streak, samples[-1])
+    return repeated
+
+
+def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True, changes=()):
+    """Return a calm plain-English (level, headline, detail) tuple for top-level summaries."""
+    if not quota.get("ok"):
+        return (
+            "warn",
+            "Live quota unavailable",
+            "Could not reach `agy usage --json`. Local phone stats still updated.",
+        )
+    if not scan_ok:
+        return (
+            "warn",
+            "Local history scan was incomplete",
+            "Some local conversation records could not be read. Limit checks were paused.",
+        )
+    repeated = repeated_shifts(points, caps, rate_id=rate_id)
+    if repeated:
+        parts = []
+        for pool, (direction, streak, latest) in repeated.items():
+            label = "Gemini" if pool == "gemini" else "Claude & GPT"
+            word = "lower than reference" if direction.startswith("lower") else "higher than reference"
+            parts.append(f"{label} implied caps were {word} across {streak} checks in a row "
+                         f"(latest ~${latest['cap_5h']:.2f}/5h · ~${latest['cap_weekly']:.2f}/wk)")
+        return (
+            "warn",
+            "Repeated limit shift — worth investigating",
+            "; ".join(parts) + ". Could reflect a limit/pricing change or recurring off-device usage.",
+        )
+    if has_alert:
+        joined = " ".join(changes).lower()
+        if any(k in joined for k in ("cli version", "models changed", "unpriced", "new quota pool", "reference rates changed")):
+            return (
+                "info",
+                "Something changed — review the note below",
+                "CLI version, available models, or pricing setup updated since the previous check.",
+            )
+        return (
+            "info",
+            "No confirmed limit change (isolated mismatch)",
+            "This check didn't line up cleanly with phone logs — often from Cloud Agents, a reset, or brief meter lag. Wait for a repeat before worrying.",
+        )
+    if verified:
+        return (
+            "ok",
+            f"Everything looks normal ({', '.join(verified)} verified)",
+            f"Observed usage matches your reference limits (Gemini ${caps['gemini_5h']:g}/5h · ${caps['gemini_weekly']:g}/wk).",
+        )
+    return (
+        "ok",
+        "Everything looks normal",
+        "No limit cut detected. Waiting for a bit more phone-only usage before the next reset to re-verify limits.",
+    )
+
+
+def trend_html(points, caps):
+    out = ['<div class="grid-2">']
+    for pool, name in (("gemini", "Gemini"), ("3p", "Claude &amp; GPT")):
+        samples = [p for p in points if p["pool"] == pool][-30:]
+        out.append(f'<div class="card"><strong>{name}</strong>')
+        if not samples:
+            out.append('<p class="kpi-sub">Waiting for two checks with enough phone usage before either reset.</p></div>')
+            continue
+        # Start a separate line for each contiguous pricing period.
+        runs = []
+        for i, sample in enumerate(samples):
+            if not runs or sample["rate_id"] != samples[i-1]["rate_id"]:
+                runs.append([])
+            runs[-1].append(i)
+        if len(runs) > 1:
+            out.append('<p class="kpi-sub">Reference rates changed. Vertical markers separate price sets.</p>')
+        for key, title, color in (("5h", "5 hours", "accent"), ("weekly", "Weekly", "purple")):
+            ref = caps[pool+"_"+key]
+            values = [s["cap_"+key] for s in samples]
+            high = max(ref*1.2, max(values)*1.08)
+            y = lambda v: 74 - v/high*68
+            xs = [150] if len(values) == 1 else [8+284*i/(len(values)-1) for i in range(len(values))]
+
+            out.append(f'<div class="row-between"><span>{title} · ${values[-1]:.2f}</span>'
+                       f'<span class="kpi-sub">Reference ${ref:g}</span></div>'
+                       f'<svg viewBox="0 0 300 80" width="100%" role="img" aria-label="{title} estimated caps">'
+                       f'<path d="M0 {y(ref)} H300" stroke="var(--muted)" stroke-dasharray="4 4"/>')
+            for run in runs:
+                if run[0]:
+                    boundary = (xs[run[0]-1] + xs[run[0]]) / 2
+                    out.append(f'<path d="M{boundary:.1f} 0 V80" stroke="var(--amber)" stroke-dasharray="3 3">'
+                               '<title>New reference rates</title></path>')
+                if len(run) > 1:
+                    dots = " ".join(f"{xs[i]:.1f},{y(values[i]):.1f}" for i in run)
+                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2" fill="none"/>')
+            for x,v,s in zip(xs, values, samples):
+                out.append(f'<circle cx="{x}" cy="{y(v)}" r="3" fill="var(--{color})">'
+                           f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
+            out.append('</svg>')
+        out.append(f'<div class="kpi-sub">{len(samples)} comparable intervals · latest {escape(samples[-1]["end"][:16])}</div>'
+                   '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
+                   '<tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr>')
+        for s in reversed(samples):
+            out.append(f'<tr><td>{escape(s["end"][:16])}</td><td>${s["cap_5h"]:.2f}</td>'
+                       f'<td>${s["cap_weekly"]:.2f}</td><td>{s["ratio"]:.2f}</td><td>{escape(s["rate_id"])}</td></tr>')
+        out.append('</table></div></details></div>')
+    return "".join(out) + """</div><p class="kpi-sub">Each dot compares two saved checks in the same reset window.
+    Dashed lines show your reference limits. A single odd dot often comes from Cloud Agents, an early reset, or brief meter lag — look for repeated shifts in the same direction.</p>"""
+
+
+def findings(stamp, version, quota, stats, rolling, start, history, changes, points, rate, caps, facts=(),
+             glance=None, summary_lines=(), model_lines=(), value_lines=()):
+    path = ROOT / "FINDINGS.md"
+    marker = "<!-- end automatic summary -->"
+    quick_marker = "<!-- end quick status -->"
+    original = path.read_text() if path.exists() else ""
+    if marker in original:
+        notes = original.split(marker, 1)[1]
+    elif "## 3. Earlier" in original:
+        notes = "\n\n## 3. Earlier" + original.split("## 3. Earlier", 1)[1]
+    else:
+        notes = "\n\n" + original
+
+    lines = [
+        "# Antigravity usage on this phone",
+        "",
+        f"Updated {stamp} local time · CLI {version} · {len(history)} saved quota readings",
+        "",
+    ]
+
+    if glance:
+        lines.append("## At a glance")
+        lines.append("")
+        for item in glance:
+            lines.append(f"- {item}")
+        lines.append("")
+
+    lines += [
+        "## 1. Live quota & status",
+        "",
+        "| Pool | 5 hours left | Week left | Comparable checks |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+        def left(key):
+            v = quota.get(pool+"_"+key)
+            return f"{v:.2%}" if v is not None else "Unavailable"
+        count = sum(p["pool"] == pool for p in points)
+        lines.append(f'| {label} | {left("5h")} | {left("weekly")} | {count} |')
+
+    lines += [
+        "",
+        f'Reference limits: Gemini ${caps["gemini_5h"]:g}/5h and ${caps["gemini_weekly"]:g}/week (4:1). '
+        f'Claude & GPT: ~${caps["3p_5h"]:.2f}/5h and ~${caps["3p_weekly"]:.2f}/week (2:1).',
+        "",
+        quick_marker,
+        "",
+    ]
+
+    if changes:
+        lines.append("### Latest check notes")
+        lines.append("")
+        lines.extend("- " + n for n in changes)
+        lines.append("")
+
+    if summary_lines:
+        lines.append("### What changed & why")
+        lines.append("")
+        lines.extend("- " + s for s in summary_lines)
+        lines.append("")
+
+    if model_lines:
+        lines.append("### Will my usual pace fit each model?")
+        lines.append("")
+        lines.extend("- " + m for m in model_lines)
+        lines.append("")
+
+    if value_lines:
+        lines.append("### Value & caching")
+        lines.append("")
+        lines.extend("- " + v for v in value_lines)
+        lines.append("")
+    elif facts:
+        lines.append("### What stands out")
+        lines.append("")
+        lines.extend("- " + fact for fact in facts)
+        lines.append("")
+
+    lines += [
+        "## 2. Usage in retained conversations",
+        "",
+        "| Period | Calls | Tokens | Cache hit | Gemini | Claude & GPT | Total |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for label, s in [(f"Since {start}", stats), *rolling]:
+        lines.append(f'| {label} | {s["calls"]:,} | {s["total"]:,} | {s["cache_hit_pct"]:.2f}% | '
+                     f'${s["gemini_cost"]:.2f} | ${s["3p_cost"]:.2f} | ${s["cost"]:.2f} |')
+    lines += [
+        "",
+        "| Token type | Tokens | Estimated cost |",
+        "| --- | ---: | ---: |",
+    ]
+    for label, key, cost in (("Fresh input", "fresh_in", "fresh"), ("Cached input", "cache_read", "cache"),
+                             ("Thinking", "thinking", "thinking"), ("Visible output", "visible", "visible")):
+        lines.append(f'| {label} | {stats[key]:,} | ${stats["cost_"+cost]:.2f} |')
+    lines += [
+        "",
+        f'Estimated cache savings: **${stats["cache_saved"]:.2f}**. '
+        f'Reference rates: [{rate}.json](archive/rates/{rate}.json). '
+        "Open [the dashboard](report.html) for charts or [the guide](README.md) for commands.",
+        "",
+        marker,
+    ]
+    save(path, "\n".join(lines) + notes)

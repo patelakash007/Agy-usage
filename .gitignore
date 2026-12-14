@@ -1,0 +1,13 @@
+# Live personal runtime data (kept local; real public showcase lives in examples/)
+/history.csv
+/daily_history.csv
+/cap_history.csv
+/report.html
+/FINDINGS.md
+/archive/
+
+# Python & lock files
+__pycache__/
+*.py[cod]
+*.lock
+.DS_Store

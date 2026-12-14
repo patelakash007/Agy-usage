@@ -1,0 +1,50 @@
+#!/usr/bin/env sh
+set -eu
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+if [ -f "$script_dir/check_usage.py" ]; then
+  root="$script_dir"
+else
+  root="${AGY_USAGE_DIR:-$HOME/Agy-usage}"
+fi
+
+case "${1:-status}" in
+  refresh)
+    shift
+    exec python3 -B "$root/check_usage.py" "$@"
+    ;;
+  open)
+    if [ ! -s "$root/report.html" ]; then
+      echo "Run agy-watch refresh first." >&2
+      exit 1
+    fi
+    if command -v termux-open >/dev/null 2>&1; then
+      exec termux-open --view --content-type text/html "$root/report.html"
+    elif command -v open >/dev/null 2>&1; then
+      exec open "$root/report.html"
+    elif command -v xdg-open >/dev/null 2>&1; then
+      exec xdg-open "$root/report.html"
+    else
+      echo "Open this file in your browser: $root/report.html"
+    fi
+    ;;
+  status)
+    echo "Antigravity · Manual only"
+    if [ -f "$root/FINDINGS.md" ]; then
+      if grep -q '<!-- end quick status -->' "$root/FINDINGS.md"; then
+        sed '/<!-- end quick status -->/,$d' "$root/FINDINGS.md"
+      else
+        sed '/^### What stands out/,$d' "$root/FINDINGS.md"
+      fi
+    else
+      echo "No saved summary yet. Run: agy-watch refresh"
+    fi
+    echo "Update with agy-watch refresh · View charts with agy-watch open"
+    ;;
+  help|--help|-h)
+    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] | open]"
+    ;;
+  *)
+    echo "Use agy-watch --help." >&2
+    exit 2
+    ;;
+esac
