@@ -17,6 +17,8 @@ A zero-dependency, offline-first usage, quota, cache, and API-value tracker for 
   <img src="examples/preview-dark.png" alt="Antigravity Neobrutalism Dashboard — Dark Mode" width="320" />
 </p>
 
+> **Live interactive demo:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/)
+>
 > Browse real public sample outputs from Android Termux in [`examples/`](examples/):
 > [`examples/report.html`](examples/report.html) · [`examples/FINDINGS.md`](examples/FINDINGS.md) · [`examples/history.csv`](examples/history.csv) · [`examples/daily_history.csv`](examples/daily_history.csv) · [`examples/cap_history.csv`](examples/cap_history.csv)
 
