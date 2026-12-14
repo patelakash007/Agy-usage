@@ -14,9 +14,19 @@ case "${1:-status}" in
     ;;
   publish)
     shift
+    case " $* " in
+      *" --no-log "*)
+        echo "Cannot use --no-log with publish (demo CSVs and HTML must stay in sync)." >&2
+        exit 2
+        ;;
+    esac
     python3 -B "$root/check_usage.py" "$@"
     if [ ! -s "$root/report.html" ]; then
       echo "Refresh did not produce report.html; skipping publish." >&2
+      exit 1
+    fi
+    if grep -q "Live quota unavailable" "$root/report.html"; then
+      echo "Live quota was unavailable (offline); skipping publish to protect the live demo." >&2
       exit 1
     fi
     if [ ! -d "$root/.git" ]; then
@@ -31,6 +41,10 @@ case "${1:-status}" in
         files="$files examples/$f"
       fi
     done
+    if [ -f "$root/examples/FINDINGS.md" ]; then
+      sed 's|(README\.md)|(../README.md)|g' "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
+      mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"
+    fi
     cd "$root"
     # shellcheck disable=SC2086
     git add -- $files

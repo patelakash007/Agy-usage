@@ -69,7 +69,7 @@ Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and
 | Thinking | 2,475,875 | $34.93 |
 | Visible output | 3,673,033 | $50.71 |
 
-Estimated cache savings: **$1019.82**. Reference rates: [9c0ba90f3b53f93d.json](archive/rates/9c0ba90f3b53f93d.json). Open [the dashboard](report.html) for charts or [the guide](README.md) for commands.
+Estimated cache savings: **$1019.82**. Reference rates: [9c0ba90f3b53f93d.json](archive/rates/9c0ba90f3b53f93d.json). Open [the dashboard](report.html) for charts or [the guide](../README.md) for commands.
 
 <!-- end automatic summary -->
 
@@ -126,7 +126,7 @@ You never need to copy raw logs into this folder — `check_usage.py` reads them
 
 ### Manual checks
 
-See [the guide](README.md) for the commands. To refresh immediately, run
+See [the guide](../README.md) for the commands. To refresh immediately, run
 ```bash
 python3 ~/Agy-usage/check_usage.py
 ```

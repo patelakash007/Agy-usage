@@ -984,9 +984,9 @@ def detect_changes(
 
             alert, checked, details = assess(prev)
             start = records.comparison_start(history, prev, cur, pool)
-            if start is not prev and not alert:
+            if start is not prev:
                 cumulative, confirmed, combined = assess(start)
-                if cumulative or confirmed:
+                if (not alert and (cumulative or confirmed)) or (alert and not cumulative and confirmed):
                     alert, checked = cumulative, confirmed
                     details = [f"{label} combined readings since {start.get('timestamp_local', 'the earlier check')}."]
                     details.extend(combined)

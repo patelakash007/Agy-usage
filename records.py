@@ -272,10 +272,16 @@ def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True
             "This check didn't line up cleanly with phone logs — often from Cloud Agents, a reset, or brief meter lag. Wait for a repeat before worrying.",
         )
     if verified:
+        refs = []
+        if "Gemini" in verified:
+            refs.append(f"Gemini ${caps['gemini_5h']:g}/5h · ${caps['gemini_weekly']:g}/wk")
+        if "3P" in verified:
+            refs.append(f"Claude & GPT ~${caps['3p_5h']:g}/5h · ~${caps['3p_weekly']:g}/wk")
+        ref_note = f" ({' | '.join(refs)})" if refs else ""
         return (
             "ok",
             f"Everything looks normal ({', '.join(verified)} verified)",
-            f"Observed usage matches your reference limits (Gemini ${caps['gemini_5h']:g}/5h · ${caps['gemini_weekly']:g}/wk).",
+            f"Observed usage matches your reference limits{ref_note}.",
         )
     return (
         "ok",

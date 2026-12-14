@@ -408,6 +408,14 @@ class QuotaRegressionTests(unittest.TestCase):
         pts_lag = list(records.comparisons(lag))
         self.assertEqual(len(pts_lag), 1)
         self.assertAlmostEqual(pts_lag[0]["cap_5h"], 30.0, places=2)
+        notes_lag, alert_lag, ver_lag = self.check(lag)
+        self.assertFalse(alert_lag, notes_lag)
+        self.assertEqual(ver_lag, ["Gemini"])
+
+        # 3P-only verified verdict should mention Claude & GPT, not Gemini.
+        _, _, sub_3p = records.verdict({"ok": True}, False, ["3P"], [], tracker.CAPS)
+        self.assertIn("Claude & GPT", sub_3p)
+        self.assertNotIn("Gemini", sub_3p)
 
         # 4. Genuine 50% nerf split across tiny steps ($15/5h: 0.2% / $0.03 per step) is still caught.
         nerf = [row(i, i * 0.2, i * 0.03) for i in range(4)]
