@@ -1175,48 +1175,49 @@ def render_html(
 <title>Antigravity — Usage Report</title>
 {dashboard.header("Google AI Pro", now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
 {dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-<div class="grid">
-  <div class="card">
-    <div class="kpi-lbl">API-Equivalent Value</div>
+<div class="bento">
+  <div class="card b-span-3 b-hero">
+    <div class="row-between"><div class="kpi-lbl">API-Equivalent Value</div><span class="pill">{stats_all['cost']/20.0:.1f}× $20 plan</span></div>
     <div class="kpi-val">${stats_all['cost']:,.2f}</div>
     <div class="kpi-sub">{fmt_num(stats_all['total'])} tokens · {stats_all['calls']:,d} calls</div>
   </div>
-  <div class="card">
+  <div class="card b-span-3 b-pace">
+    <div class="row-between"><div class="kpi-lbl">30-Day Pace</div><span class="pill pill-mint">{pace_mult_pro:.1f}× $20 plan</span></div>
+    <div class="kpi-val">${monthly_pace_usd:.0f}/mo</div>
+    <div class="kpi-sub">${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f} cap{sub_extra}</div>
+  </div>
+  <div class="card b-span-3 b-lim">
     <div class="kpi-lbl">Verified Limits</div>
     <div class="kpi-val">{fmt_cap(g5_cap)} / {fmt_cap(gw_cap)}</div>
     <div class="kpi-sub">Gemini 5h / wk · Claude &amp; GPT {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
   </div>
-  <div class="card">
+  <div class="card b-span-3 b-week">
     <div class="kpi-lbl">Last 7 Days</div>
     <div class="kpi-val">${stats_7d['cost']:.2f}</div>
     <div class="kpi-sub">{s7_pool_note} · Peak 7d: ${peak_7d['cost']:.2f} ({peak_7d['cost']/gw_cap*100:.0f}%)</div>
   </div>
-  <div class="card">
-    <div class="kpi-lbl">30-Day Pace</div>
-    <div class="kpi-val">${monthly_pace_usd:.0f}/mo</div>
-    <div class="kpi-sub">{pace_mult_pro:.1f}× $20 plan · ${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f} cap{sub_extra}</div>
-  </div>
 </div>
+{f'<div class="card">{cum_chart_html}</div>' if cum_chart_html else ''}
 
 </section>
 {dashboard.heading("changes", "This week & rhythm")}
 <div class="card">
   {weekly_viz_html}
-  {hourly_html}
   {shift_fold}
 </div>
+{f'<div class="card">{hourly_html}</div>' if hourly_html else ''}
 
 </section>
 {dashboard.heading("models", "Models & pace fit")}
+{f'<div class="card">{chat_fit_html}</div>' if chat_fit_html else ''}
+{f'<div class="card">{model_mix_html}</div>' if model_mix_html else ''}
 <div class="card">
-  {chat_fit_html}
-  {model_mix_html}
-  <div class="viz-box">{score_html}</div>
+  {score_html}
   {all_models_table}
 </div>
 
 </section>
-{dashboard.heading("value", "Cache & value")}
+{dashboard.heading("value", "Cache & daily pace")}
 <div class="card">
   {cache_upside_html}
   {cache_details_html}
@@ -1254,7 +1255,6 @@ def render_html(
     <div class="card"><div class="kpi-lbl">Busiest Day</div><div class="kpi-val">${daily_stats['peak_usd']:.2f}</div><div class="kpi-sub">{daily_stats['peak_day']} ({fmt_num(daily_stats['peak_tok'])})</div></div>
   </div>
   <div class="dbar-chart">{''.join(daily_bars_html)}</div>
-  {cum_chart_html}
   {value_details_html}
 </div>
 

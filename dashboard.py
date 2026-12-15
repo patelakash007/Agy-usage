@@ -5,14 +5,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PRODUCT = 'Antigravity'
 ANCHORS = ('quota', 'changes', 'models', 'value', 'limits')
+TAB_IDS = ('t-overview', 't-week', 't-models', 't-value', 't-limits')
 ICONS = {
     "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
     "Week": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
-    "Value": "M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6",
+    "Cache": "M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6",
     "Limits": "M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2",
 }
-NAV_LABELS = ("Overview", "Week", "Models", "Value", "Limits")
+NAV_LABELS = ("Overview", "Week", "Models", "Cache", "Limits")
 
 
 def icon(name):
@@ -21,14 +22,22 @@ def icon(name):
 
 def header(plan, updated, metadata):
     art = (HERE / "mascot.svg").read_text()
-    nav = ''.join(f'<a href="#{anchor}">{icon(name)}{name}</a>'
-                  for anchor, name in zip(ANCHORS, NAV_LABELS))
+    radios = ''.join(
+        f'<input type="radio" name="tab" id="{tid}" class="sr-only"{" checked" if i == 0 else ""}>'
+        for i, tid in enumerate(TAB_IDS + ('t-all',))
+    )
+    nav = ''.join(
+        f'<label for="{tid}">{icon(name)}<span>{name}</span></label>'
+        for tid, name in zip(TAB_IDS, NAV_LABELS)
+    )
     return f"""<style>{(HERE / 'style.css').read_text()}</style></head><body><main>
-<header><div><div class="brand"><span class="eyebrow">&gt;_ Usage report</span>
-<span class="plan">{escape(plan)}</span></div>
-<h1>{PRODUCT}</h1><div class="meta"><span class="stamp">Updated {escape(updated)}</span>
-{escape(metadata)}</div></div>{art}</header>
-<nav aria-label="Report sections">{nav}</nav>"""
+{radios}
+<header class="hero"><div><div class="brand"><span class="eyebrow">&gt;_ Usage</span>
+<span class="plan">{escape(plan)}</span>
+<label for="t-all" class="all-btn" title="Show all 5 sections on one page">⊞ All</label></div>
+<h1>{PRODUCT}</h1><div class="meta"><span class="stamp">Updated {escape(updated)}</span> · {escape(metadata)}</div></div>
+<div class="hero-art">{art}</div></header>
+<nav class="tabs" aria-label="Report sections">{nav}</nav>"""
 
 
 def heading(anchor, title):
