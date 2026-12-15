@@ -462,8 +462,8 @@ class QuotaRegressionTests(unittest.TestCase):
 
         fit = insights.chat_fit_stats(calls, tracker.CAPS)
         self.assertEqual(fit["chat_count"], 2)
-        self.assertEqual(len(fit["tiers"]), 3)
-        self.assertGreater(fit["tiers"][0]["fit_wk"], fit["tiers"][2]["fit_wk"])
+        self.assertEqual(len(fit["tiers"]), 2)
+        self.assertGreater(fit["tiers"][0]["fit_wk"], fit["tiers"][1]["fit_wk"])
         fit_html = dashboard.chat_fit_visual(fit)
         self.assertIn("How many chats fit in one limit?", fit_html)
 
@@ -482,3 +482,33 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(dashboard.chat_fit_visual(None), "")
         self.assertEqual(dashboard.cache_upside_visual(None), "")
         self.assertIn("Two full weeks", dashboard.weekly_visual(insights.weekly_summary([], 0, tracker.agg)))
+
+    def test_v02_edge_cases(self):
+        import dashboard
+        # 1. Mixed-pool chat (10 Claude calls + 1 tiny Gemini call) must NOT qualify as a Gemini multi-turn chat.
+        mixed = [
+            tracker._build_call_record(i * 60, "mix", False, "Claude Sonnet 5.5", "claude-sonnet-5-5", {2: 1000, 5: 9000, 3: 500})
+            for i in range(4)
+        ]
+        mixed.append(tracker._build_call_record(300, "mix", False, "Gemini 4 Hydrogen", "gemini-4-hydrogen", {2: 100, 5: 0, 3: 50}))
+        self.assertIsNone(insights.chat_fit_stats(mixed, tracker.CAPS))
+
+        # 2. High cache hit (>=97% and >=99.5%) must only show targets strictly better than current.
+        c97 = tracker._build_call_record(100, "h1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 30000, 5: 970000, 3: 2000})
+        up97 = insights.cache_upside_data([c97], tracker.agg([c97]), tracker.CAPS)
+        self.assertEqual([r["pct"] for r in up97["rows"][1:]], [98.0, 99.0])
+        self.assertNotIn("96%", dashboard.cache_upside_visual(up97))
+
+        c995 = tracker._build_call_record(100, "h2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 5000, 5: 995000, 3: 2000})
+        up995 = insights.cache_upside_data([c995], tracker.agg([c995]), tracker.CAPS)
+        self.assertEqual(len(up995["rows"]), 1)
+        self.assertIn("Already near ceiling", dashboard.cache_upside_visual(up995))
+
+        # 3. Weekly visual with 0 calls in prior week shows "—" instead of "$0.000" / "0.0%" and single-column grid.
+        anchor = tracker._build_call_record(0, "a0", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000, 5: 9000, 3: 100})
+        new_c = tracker._build_call_record(14 * 86400, "b1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 10000, 5: 90000, 3: 1000})
+        wk_html = dashboard.weekly_visual(insights.weekly_summary([anchor, new_c], 14 * 86400 + 60, tracker.agg))
+        self.assertIn("wk-grid-one", wk_html)
+        self.assertIn("— → $", wk_html)
+        self.assertNotIn("$0.000", wk_html)
+        self.assertNotIn(". · ", wk_html)

@@ -585,12 +585,6 @@ def fmt_num(n):
     return f"{int(n):,d}"
 
 
-def fmt_local(ts):
-    if not ts:
-        return "—"
-    return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone().strftime("%b %d, %H:%M")
-
-
 def fmt_reset(iso_str, now_ts, rem_frac=None):
     ts = parse_iso_utc(iso_str)
     if not ts:
@@ -1005,15 +999,10 @@ def render_html(
     version,
     quota,
     stats_all,
-    stats_5h,
     stats_7d,
-    stats_30d,
-    peak_5h,
     peak_7d,
     monthly_pace_usd,
     monthly_pace_gemini_usd,
-    monthly_pace_tok,
-    span_days,
     root_chats,
     sub_chats,
     by_model,
@@ -1091,7 +1080,7 @@ def render_html(
     model_mix_html = dashboard.model_mix_visual(model_mix_items, stats_all["cost"], stats_all["calls"])
     switch_note = ""
     if analysis:
-        switch_note = next((s for s in analysis.get("cache_reuse_lines", ()) if "Staying on the same model" in s), "")
+        switch_note = next((s for s in analysis.get("reuse", ()) if "Staying on the same model" in s), "")
     cache_upside_html = dashboard.cache_upside_visual(
         analysis.get("cache_upside") if analysis else None, switch_note=switch_note
     )
@@ -1106,7 +1095,7 @@ def render_html(
     for mname, ms in by_model:
         avg_cost = ms["cost"] / ms["calls"] if ms["calls"] else 0.0
         spend_pct = ms["cost"] / tot_cost_all * 100.0
-        pool_badge = '<span class="tag tag-g">Gemini</span>' if ms["pool"] == "gemini" else '<span class="tag tag-p">3P</span>'
+        pool_badge = '<span class="tag tag-g">Gemini</span>' if ms["pool"] == "gemini" else '<span class="tag tag-p">Claude/GPT</span>'
         est_badge = '' if ms.get("known_price", True) else ' <span class="tag tag-est">Est. rate</span>'
         think_cell = f"{fmt_num(ms['thinking'])} <span class='muted-sm'>({ms['thinking_pct']:.0f}%)</span>" if ms["thinking"] > 0 else "—"
         c7 = recent_by_model.get(mname, 0.0)
@@ -1147,8 +1136,8 @@ def render_html(
     wc_think = stats_all["cost_thinking"] / c_tot * 100.0
     wc_vis = stats_all["cost_visible"] / c_tot * 100.0
 
-    s7_pool_note = f"${stats_7d['gemini_cost']:.2f} Gemini + ${stats_7d['3p_cost']:.2f} 3P" if stats_7d["3p_cost"] >= 0.01 else f"${stats_7d['gemini_cost']:.2f} Gemini"
-    partial_note = " (excl. partial today)" if daily_stats.get("today_excluded") else ""
+    s7_pool_note = f"${stats_7d['gemini_cost']:.2f} Gemini + ${stats_7d['3p_cost']:.2f} Claude &amp; GPT" if stats_7d["3p_cost"] >= 0.01 else f"${stats_7d['gemini_cost']:.2f} Gemini"
+    partial_sub = " · averages exclude partial today" if daily_stats.get("today_excluded") else ""
 
     shift_fold = analysis.get("shift_fold", "") if analysis else ""
     score_html = analysis.get("score", "") if analysis else ""
@@ -1162,11 +1151,11 @@ def render_html(
         <tr>
           <th>Model</th>
           <th class="num">Calls</th>
-          <th class="num">Fresh (Miss)</th>
-          <th class="num">Cache (Hit)</th>
+          <th class="num">New input</th>
+          <th class="num">Cached</th>
           <th class="num">Cache %</th>
           <th class="num">Thinking</th>
-          <th class="num">Visible</th>
+          <th class="num">Reply</th>
           <th class="num">Avg/Call</th>
           <th class="num">Last 7d</th>
           <th class="num">API $ (% Share)</th>
@@ -1185,7 +1174,7 @@ def render_html(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Antigravity — Usage Report</title>
 {dashboard.header("Google AI Pro", now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
-{dashboard.overview("", banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
+{dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
 <div class="grid">
   <div class="card">
     <div class="kpi-lbl">API-Equivalent Value</div>
@@ -1195,7 +1184,7 @@ def render_html(
   <div class="card">
     <div class="kpi-lbl">Verified Limits</div>
     <div class="kpi-val">{fmt_cap(g5_cap)} / {fmt_cap(gw_cap)}</div>
-    <div class="kpi-sub">Gemini 5h / wk · 3P {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
+    <div class="kpi-sub">Gemini 5h / wk · Claude &amp; GPT {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
   </div>
   <div class="card">
     <div class="kpi-lbl">Last 7 Days</div>
@@ -1234,31 +1223,31 @@ def render_html(
 </div>
 
 <div class="card">
-  <div class="row-between"><strong>Token Volume % vs. Real Cost %</strong><span class="kpi-sub">Fresh misses + output/thinking drive {wc_fresh+wc_think+wc_vis:.1f}% of cost</span></div>
-  <div style="margin-top:10px" class="row-between kpi-sub"><span><strong>By Token Volume</strong> ({fmt_num(stats_all['total'])} tokens)</span><span>Cache is {w_cache:.1f}% of volume</span></div>
+  <div class="row-between"><strong>Token Volume % vs. Real Cost %</strong><span class="kpi-sub">New input + thinking &amp; replies drive {wc_fresh+wc_think+wc_vis:.1f}% of cost</span></div>
+  <div style="margin-top:10px" class="row-between kpi-sub"><span><strong>By Token Volume</strong> ({fmt_num(stats_all['total'])} tokens)</span><span>Cache is {w_cache:.1f}% of all tokens</span></div>
   <div class="stack-bar">
-    <div class="seg-cache" style="width:{w_cache:.2f}%" title="Cache Hit"></div>
-    <div class="seg-fresh" style="width:{w_fresh:.2f}%" title="Fresh Input (Cache Miss)"></div>
+    <div class="seg-cache" style="width:{w_cache:.2f}%" title="Cached Input"></div>
+    <div class="seg-fresh" style="width:{w_fresh:.2f}%" title="New Input"></div>
     <div class="seg-think" style="width:{w_think:.2f}%" title="Hidden Thinking"></div>
-    <div class="seg-vis" style="width:{w_vis:.2f}%" title="Visible Output"></div>
+    <div class="seg-vis" style="width:{w_vis:.2f}%" title="Visible Reply"></div>
   </div>
-  <div class="row-between kpi-sub"><span><strong>By Estimated Cost</strong> (${stats_all['cost']:.2f} API-equiv)</span><span>Output + Thinking = {wc_think+wc_vis:.1f}% of cost (from {w_think+w_vis:.2f}% of tokens)</span></div>
+  <div class="row-between kpi-sub"><span><strong>By Estimated Cost</strong> (${stats_all['cost']:.2f} API value)</span><span>Thinking + Replies = {wc_think+wc_vis:.1f}% of cost (from {w_think+w_vis:.2f}% of tokens)</span></div>
   <div class="stack-bar">
-    <div class="seg-cache" style="width:{wc_cache:.2f}%" title="Cache Hit Cost"></div>
-    <div class="seg-fresh" style="width:{wc_fresh:.2f}%" title="Fresh Input Cost"></div>
+    <div class="seg-cache" style="width:{wc_cache:.2f}%" title="Cached Input Cost"></div>
+    <div class="seg-fresh" style="width:{wc_fresh:.2f}%" title="New Input Cost"></div>
     <div class="seg-think" style="width:{wc_think:.2f}%" title="Hidden Thinking Cost"></div>
-    <div class="seg-vis" style="width:{wc_vis:.2f}%" title="Visible Output Cost"></div>
+    <div class="seg-vis" style="width:{wc_vis:.2f}%" title="Visible Reply Cost"></div>
   </div>
   <div class="legend">
-    <span><span class="dot" style="background:var(--green)"></span>Cache Hit: <strong>{fmt_num(stats_all['cache_read'])}</strong> ({w_cache:.1f}% tok · <strong>${stats_all['cost_cache']:.2f}</strong> / {wc_cache:.1f}% $)</span>
-    <span><span class="dot" style="background:var(--accent)"></span>Fresh Miss: <strong>{fmt_num(stats_all['fresh_in'])}</strong> ({w_fresh:.1f}% tok · <strong>${stats_all['cost_fresh']:.2f}</strong> / {wc_fresh:.1f}% $)</span>
+    <span><span class="dot" style="background:var(--green)"></span>Cached: <strong>{fmt_num(stats_all['cache_read'])}</strong> ({w_cache:.1f}% tok · <strong>${stats_all['cost_cache']:.2f}</strong> / {wc_cache:.1f}% $)</span>
+    <span><span class="dot" style="background:var(--accent)"></span>New input: <strong>{fmt_num(stats_all['fresh_in'])}</strong> ({w_fresh:.1f}% tok · <strong>${stats_all['cost_fresh']:.2f}</strong> / {wc_fresh:.1f}% $)</span>
     <span><span class="dot" style="background:var(--purple)"></span>Thinking: <strong>{fmt_num(stats_all['thinking'])}</strong> ({w_think:.1f}% tok · <strong>${stats_all['cost_thinking']:.2f}</strong> / {wc_think:.1f}% $)</span>
-    <span><span class="dot" style="background:var(--amber)"></span>Visible Out: <strong>{fmt_num(stats_all['visible'])}</strong> ({w_vis:.1f}% tok · <strong>${stats_all['cost_visible']:.2f}</strong> / {wc_vis:.1f}% $)</span>
+    <span><span class="dot" style="background:var(--amber)"></span>Visible reply: <strong>{fmt_num(stats_all['visible'])}</strong> ({w_vis:.1f}% tok · <strong>${stats_all['cost_visible']:.2f}</strong> / {wc_vis:.1f}% $)</span>
   </div>
 </div>
 
 <div class="card">
-  <div class="row-between"><strong>Daily Pace ({chart_label}{partial_note})</strong><span class="kpi-sub">Gemini budget ≈ ${gem_daily_budget:.2f}/day</span></div>
+  <div class="row-between"><strong>Daily Pace</strong><span class="kpi-sub">Chart shows {chart_label.lower()}{partial_sub} · Gemini budget ≈ ${gem_daily_budget:.2f}/day</span></div>
   <div class="grid-3">
     <div class="card"><div class="kpi-lbl">Avg / Day</div><div class="kpi-val">${daily_stats['mean_cal_usd']:.2f}</div><div class="kpi-sub">${daily_stats['mean_cal_gem_usd']:.2f} Gemini ({daily_stats['mean_cal_gem_usd']/gem_daily_budget*100:.0f}% of budget) · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest</div></div>
     <div class="card"><div class="kpi-lbl">Typical Day</div><div class="kpi-val">${daily_stats['med_cal_usd']:.2f}</div><div class="kpi-sub">{fmt_num(daily_stats['med_cal_tok'])} tok · {daily_stats['med_cal_calls']:.0f} calls</div></div>
@@ -1276,7 +1265,7 @@ def render_html(
   {saved_notices_html}
   <details class="insight"><summary>How to read this report</summary>
     <ul class="tips">
-      <li>Live quota checks run quietly in the background to verify your limits; run <code>agy-watch status</code> or <code>agy usage</code> in your terminal anytime for live % left.</li>
+      <li>Live quota is still checked behind the scenes whenever you run <code>agy-watch refresh</code> to verify your limits; run <code>agy-watch status</code> or <code>agy usage</code> in your terminal anytime for live % left.</li>
       <li>Dollar values are estimates using official public API list prices so you can compare across time cleanly.</li>
       <li>Cloud Agents and other devices use your live quota without writing logs to this phone, which can cause a one-off mismatch on that check.</li>
       <li>A single odd reading is rarely a limit change — look for repeated shifts in the same direction across 2 or more checks.</li>
@@ -1319,14 +1308,12 @@ def refresh():
     stats_7d = agg([c for c in calls if c["ts"] > now_ts - 7 * 86400])
     stats_30d = agg([c for c in calls if c["ts"] > now_ts - 30 * 86400])
 
-    peak_5h = sliding_peak(calls, 5 * 3600, pool_filter="gemini")
     peak_7d = sliding_peak(calls, 7 * 86400, pool_filter="gemini")
 
     first_ts = calls[0]["ts"] if calls else now_ts
     span_days = min(30.0, max(1.0, (now_ts - first_ts) / 86400.0))
     monthly_pace_usd = stats_30d["cost"] * (30.0 / span_days)
     monthly_pace_gemini_usd = stats_30d["gemini_cost"] * (30.0 / span_days)
-    monthly_pace_tok = stats_30d["total"] * (30.0 / span_days)
 
     root_chats = sum(1 for m in conv_meta.values() if not m["parent_id"])
     sub_chats = sum(1 for m in conv_meta.values() if m["parent_id"])
@@ -1387,29 +1374,21 @@ def refresh():
     cal_gem_costs = [st["gemini_cost"] for _, st in stats_cal_entries] or [0.0]
     cal_toks = [st["total"] for _, st in stats_cal_entries] or [0]
     cal_calls = [st["calls"] for _, st in stats_cal_entries] or [0]
-    act_costs = [st["cost"] for _, st in act_entries] or [0.0]
     # Peak always checks all_cal_entries so a record-breaking day shows immediately
     peak_entry = max(all_cal_entries, key=lambda x: x[1]["cost"]) if all_cal_entries else (today_str, agg([]))
-    low_entry = min(act_entries, key=lambda x: x[1]["cost"]) if act_entries else (today_str, agg([]))
 
     daily_stats = {
-        "cal_days": len(stats_cal_entries),
         "active_days": len(act_entries),
         "rest_days": len(stats_cal_entries) - len(act_entries),
         "today_excluded": today_excluded,
         "mean_cal_usd": statistics.mean(cal_costs),
         "mean_cal_gem_usd": statistics.mean(cal_gem_costs),
-        "mean_cal_tok": statistics.mean(cal_toks),
-        "mean_cal_calls": statistics.mean(cal_calls),
-        "mean_act_usd": statistics.mean(act_costs),
         "med_cal_usd": statistics.median(cal_costs),
         "med_cal_tok": statistics.median(cal_toks),
         "med_cal_calls": statistics.median(cal_calls),
         "peak_day": peak_entry[0][5:],
         "peak_usd": peak_entry[1]["cost"],
         "peak_tok": peak_entry[1]["total"],
-        "low_day": low_entry[0][5:],
-        "low_usd": low_entry[1]["cost"],
     }
 
     row = {
@@ -1553,15 +1532,10 @@ def refresh():
         version,
         quota,
         stats_all,
-        stats_5h,
         stats_7d,
-        stats_30d,
-        peak_5h,
         peak_7d,
         monthly_pace_usd,
         monthly_pace_gemini_usd,
-        monthly_pace_tok,
-        span_days,
         root_chats,
         sub_chats,
         by_model,

@@ -3,14 +3,14 @@ from html import escape
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+PRODUCT = 'Antigravity'
+ANCHORS = ('quota', 'changes', 'models', 'value', 'limits')
 ICONS = {
     "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
     "Week": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
     "Value": "M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6",
     "Limits": "M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2",
-    "5 hours": "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20ZM12 6v6l4 2",
-    "Weekly": "M3 5h18v16H3ZM7 3v4M17 3v4M3 10h18M8 15h2M14 15h2"
 }
 NAV_LABELS = ("Overview", "Week", "Models", "Value", "Limits")
 
@@ -36,32 +36,18 @@ def heading(anchor, title):
     return f'<section id="{anchor}"><h2><span class="index">{number:02d}</span>{escape(title)}</h2>'
 
 
-def track(width):
-    return f'<div class="track" aria-hidden="true"><i style="width:{width}"></i></div>'
-
-
-PRODUCT = 'Antigravity'
-ANCHORS = ('quota', 'changes', 'models', 'value', 'limits')
-
-
-def pool(name, ratio, readings):
-    meters = []
-    for label, pct, width, amount, reset in readings:
-        bar = track(width) if pct != 'N/A' else ''
-        meters.append(f'<div><div class="meter-top">{icon(label)}<span class="period">{label}</span></div>'
-                      f'<strong class="readout">{escape(pct)}</strong>{bar}'
-                      f'<div class="amount">{escape(amount)}</div><div class="reset">{escape(reset)}</div></div>')
-    return (f'<article class="meter"><div class="meter-head">{escape(name)}'
-            f'<span class="badge">{escape(ratio)} ratio</span></div><div class="meters">{"".join(meters)}</div></article>')
-
-
-def overview(pools, banner_cls, title, subtitle, notes, heading_title='Overview'):
+def overview(banner_cls, title, subtitle, notes, heading_title='Overview'):
     mark = {'banner-ok':'✓', 'banner-warn':'!'}.get(banner_cls, 'i')
     details = f'<details class="insight"><summary>Check details</summary><ul>{notes}</ul></details>' if notes else ''
-    pools_block = f'<div class="pools">{pools}</div>' if pools else ''
-    return (heading('quota', heading_title) + pools_block +
+    return (heading('quota', heading_title) +
             f'<div class="banner {banner_cls}"><span class="signal" aria-hidden="true">{mark}</span><div>'
             f'<div class="banner-title">{escape(title)}</div><div class="kpi-sub">{escape(subtitle)}</div>{details}</div></div>')
+
+
+def _fmt_usd(v):
+    if v < 0.01:
+        return '<$0.01'
+    return f'${v:.2f}'
 
 
 def _fmt_fit(n):
@@ -109,8 +95,12 @@ def weekly_visual(week_viz):
         else:
             pill_cls, pill_txt = 'pill-lav', 'New'
         bar_col = 'var(--primary)' if item["pool"] == "gemini" else 'var(--lav)'
-        avg_old = old_c / a["calls"] if a["calls"] else 0.0
-        avg_new = new_c / b["calls"] if b["calls"] else 0.0
+        avg_old = old_c / a["calls"] if a["calls"] else None
+        avg_new = new_c / b["calls"] if b["calls"] else None
+        avg_old_s = f'${avg_old:.3f}' if avg_old is not None else '—'
+        avg_new_s = f'${avg_new:.3f}' if avg_new is not None else '—'
+        c_old_s = f'{a["cache_hit_pct"]:.1f}%' if a["calls"] else '—'
+        c_new_s = f'{b["cache_hit_pct"]:.1f}%' if b["calls"] else '—'
         cards.append(
             '<div class="wk-card">'
             f'<div class="row-between"><strong>{escape(label)}</strong>'
@@ -121,8 +111,8 @@ def weekly_visual(week_viz):
             '</div>'
             '<div class="wk-meta">'
             f'<span>Calls: <strong>{a["calls"]:,} → {b["calls"]:,}</strong></span>'
-            f'<span>Avg/call: <strong>${avg_old:.3f} → ${avg_new:.3f}</strong></span>'
-            f'<span>Cache: <strong>{a["cache_hit_pct"]:.1f}% → {b["cache_hit_pct"]:.1f}%</strong></span>'
+            f'<span>Avg/call: <strong>{avg_old_s} → {avg_new_s}</strong></span>'
+            f'<span>Cache: <strong>{c_old_s} → {c_new_s}</strong></span>'
             '</div></div>'
         )
         if a["calls"] and b["calls"]:
@@ -139,13 +129,14 @@ def weekly_visual(week_viz):
             elif cd <= -1.5:
                 bits.append(f'lower caching ({b["cache_hit_pct"]:.1f}%)')
             if bits:
-                takeaways.append(f'<strong>{escape(label)}:</strong> ' + ', '.join(bits) + '.')
-    note = ('<p class="kpi-sub wk-note">' + ' · '.join(takeaways) + '</p>') if takeaways else ''
-    return f'<div class="wk-grid">{"".join(cards)}</div>{note}'
+                takeaways.append(f'<strong>{escape(label)}:</strong> ' + ', '.join(bits))
+    note = ('<p class="kpi-sub wk-note">' + ' · '.join(takeaways) + '.</p>') if takeaways else ''
+    grid_cls = 'wk-grid wk-grid-one' if len(cards) == 1 else 'wk-grid'
+    return f'<div class="{grid_cls}">{"".join(cards)}</div>{note}'
 
 
 def chat_fit_visual(chat_fit):
-    """Visual showing how many typical, heavy, and marathon chats fit in 5h & weekly limits."""
+    """Visual showing how many typical, heavy, and biggest chats fit in 5h & weekly limits."""
     if not chat_fit or not chat_fit.get("tiers"):
         return ''
     accents = ('var(--mint)', 'var(--sun)', 'var(--lav)')
@@ -154,7 +145,7 @@ def chat_fit_visual(chat_fit):
         tiles.append(
             f'<div class="fit-tile" style="border-top:6px solid {accents[idx % len(accents)]}">'
             f'<div class="row-between"><span class="kpi-lbl">{escape(t["label"])}</span>'
-            f'<span class="kpi-sub">${t["cost"]:.2f}</span></div>'
+            f'<span class="kpi-sub">{_fmt_usd(t["cost"])}</span></div>'
             f'<div class="fit-nums"><div><strong>{_fmt_fit(t["fit_5h"])}</strong><span>per 5h</span></div>'
             f'<div><strong>{_fmt_fit(t["fit_wk"])}</strong><span>per week</span></div></div>'
             f'<div class="kpi-sub">Your {escape(t["sub"])} Gemini chat</div></div>'
@@ -164,13 +155,13 @@ def chat_fit_visual(chat_fit):
         '<div class="viz-box">'
         '<div class="row-between"><strong>How many chats fit in one limit?</strong>'
         f'<span class="pill pill-mint">{chat_fit["chat_count"]:,} Gemini chats</span></div>'
-        f'<div class="kpi-sub">Based on your real multi-turn chats against your ${g5:g} 5h and ${gw:g} weekly Gemini limits.</div>'
+        f'<div class="kpi-sub">Based on your real multi-turn Gemini chats against your ${g5:g} 5h and ${gw:g} weekly limits.</div>'
         f'<div class="fit-grid">{"".join(tiles)}</div></div>'
     )
 
 
 def cache_upside_visual(upside, switch_note=''):
-    """Cache hit donut + realistic upside ladder (current avg vs 96%/98%/99%) + miss causes."""
+    """Cache hit donut + realistic upside ladder + uncached input breakdown."""
     if not upside or not upside.get("rows"):
         return ''
     pct = max(0.0, min(100.0, upside["cur_hit"]))
@@ -179,7 +170,9 @@ def cache_upside_visual(upside, switch_note=''):
     dash = circ * pct / 100.0
     rows = upside["rows"]
     max_cost = max(x["cost"] for x in rows) or 1.0
-    best_stretch = max(x["stretch"] for x in rows)
+    best_target = upside.get("best_target")
+    best_stretch = upside.get("best_stretch", 1.0)
+    pill_txt = f'Up to {best_stretch:.2f}× at {best_target:.0f}%' if best_target else 'Already near ceiling'
     bar_colors = ('var(--primary)', 'var(--sun)', 'var(--blue)', 'var(--mint)')
     ladder = []
     for idx, row in enumerate(rows):
@@ -188,7 +181,7 @@ def cache_upside_visual(upside, switch_note=''):
         if row["current"]:
             tag = '<strong>1.00×</strong> (now)'
         else:
-            tag = f'<strong>{row["stretch"]:.2f}×</strong> · feels like ${row["eff_5h"]:.0f}/${row["eff_wk"]:.0f}'
+            tag = f'<strong>{row["stretch"]:.2f}×</strong> · feels like ${row["eff_5h"]:.0f}/5h · ${row["eff_wk"]:.0f}/wk'
         ladder.append(
             f'<div class="up-row{" up-now" if row["current"] else ""}">'
             f'<div class="row-between kpi-sub"><strong>{escape(row["label"])}</strong>'
@@ -230,7 +223,7 @@ def cache_upside_visual(upside, switch_note=''):
 
     return (
         '<div class="cache-hero">'
-        '<div class="donut-wrap" role="img" aria-label="Cache hit rate gauge">'
+        '<div class="donut-wrap" role="img" aria-label="Input cache hit rate gauge">'
         '<svg viewBox="0 0 112 112" width="112" height="112">'
         '<circle cx="56" cy="56" r="41" fill="none" stroke="var(--wash)" stroke-width="14"/>'
         f'<circle cx="56" cy="56" r="41" fill="none" stroke="var(--mint)" stroke-width="14" '
@@ -238,11 +231,11 @@ def cache_upside_visual(upside, switch_note=''):
         '<circle cx="56" cy="56" r="48" fill="none" stroke="var(--line)" stroke-width="2.5"/>'
         '<circle cx="56" cy="56" r="34" fill="none" stroke="var(--line)" stroke-width="2.5"/>'
         f'<text x="56" y="54" text-anchor="middle" font-size="15.5" font-weight="900" fill="var(--ink)">{pct:.1f}%</text>'
-        '<text x="56" y="67" text-anchor="middle" font-size="8" font-weight="800" fill="var(--muted)">CACHE HIT</text>'
+        '<text x="56" y="67" text-anchor="middle" font-size="7.5" font-weight="800" fill="var(--muted)">INPUT CACHE</text>'
         '</svg></div>'
         '<div class="cache-bars">'
         '<div class="row-between"><strong>How far better caching stretches your quota</strong>'
-        f'<span class="pill pill-mint">Up to {best_stretch:.2f}× at 99%</span></div>'
+        f'<span class="pill pill-mint">{escape(pill_txt)}</span></div>'
         f'<div class="kpi-sub" style="margin-bottom:8px">Same chats &amp; replies — higher caching shrinks cost and makes your 5h/weekly cap go further.{best_note}</div>'
         f'{"".join(ladder)}'
         '</div></div>'
@@ -346,41 +339,6 @@ def model_mix_visual(items, total_cost, total_calls):
         f'<div class="stack-bar stack-lg">{"".join(segs)}</div>'
         f'<div class="legend">{"".join(leg)}</div>'
         f'{think_block}</div>'
-    )
-
-
-def cache_gauge(hit_pct, cost_paid, cost_uncached, saved):
-    """Neobrutalist SVG cache hit donut + uncached vs paid cost comparison bars."""
-    if cost_uncached <= 0 and hit_pct <= 0:
-        return ''
-    pct = max(0.0, min(100.0, hit_pct))
-    r = 41
-    circ = 2 * 3.14159265 * r
-    dash = circ * pct / 100.0
-    saved_pct = (saved / cost_uncached * 100.0) if cost_uncached > 0 else 0.0
-    stretch = (cost_uncached / cost_paid) if cost_paid > 0 else 1.0
-    paid_w = max(3.0, min(100.0, (cost_paid / cost_uncached * 100.0))) if cost_uncached > 0 else 100.0
-    return (
-        '<div class="cache-hero">'
-        '<div class="donut-wrap" role="img" aria-label="Cache hit rate gauge">'
-        '<svg viewBox="0 0 112 112" width="112" height="112">'
-        '<circle cx="56" cy="56" r="41" fill="none" stroke="var(--wash)" stroke-width="14"/>'
-        f'<circle cx="56" cy="56" r="41" fill="none" stroke="var(--mint)" stroke-width="14" '
-        f'stroke-dasharray="{dash:.2f} {circ:.2f}" transform="rotate(-90 56 56)"/>'
-        '<circle cx="56" cy="56" r="48" fill="none" stroke="var(--line)" stroke-width="2.5"/>'
-        '<circle cx="56" cy="56" r="34" fill="none" stroke="var(--line)" stroke-width="2.5"/>'
-        f'<text x="56" y="54" text-anchor="middle" font-size="15.5" font-weight="900" fill="var(--ink)">{pct:.1f}%</text>'
-        '<text x="56" y="67" text-anchor="middle" font-size="8" font-weight="800" fill="var(--muted)">CACHE HIT</text>'
-        '</svg></div>'
-        '<div class="cache-bars">'
-        f'<div class="row-between"><strong>Cache savings impact</strong>'
-        f'<span class="pill pill-sun">Saved {saved_pct:.0f}% · {stretch:.1f}× stretch</span></div>'
-        f'<div class="row-between kpi-sub" style="margin-top:8px"><span>Without cache (100%)</span><strong>${cost_uncached:,.2f}</strong></div>'
-        '<div class="stack-bar stack-sm"><div style="width:100%;background:var(--pink)"></div></div>'
-        f'<div class="row-between kpi-sub"><span>Actual API value ({paid_w:.0f}%)</span><strong>${cost_paid:,.2f}</strong></div>'
-        f'<div class="stack-bar stack-sm"><div style="width:{paid_w:.1f}%;background:var(--mint)"></div></div>'
-        f'<div class="kpi-sub">Prompt caching avoided <strong>${saved:,.2f}</strong> in list API cost.</div>'
-        '</div></div>'
     )
 
 

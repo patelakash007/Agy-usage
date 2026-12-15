@@ -329,7 +329,7 @@ def trend_html(points, caps):
                 out.append(f'<circle cx="{x}" cy="{y(v)}" r="3" fill="var(--{color})">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
             out.append('</svg>')
-        out.append(f'<div class="kpi-sub">{len(samples)} comparable intervals · latest {escape(samples[-1]["end"][:16])}</div>'
+        out.append(f'<div class="kpi-sub">{len(samples)} comparable checks · latest {escape(samples[-1]["end"][:16])}</div>'
                    '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
                    '<tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr>')
         for s in reversed(samples):

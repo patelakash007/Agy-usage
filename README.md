@@ -54,11 +54,11 @@ Optional refresh flags:
 
 ## What the Dashboard Shows (5 Sections)
 
-1. **01 · Overview** — Calm top limit-status verdict (live quota checks run quietly in the background to verify caps; use `agy-watch status` in the terminal for live `%` left) plus 4 big-picture headline cards: API-equivalent value, verified limits (`$30/5h · $120/wk` Gemini, `~$2.22/5h · ~$4.45/wk` 3P), last 7 days, and 30-day pace.
+1. **01 · Overview** — Calm top limit-status verdict (live quota is checked behind the scenes whenever you run `agy-watch refresh`; use `agy-watch status` in your terminal for live `%` left) plus 4 big-picture headline cards: API-equivalent value, verified limits (`$30/5h · $120/wk` Gemini, `~$2.22/5h · ~$4.45/wk` Claude & GPT), last 7 days, and 30-day pace.
 2. **02 · This week & rhythm** — Visual side-by-side **7-day vs. prior-7-day** comparison cards (spend bars, `%` delta badge, calls, avg/call, cache shift), a **24-hour local activity rhythm chart** (peak hour + daytime vs. late-night split), and a collapsible model-shifts table.
-3. **03 · Models & pace fit** — **"How many chats fit in one limit?"** tiles (typical, heavy, and marathon Gemini chats per 5h & weekly cap), a **model spend-share bar**, **thinking vs. visible output `%` bars**, pace headroom bars, and 2 consolidated collapsible model tables.
-4. **04 · Cache & value** — **SVG cache-hit donut gauge** + **realistic Cache Upside ladder** (current average vs. `96%`, `98%`, and future `99%` caching), a **where uncached input comes from** breakdown bar (new messages, breaks/resets, turn-1 chats, model switches), tokens `%` vs. real cost `%` bars, **16-day daily pace bar chart**, and a **cumulative API value vs. `$20/mo` plan SVG curve**.
-5. **05 · Limit history** — 5-hour and weekly implied limit trend charts across comparable phone-only intervals, saved notices, and plain-English reading notes.
+3. **03 · Models & pace fit** — **"How many chats fit in one limit?"** tiles (typical, heavy, and biggest Gemini chats per 5h & weekly cap), a **model spend-share bar**, **thinking vs. visible output `%` bars**, pace headroom bars, and 2 consolidated collapsible model tables.
+4. **04 · Cache & value** — **Cache-hit donut gauge** + **realistic Cache Upside ladder** (current average vs. `96%`, `98%`, and future `99%` caching), a **where uncached input comes from** breakdown bar (new messages, breaks/resets, first message of new chats, model switches), tokens `%` vs. real cost `%` bars, **16-day daily pace bar chart**, and a **cumulative API value vs. `$20/mo` plan curve**.
+5. **05 · Limit history** — 5-hour and weekly implied limit trend charts across comparable phone-only checks, saved notices, and plain-English reading notes.
 
 ---
 
@@ -79,7 +79,7 @@ Optional refresh flags:
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`33` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`34` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, CSVs, and phone screenshots (hosted on GitHub Pages).
 
