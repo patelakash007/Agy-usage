@@ -309,24 +309,35 @@ def trend_html(points, caps):
         for key, title, color in (("5h", "5 hours", "accent"), ("weekly", "Weekly", "purple")):
             ref = caps[pool+"_"+key]
             values = [s["cap_"+key] for s in samples]
-            high = max(ref*1.2, max(values)*1.08)
-            y = lambda v: 74 - v/high*68
-            xs = [150] if len(values) == 1 else [8+284*i/(len(values)-1) for i in range(len(values))]
+            high = max(ref*1.3, max(values)*1.12, 1.0)
+            w, h = 320, 110
+            pl, pr, pt, pb = 38, 12, 12, 14
+            pw, ph = w - pl - pr, h - pt - pb
+            y = lambda v: pt + ph * (1.0 - v / high)
+            xs = [pl + pw / 2.0] if len(values) == 1 else [pl + pw * i / (len(values) - 1) for i in range(len(values))]
+            band_top = max(pt, y(ref * 1.15))
+            band_bot = min(pt + ph, y(ref * 0.85))
+            ref_y = y(ref)
+            ref_lbl = f"${ref:g}"
 
-            out.append(f'<div class="row-between"><span>{title} · ${values[-1]:.2f}</span>'
-                       f'<span class="kpi-sub">Reference ${ref:g}</span></div>'
-                       f'<svg viewBox="0 0 300 80" width="100%" role="img" aria-label="{title} estimated caps">'
-                       f'<path d="M0 {y(ref)} H300" stroke="var(--muted)" stroke-dasharray="4 4"/>')
+            out.append(f'<div class="row-between" style="margin-top:10px"><strong>{title} · ${values[-1]:.2f}</strong>'
+                       f'<span class="pill pill-sun">Ref {ref_lbl}</span></div>'
+                       f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{title} estimated caps">'
+                       f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".24"/>'
+                       f'<line x1="{pl}" y1="{pt+ph:.1f}" x2="{w-pr}" y2="{pt+ph:.1f}" stroke="var(--muted)" stroke-opacity=".35"/>'
+                       f'<text x="{pl-5}" y="{pt+ph+3:.1f}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">$0</text>'
+                       f'<text x="{pl-5}" y="{ref_y+3:.1f}" text-anchor="end" font-size="8.5" font-weight="800" fill="var(--ink)">{ref_lbl}</text>'
+                       f'<path d="M{pl} {ref_y:.1f} H{w-pr}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/>')
             for run in runs:
                 if run[0]:
                     boundary = (xs[run[0]-1] + xs[run[0]]) / 2
-                    out.append(f'<path d="M{boundary:.1f} 0 V80" stroke="var(--amber)" stroke-dasharray="3 3">'
+                    out.append(f'<path d="M{boundary:.1f} {pt} V{pt+ph}" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="3 3">'
                                '<title>New reference rates</title></path>')
                 if len(run) > 1:
                     dots = " ".join(f"{xs[i]:.1f},{y(values[i]):.1f}" for i in run)
-                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2" fill="none"/>')
+                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2.5" stroke-linejoin="round" fill="none"/>')
             for x,v,s in zip(xs, values, samples):
-                out.append(f'<circle cx="{x}" cy="{y(v)}" r="3" fill="var(--{color})">'
+                out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.8" fill="var(--paper)" stroke="var(--{color})" stroke-width="2.2">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
             out.append('</svg>')
         out.append(f'<div class="kpi-sub">{len(samples)} comparable checks · latest {escape(samples[-1]["end"][:16])}</div>'

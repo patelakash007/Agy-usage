@@ -512,3 +512,31 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("— → $", wk_html)
         self.assertNotIn("$0.000", wk_html)
         self.assertNotIn(". · ", wk_html)
+
+    def test_v04_charts(self):
+        import dashboard
+        # Weekday chart
+        wd_html = dashboard.weekday_rhythm([10, 20, 5, 15, 30, 12, 8], [100, 200, 50, 150, 300, 120, 80])
+        self.assertIn("Day-of-week rhythm", wd_html)
+        self.assertIn("Busiest: Fri", wd_html)
+        self.assertEqual(dashboard.weekday_rhythm([0]*7, [0]*7), "")
+
+        # Model mix donut + ranked bars
+        mix_html = dashboard.model_mix_visual([("Model A", 80.0, 500, 1000, 2000), ("Model B", 20.0, 100, 500, 500)], 100.0, 600)
+        self.assertIn("TOP MODEL", mix_html)
+        self.assertIn("80%", mix_html)
+
+        # Dual daily spend + cache trend & cost per 1M efficiency chart
+        days = [
+            ("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0}),
+            ("2026-12-11", {"cost": 0.0, "total": 0, "calls": 0, "cache_hit_pct": 0.0}),
+            ("2026-12-12", {"cost": 25.0, "total": 50_000_000, "calls": 400, "cache_hit_pct": 96.0}),
+        ]
+        dsc_html = dashboard.daily_spend_cache_chart(days, daily_budget=17.14)
+        self.assertIn("Cache % trend", dsc_html)
+        self.assertIn("88%–96%", dsc_html)
+        eff_html = dashboard.cost_efficiency_chart(days)
+        self.assertIn("Cost per 1M tokens over time", eff_html)
+        self.assertIn("Best $0.50", eff_html)
+        self.assertEqual(dashboard.daily_spend_cache_chart([]), "")
+        self.assertEqual(dashboard.cost_efficiency_chart(days[:1]), "")

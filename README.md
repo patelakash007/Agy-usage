@@ -54,11 +54,11 @@ Optional refresh flags:
 
 ## What the Dashboard Shows (5 Tabs + `All` View)
 
-1. **01 · Overview** — Calm top limit-status verdict (live quota is checked behind the scenes whenever you run `agy-watch refresh`; use `agy-watch status` in your terminal for live `%` left), 4 Bento headline cards (API-equivalent value, 30-day pace, verified limits `$30/5h · $120/wk` Gemini / `~$2.22/5h · ~$4.45/wk` Claude & GPT, and last 7 days), and a **cumulative API value vs. `$20/mo` plan curve**.
-2. **02 · Week** — Visual side-by-side **7-day vs. prior-7-day** comparison cards (spend bars, `%` delta badge, calls, avg/call, cache shift), a collapsible model-shifts table, and a **24-hour local activity rhythm chart** (peak hour + daytime vs. late-night split).
-3. **03 · Models** — **"How many chats fit in one limit?"** tiles (typical, heavy, and biggest Gemini chats per 5h & weekly cap), a **model spend-share bar**, **thinking vs. visible output `%` bars**, pace headroom bars, and 2 consolidated collapsible model tables.
-4. **04 · Cache** — **Cache-hit donut gauge** + **realistic Cache Upside ladder** (current average vs. `96%`, `98%`, and future `99%` caching), a **where uncached input comes from** breakdown bar (new messages, breaks/resets, first message of new chats, model switches), tokens `%` vs. real cost `%` bars, and a **16-day daily pace bar chart**.
-5. **05 · Limits** — 5-hour and weekly implied limit trend charts across comparable phone-only checks, saved notices, and plain-English reading notes.
+1. **01 · Overview** — Calm top limit-status verdict (live quota is checked behind the scenes whenever you run `agy-watch refresh`; use `agy-watch status` in your terminal for live `%` left), 4 Bento headline cards (API-equivalent value, 30-day pace, verified limits `$30/5h · $120/wk` Gemini / `~$2.22/5h · ~$4.45/wk` Claude & GPT, and last 7 days), and a **cumulative API value vs. `$20/mo` plan curve** (with break-even dot and peak value tag).
+2. **02 · Week** — Visual side-by-side **7-day vs. prior-7-day** comparison cards (spend bars, `%` delta badge, calls, avg/call, cache shift), a collapsible model-shifts table, a **day/night color-coded 24-hour rhythm chart**, and a **Mon–Sun day-of-week chart**.
+3. **03 · Models** — **"How many chats fit in one limit?"** tiles (typical, heavy, and biggest Gemini chats per 5h & weekly cap), a **model spend-share donut + ranked bars**, **thinking vs. visible output `%` bars**, pace headroom bars with a **`100%` weekly limit marker line**, and 2 consolidated collapsible model tables.
+4. **04 · Cache** — **Cache-hit donut gauge** + **realistic Cache Upside ladder** (current average vs. `96%`, `98%`, and future `99%` caching), a **where uncached input comes from** breakdown bar, tokens `%` vs. real cost `%` bars, a **no-scroll dual Daily Spend + Cache `%` trend chart**, and a **Cost per 1M tokens efficiency chart**.
+5. **05 · Limits** — Bold Neobrutalism **5-hour and weekly limit history charts** with shaded `±15%` stability bands and reference pills, saved notices, and plain-English reading notes.
 
 ---
 
@@ -79,7 +79,7 @@ Optional refresh flags:
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`34` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`35` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, CSVs, and phone screenshots (hosted on GitHub Pages).
 

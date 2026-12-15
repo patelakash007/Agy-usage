@@ -143,10 +143,12 @@ def workload(calls, days, caps, by_model, recent, now):
                      f"${busy*price:.2f}", f"{int(short/price):,}", f"{int(week/price):,}", f"${price:.4f}"])
         if s["known_price"] and s["calls"] >= 10 and full_week:
             color = "red" if last > 1 else "amber" if last >= .85 else "green"
+            # 0% -> 120% scale so the 100% limit line sits cleanly at 83.3%
+            bar_w = min(last / 1.2, 1.0)
             strips.append((s["calls"], s["cost"], f'<div class="row-between"><strong>{escape(name)}</strong>'
                            f'<span>{last:.0%} of weekly cap · {burst:.0%} of peak 5h · <span class="muted-sm">{escape(verdict)}</span></span></div>'
-                           f'<div class="bar-wrap"><div class="bar-fill" style="width:{min(last,1):.1%};'
-                           f'background:var(--{color})"></div></div>',
+                           f'<div class="bar-wrap bar-cap"><div class="bar-fill" style="width:{bar_w:.1%};'
+                           f'background:var(--{color})"></div><span class="cap-mark" title="100% weekly limit"></span></div>',
                            f'{name} alone would use {last:.0%} of a week at your recent pace and {burst:.0%} of five hours at your busiest burst ({verdict.lower()}).'))
     top_strips = sorted(strips, key=lambda item: (-item[0], -item[1]))[:4]
     notes = [item[3] for item in top_strips]
@@ -158,7 +160,8 @@ def workload(calls, days, caps, by_model, recent, now):
              'Above 100% exceeds that pool’s reference limit. Different models may take more or fewer calls for the same task.</p>')
     chart = ""
     if top_strips:
-        chart = ('<p class="kpi-sub">Your most-used models — if you ran all of last week’s calls on just one model:</p>' +
+        chart = ('<div class="row-between"><span class="kpi-sub">Your most-used models — if you ran all of last week’s calls on just one model:</span>'
+                 '<span class="kpi-sub"><strong>┆ 100% weekly limit</strong></span></div>' +
                  "".join(item[2] for item in top_strips))
     return intro+chart+fold("Compare every model against your limits", body, not top_strips), notes
 

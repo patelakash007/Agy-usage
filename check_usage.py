@@ -1044,33 +1044,26 @@ def render_html(
         )
         saved_notices_html = f'<details class="insight"><summary>Saved notices (last {min(10, len(saved_alerts))})</summary>{items}</details>'
 
-    # Daily bars (up to last 16 days, zero-height bar on $0 rest days, safe against 0 max)
-    day_items = sorted(by_day.items())[-16:]
+    # Daily chart data (up to last 16 days for spend+cache chart, full history for weekday & efficiency charts)
+    all_day_items = sorted(by_day.items())
+    day_items = all_day_items[-16:]
     chart_label = f"Last {len(day_items)} Days" if len(by_day) > 16 else f"All {len(day_items)} Days"
-    max_day_tok = max((v["total"] for _, v in day_items), default=0) or 1
-    daily_bars_html = []
-    for day, d in day_items:
-        h_pct = 0.0 if d["total"] == 0 else max(4.0, d["total"] / max_day_tok * 100.0)
-        short_d = day[5:]
-        hit = d["cache_hit_pct"]
-        cost_lbl = f"${d['cost']:.1f}" if d["cost"] >= 0.05 else "$0"
-        daily_bars_html.append(
-            f"""<div class="dbar-col" title="{day}: {fmt_num(d['total'])} tok · {d['calls']} calls · {hit:.1f}% cache · ${d['cost']:.2f}">
-              <div class="dbar-val">{fmt_num(d['total'])}</div>
-              <div class="dbar-cost">{cost_lbl}</div>
-              <div class="dbar-hit">{hit:.0f}%c</div>
-              <div class="dbar-track"><div class="dbar-fill" style="height:{h_pct:.1f}%"></div></div>
-              <div class="dbar-lbl">{short_d}</div>
-            </div>"""
-        )
+    daily_svg_html = dashboard.daily_spend_cache_chart(day_items, daily_budget=gem_daily_budget)
+    eff_chart_html = dashboard.cost_efficiency_chart(all_day_items)
 
-    # Visual insight charts (weekly diff, 24h rhythm, chat fit, model mix, cache upside, cumulative value)
+    # Visual insight charts (weekly diff, 24h & Mon-Sun rhythm, chat fit, model donut, cache upside, cumulative value)
     hour_counts = [0] * 24
     for c in (all_calls or ()):
         if c.get("timed", True) and c.get("ts"):
             ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
             hour_counts[datetime.fromtimestamp(ts).astimezone().hour] += 1
+    wd_costs, wd_calls = [0.0] * 7, [0] * 7
+    for day, d in all_day_items:
+        wd = datetime.strptime(day, "%Y-%m-%d").weekday()
+        wd_costs[wd] += d["cost"]
+        wd_calls[wd] += d["calls"]
     hourly_html = dashboard.hourly_rhythm(hour_counts, unit="calls")
+    weekday_html = dashboard.weekday_rhythm(wd_costs, wd_calls)
     weekly_viz_html = dashboard.weekly_visual(analysis.get("week_viz") if analysis else None)
     chat_fit_html = dashboard.chat_fit_visual(analysis.get("chat_fit") if analysis else None)
     model_mix_items = [
@@ -1085,7 +1078,7 @@ def render_html(
         analysis.get("cache_upside") if analysis else None, switch_note=switch_note
     )
     cum_chart_html = dashboard.cumulative_value_chart(
-        [(day, d["cost"]) for day, d in sorted(by_day.items())], plan_cost=20.0
+        [(day, d["cost"]) for day, d in all_day_items], plan_cost=20.0
     )
 
     # Full Per-Model table rows (ALL models ever used, with 7-day spend included)
@@ -1206,6 +1199,7 @@ def render_html(
   {shift_fold}
 </div>
 {f'<div class="card">{hourly_html}</div>' if hourly_html else ''}
+{f'<div class="card">{weekday_html}</div>' if weekday_html else ''}
 
 </section>
 {dashboard.heading("models", "Models & pace fit")}
@@ -1254,9 +1248,10 @@ def render_html(
     <div class="card"><div class="kpi-lbl">Typical Day</div><div class="kpi-val">${daily_stats['med_cal_usd']:.2f}</div><div class="kpi-sub">{fmt_num(daily_stats['med_cal_tok'])} tok · {daily_stats['med_cal_calls']:.0f} calls</div></div>
     <div class="card"><div class="kpi-lbl">Busiest Day</div><div class="kpi-val">${daily_stats['peak_usd']:.2f}</div><div class="kpi-sub">{daily_stats['peak_day']} ({fmt_num(daily_stats['peak_tok'])})</div></div>
   </div>
-  <div class="dbar-chart">{''.join(daily_bars_html)}</div>
+  {daily_svg_html}
   {value_details_html}
 </div>
+{f'<div class="card">{eff_chart_html}</div>' if eff_chart_html else ''}
 
 </section>
 {dashboard.heading("limits", "Limit history")}
