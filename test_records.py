@@ -446,3 +446,39 @@ class QuotaRegressionTests(unittest.TestCase):
         s1["timed"] = s2["timed"] = True
         _, facts = insights.cache_panel([s1, s2], tracker.agg([s1, s2]), tracker.agg)
         self.assertFalse(any("After a model or effort switch" in f for f in facts))
+
+    def test_v02_visual_insights(self):
+        import dashboard
+        # Multi-turn chats: one small, one heavy, plus a sub-agent (excluded from chat fit).
+        c1 = tracker._build_call_record(100, "chat1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 0, 3: 2000})
+        c2 = tracker._build_call_record(130, "chat1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 10000, 5: 450000, 3: 2000})
+        c3 = tracker._build_call_record(600, "chat1", False, "Gemini 4 Neon (Medium)", "gemini-4-neon", {2: 80000, 5: 0, 3: 2000})
+        c4 = tracker._build_call_record(900, "chat2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 200000, 5: 0, 3: 10000})
+        c5 = tracker._build_call_record(950, "chat2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 900000, 3: 10000})
+        sub = tracker._build_call_record(960, "sub1", True, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 100000, 3: 2000})
+        calls = [c1, c2, c3, c4, c5, sub]
+        for c in calls:
+            c["timed"] = True
+
+        fit = insights.chat_fit_stats(calls, tracker.CAPS)
+        self.assertEqual(fit["chat_count"], 2)
+        self.assertEqual(len(fit["tiers"]), 3)
+        self.assertGreater(fit["tiers"][0]["fit_wk"], fit["tiers"][2]["fit_wk"])
+        fit_html = dashboard.chat_fit_visual(fit)
+        self.assertIn("How many chats fit in one limit?", fit_html)
+
+        up = insights.cache_upside_data(calls, tracker.agg(calls), tracker.CAPS)
+        self.assertEqual(len(up["rows"]), 4)
+        self.assertGreater(up["rows"][-1]["stretch"], 1.0)
+        miss_keys = {p["key"] for p in up["miss_parts"]}
+        self.assertTrue({"first_turn", "model_switch", "new_turn"}.issubset(miss_keys))
+        up_html = dashboard.cache_upside_visual(up)
+        self.assertIn("How far better caching stretches your quota", up_html)
+        self.assertNotIn("Without cache", up_html)
+
+        # Empty-input safety for all new visuals
+        self.assertIsNone(insights.chat_fit_stats([], tracker.CAPS))
+        self.assertIsNone(insights.cache_upside_data([], tracker.agg([]), tracker.CAPS))
+        self.assertEqual(dashboard.chat_fit_visual(None), "")
+        self.assertEqual(dashboard.cache_upside_visual(None), "")
+        self.assertIn("Two full weeks", dashboard.weekly_visual(insights.weekly_summary([], 0, tracker.agg)))

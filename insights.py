@@ -151,8 +151,7 @@ def workload(calls, days, caps, by_model, recent, now):
     top_strips = sorted(strips, key=lambda item: (-item[0], -item[1]))[:4]
     notes = [item[3] for item in top_strips]
     intro = (f'<p>Your busiest bursts were <strong>{five:,} calls in 5 hours</strong> and '
-             f'<strong>{seven:,} calls in 7 days</strong> (busiest day: {busy:,} calls). '
-             f'Across {len(counts)} completed days, {len(counts)-len(active)} were rest days with no calls.</p>')
+             f'<strong>{seven:,} calls in 7 days</strong> (busiest day: {busy:,} calls).</p>')
     body = table(["Model", "If used alone", "Last 7d", "Peak 5h", "Peak 7d", "Avg week", "Typical active day",
                   "Busiest day", "Calls / 5h", "Calls / week", "Avg call"], rows)
     body += ('<p class="kpi-sub">Simulates running every recorded call on one model at its average observed cost. '
@@ -218,6 +217,129 @@ def model_tables(calls, now, agg, prior, recent, complete, by_model):
     return shift_fold, "".join(history_folds), [t for _, t in sorted(highlights, reverse=True)]
 
 
+def weekly_summary(calls, now, agg):
+    """Structured week-over-week metrics for clean visual comparison."""
+    recent = [c for c in calls if now - WEEK < c["ts"] <= now]
+    prior = [c for c in calls if now - 2 * WEEK < c["ts"] <= now - WEEK]
+    complete = bool(calls and calls[0]["ts"] <= now - 2 * WEEK)
+    pools = []
+    if complete:
+        for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+            a = agg([c for c in prior if c["pool"] == pool])
+            b = agg([c for c in recent if c["pool"] == pool])
+            if a["calls"] or b["calls"]:
+                pools.append(dict(pool=pool, label=label, prior=a, recent=b))
+    return dict(complete=complete, pools=pools)
+
+
+def chat_fit_stats(calls, caps):
+    """Estimate how many typical, heavy, and marathon Gemini chats fit in 5h & weekly caps."""
+    by_cid = {}
+    for c in calls:
+        if c.get("is_sub"):
+            continue
+        cid = c["cid"]
+        cur = by_cid.get(cid)
+        if cur is None:
+            cur = {"calls": 0, "gem_cost": 0.0}
+            by_cid[cid] = cur
+        cur["calls"] += 1
+        if c.get("pool") == "gemini":
+            cur["gem_cost"] += c["cost"]
+    costs = sorted(v["gem_cost"] for v in by_cid.values() if v["calls"] >= 2 and v["gem_cost"] > 0)
+    if not costs:
+        return None
+    median_c = statistics.median(costs)
+    p90_idx = min(len(costs) - 1, int(len(costs) * 0.9))
+    heavy_c = costs[p90_idx]
+    marathon_c = costs[-1]
+    g5, gw = caps["gemini_5h"], caps["gemini_weekly"]
+    tiers = [
+        dict(label="Typical chat", sub="median", cost=median_c,
+             fit_5h=g5 / median_c, fit_wk=gw / median_c),
+        dict(label="Heavy chat", sub="top 10%", cost=heavy_c,
+             fit_5h=g5 / heavy_c, fit_wk=gw / heavy_c),
+        dict(label="Marathon chat", sub="longest ever", cost=marathon_c,
+             fit_5h=g5 / marathon_c, fit_wk=gw / marathon_c),
+    ]
+    return dict(chat_count=len(costs), g5=g5, gw=gw, tiers=tiers)
+
+
+def cache_upside_data(calls, stats, caps):
+    """Realistic cache upside ladder (current avg vs 96%/98%/99%) + fresh-input miss causes."""
+    cur_hit = stats["cache_hit_pct"]
+    cur_cost = stats["cost"]
+    if not calls or cur_cost <= 0:
+        return None
+    fresh_c = sum(c["cost_uncached"] - c["cost_visible"] - c["cost_thinking"] for c in calls)
+    cached_c = sum((c["cache_read"] + c["fresh_in"]) * c["rates"][1] / 1e6 for c in calls)
+    out_c = sum(c["cost_visible"] + c["cost_thinking"] for c in calls)
+
+    # Best real multi-turn chat cache hit (for context note)
+    by_cid = defaultdict(lambda: [0, 0, 0])
+    for c in calls:
+        if not c.get("is_sub"):
+            st = by_cid[c["cid"]]
+            st[0] += 1
+            st[1] += c["cache_read"]
+            st[2] += c["fresh_in"]
+    best_chat_hit = max(
+        (cr / (cr + fi) * 100.0 for n, cr, fi in by_cid.values() if n >= 10 and (cr + fi) > 0),
+        default=None,
+    )
+
+    g5, gw = caps["gemini_5h"], caps["gemini_weekly"]
+    rows = [
+        dict(label=f"Your average ({cur_hit:.1f}%)", pct=cur_hit, cost=cur_cost,
+             stretch=1.0, eff_5h=g5, eff_wk=gw, current=True)
+    ]
+    for target, desc in ((96.0, "Great chats (96%)"), (98.0, "Best long chats (98%)"), (99.0, "Future cache (99%)")):
+        est = out_c + fresh_c * (1.0 - target / 100.0) + cached_c * (target / 100.0)
+        stretch = cur_cost / est if est > 0 else 1.0
+        rows.append(dict(
+            label=desc, pct=target, cost=est, stretch=stretch,
+            eff_5h=g5 * stretch, eff_wk=gw * stretch, current=False,
+        ))
+
+    # Breakdown of where uncached (fresh_in) tokens come from
+    last = {}
+    causes = {"new_turn": 0, "cold_break": 0, "first_turn": 0, "model_switch": 0}
+    for c in calls:
+        prev = last.get(c["cid"])
+        last[c["cid"]] = c
+        fi = c["fresh_in"]
+        if not prev:
+            causes["first_turn"] += fi
+        elif (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
+            causes["model_switch"] += fi
+        elif (c.get("timed") and prev.get("timed") and (c["ts"] - prev["ts"]) >= 300) or c["cache_read"] == 0:
+            causes["cold_break"] += fi
+        else:
+            causes["new_turn"] += fi
+    tot_fi = sum(causes.values())
+    miss_parts = []
+    if tot_fi > 0:
+        for key, lbl in (
+            ("new_turn", "New messages & files"),
+            ("cold_break", "Breaks & cache resets"),
+            ("first_turn", "New chats (turn 1)"),
+            ("model_switch", "Model switches"),
+        ):
+            v = causes[key]
+            if v > 0:
+                miss_parts.append(dict(key=key, label=lbl, tokens=v, pct=v / tot_fi * 100.0))
+
+    return dict(
+        cur_hit=cur_hit,
+        cur_cost=cur_cost,
+        cost_uncached=stats["cost_uncached"],
+        cache_saved=stats["cache_saved"],
+        best_chat_hit=best_chat_hit,
+        rows=rows,
+        miss_parts=miss_parts,
+    )
+
+
 def cache_scenarios(calls):
     fresh = sum(c["cost_uncached"] - c["cost_visible"] - c["cost_thinking"] for c in calls)
     cached = sum((c["cache_read"]+c["fresh_in"])*c["rates"][1]/1e6 for c in calls)
@@ -267,11 +389,18 @@ def cache_panel(calls, stats, agg):
         if name in ("15–30 min", "30–60 min", "After a model or effort switch") and len(subset) >= 3:
             facts.append(f"{name}: {reused} of {len(subset)} follow-ups reused cached input.")
     scenarios = cache_scenarios(calls)
-    options = [[f"{p}%", f"${cost:,.2f}", f"{cost-stats['cost']:+,.2f}",
-                f"{scenarios[0][1]/cost:.2f}×" if cost else "—"] for p, cost in scenarios]
+    fresh_c = sum(c["cost_uncached"] - c["cost_visible"] - c["cost_thinking"] for c in calls)
+    cached_c = sum((c["cache_read"] + c["fresh_in"]) * c["rates"][1] / 1e6 for c in calls)
+    out_c = sum(c["cost_visible"] + c["cost_thinking"] for c in calls)
+    realistic = [(p, out_c + fresh_c * (1 - p / 100) + cached_c * (p / 100)) for p in (90, 95, 96, 98, 99, 100)]
+    cur_cost = stats["cost"]
+    options = [[f"{p}%", f"${cost:,.2f}", f"{cost-cur_cost:+,.2f}",
+                f"{cur_cost/cost:.2f}×" if (cost and cur_cost) else "—"] for p, cost in realistic]
+    uncached_note = (f' (For reference, 0% uncached would have been ${scenarios[0][1]:,.2f}.)'
+                     if scenarios and scenarios[0][1] > 0 else '')
     detail = fold("What if my cache hit rate changed?", table(
-        ["Hit rate", "Estimated cost", "USD vs actual", "Work per dollar vs 0%"], options)
-        + '<p class="kpi-sub">Holds your prompts, model mix, and output fixed. 100% is a theoretical ceiling.</p>', True)
+        ["Hit rate", "Estimated cost", "USD vs now", "Quota stretch vs now"], options)
+        + f'<p class="kpi-sub">Holds your prompts, model mix, and output fixed. 100% is a theoretical ceiling.{uncached_note}</p>', False)
     detail += fold("Cache reuse after breaks & model switches", table(
         ["Follow-ups or context", "Calls", "Any reuse", "Input reused", "Fresh / call"], rows)
         + '<p class="kpi-sub">Compares consecutive calls in the same chat. Gaps include processing time.</p>', False)
@@ -306,11 +435,8 @@ def value_panel(days, stats, pace, caps, paid, fx):
         rows = [[k, f'{s["calls"]:,.0f}', *[f"${s[f]:,.2f}" for f in
                  ("gemini_cost", "3p_cost", "cost", "cost_uncached", "cache_saved")]]
                 for k, s in reversed(sums.items())]
-        folds.append(fold("Totals by "+kind.lower(), table(head, rows), kind == "Month"))
-    text = (f'<p class="kpi-sub">At your reference weekly limits, 30 days equals about '
-            f'<strong>${caps["gemini_weekly"]*30/7:.2f}</strong> for Gemini and '
-            f'<strong>${caps["3p_weekly"]*30/7:.2f}</strong> for Claude &amp; GPT (separate pools).</p>'
-            + "".join(folds))
+        folds.append(fold("Totals by "+kind.lower(), table(head, rows), False))
+    text = "".join(folds)
     return text, lines
 
 
@@ -341,11 +467,19 @@ def repricing(calls, previous, rate, root):
 def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
     stats = agg(calls)
     prior, recent, complete, summary, breakdown = weekly(calls, now, agg)
+    week_viz = weekly_summary(calls, now, agg)
+    chat_fit = chat_fit_stats(calls, caps)
+    cache_upside = cache_upside_data(calls, stats, caps)
     score, simulations = workload(calls, days, caps, by_model, recent, now)
     shift_fold, history_folds, shifts = model_tables(calls, now, agg, prior, recent, complete, by_model)
     cache, reuse = cache_panel(calls, stats, agg)
     value, worth = value_panel(days, stats, pace, caps, paid, fx)
     facts = summary + worth + reuse + simulations + shifts[:3]
+
+    # Per-model last-7d cost map so the single "All models used" table can show both lifetime and 7d.
+    recent_by_model = defaultdict(float)
+    for c in recent:
+        recent_by_model[c["model"]] += c["cost"]
 
     def bullets(lines):
         if not lines:
@@ -358,12 +492,20 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
     cache_card = bullets(reuse) + cache
     value_card = bullets(worth) + value
 
-    # Preserve legacy keys for compatibility with tests while exposing clean sections.
+    # Preserve legacy keys for compatibility with tests while exposing clean v0.2.0 structured data.
     return dict(
         top=changes_card,
         score=score,
         panels=cache_card + value_card,
         changes_card=changes_card,
+        shift_fold=shift_fold,
+        week_viz=week_viz,
+        chat_fit=chat_fit,
+        cache_upside=cache_upside,
+        cache_details=cache,
+        cache_reuse_lines=reuse,
+        value_details=value,
+        recent_by_model=dict(recent_by_model),
         model_history=history_folds,
         cache_card=cache_card,
         value_card=value_card,

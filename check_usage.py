@@ -1030,34 +1030,15 @@ def render_html(
     status_verdict=None,
     all_calls=None,
 ):
-    now_ts = now_dt.timestamp()
-    g5 = quota["gemini_5h"]
-    gw = quota["gemini_weekly"]
-    p5 = quota["3p_5h"]
-    pw = quota["3p_weekly"]
-
     g5_cap = CAPS["gemini_5h"]
     gw_cap = CAPS["gemini_weekly"]
     p5_cap = CAPS["3p_5h"]
     pw_cap = CAPS["3p_weekly"]
-    g_ratio = gw_cap / g5_cap
-    p_ratio = pw_cap / p5_cap
     gem_daily_budget = gw_cap / 7.0
     plan_mo_cap = gw_cap * (30.0 / 7.0)
 
     def fmt_cap(v):
         return f"${v:.0f}" if abs(v - round(v)) < 1e-6 else f"${v:.2f}"
-
-    def pct_str(v):
-        return f"{v*100:.1f}%" if v is not None else "N/A"
-
-    def usd_left(v, cap):
-        if v is None:
-            return "—"
-        return f"${v*cap:.2f} of {fmt_cap(cap)}"
-
-    def bar_w(v):
-        return f"{max(0.0, min(100.0, (v or 0.0)*100.0)):.1f}%"
 
     level, banner_title, banner_sub = status_verdict or records.verdict(
         quota, has_alert, verified, [], CAPS, changes=changes
@@ -1094,27 +1075,33 @@ def render_html(
             </div>"""
         )
 
-    # Visual insight charts (24h rhythm, model mix & thinking split, cache donut, cumulative value vs $20 plan)
+    # Visual insight charts (weekly diff, 24h rhythm, chat fit, model mix, cache upside, cumulative value)
     hour_counts = [0] * 24
     for c in (all_calls or ()):
         if c.get("timed", True) and c.get("ts"):
             ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
             hour_counts[datetime.fromtimestamp(ts).astimezone().hour] += 1
     hourly_html = dashboard.hourly_rhythm(hour_counts, unit="calls")
+    weekly_viz_html = dashboard.weekly_visual(analysis.get("week_viz") if analysis else None)
+    chat_fit_html = dashboard.chat_fit_visual(analysis.get("chat_fit") if analysis else None)
     model_mix_items = [
         (mname, ms["cost"], ms["calls"], ms["thinking"], ms["visible"])
         for mname, ms in by_model
     ]
     model_mix_html = dashboard.model_mix_visual(model_mix_items, stats_all["cost"], stats_all["calls"])
-    cache_gauge_html = dashboard.cache_gauge(
-        stats_all["cache_hit_pct"], stats_all["cost"], stats_all["cost_uncached"], stats_all["cache_saved"]
+    switch_note = ""
+    if analysis:
+        switch_note = next((s for s in analysis.get("cache_reuse_lines", ()) if "Staying on the same model" in s), "")
+    cache_upside_html = dashboard.cache_upside_visual(
+        analysis.get("cache_upside") if analysis else None, switch_note=switch_note
     )
     cum_chart_html = dashboard.cumulative_value_chart(
         [(day, d["cost"]) for day, d in sorted(by_day.items())], plan_cost=20.0
     )
 
-    # Full Per-Model table rows (ALL models ever used)
+    # Full Per-Model table rows (ALL models ever used, with 7-day spend included)
     tot_cost_all = max(1e-9, stats_all["cost"])
+    recent_by_model = analysis.get("recent_by_model", {}) if analysis else {}
     model_rows_html = []
     for mname, ms in by_model:
         avg_cost = ms["cost"] / ms["calls"] if ms["calls"] else 0.0
@@ -1122,6 +1109,8 @@ def render_html(
         pool_badge = '<span class="tag tag-g">Gemini</span>' if ms["pool"] == "gemini" else '<span class="tag tag-p">3P</span>'
         est_badge = '' if ms.get("known_price", True) else ' <span class="tag tag-est">Est. rate</span>'
         think_cell = f"{fmt_num(ms['thinking'])} <span class='muted-sm'>({ms['thinking_pct']:.0f}%)</span>" if ms["thinking"] > 0 else "—"
+        c7 = recent_by_model.get(mname, 0.0)
+        c7_cell = f"${c7:.2f}" if c7 >= 0.005 else "—"
         model_rows_html.append(
             f"""<tr>
               <td><strong>{html.escape(mname)}</strong> {pool_badge}{est_badge}</td>
@@ -1132,12 +1121,12 @@ def render_html(
               <td class="num">{think_cell}</td>
               <td class="num">{fmt_num(ms['visible'])}</td>
               <td class="num">${avg_cost:.4f}</td>
+              <td class="num">{c7_cell}</td>
               <td class="num"><strong>${ms['cost']:.2f}</strong> <span class="muted-sm">({spend_pct:.1f}%)</span></td>
             </tr>"""
         )
 
     # Plan subsidy / value multiples (anchored to official $20/mo Google AI Pro)
-    cap_mult_pro = plan_mo_cap / 20.0
     pace_mult_pro = monthly_pace_usd / 20.0
     if paid_inr and paid_inr > 0:
         paid_usd = paid_inr / fx
@@ -1158,43 +1147,15 @@ def render_html(
     wc_think = stats_all["cost_thinking"] / c_tot * 100.0
     wc_vis = stats_all["cost_visible"] / c_tot * 100.0
 
-    # History rows (latest 12)
-    def _fmt_hist_pct(val):
-        f = _safe_float(val)
-        return f"{f*100:.1f}%" if f is not None else "—"
-
-    hist_html = []
-    for r in reversed(history_rows[-12:]):
-        g5r = _fmt_hist_pct(r.get("gemini_5h_rem"))
-        gwr = _fmt_hist_pct(r.get("gemini_weekly_rem"))
-        pwr = _fmt_hist_pct(r.get("3p_weekly_rem"))
-        ltok = int(_safe_float(r.get("lifetime_total_tokens")) or 0)
-        lcache = _safe_float(r.get("lifetime_cache_hit_pct")) or 0.0
-        lusd = _safe_float(r.get("lifetime_api_usd")) or 0.0
-        hist_html.append(
-            f"""<tr>
-              <td>{html.escape(r.get('timestamp_local','')[:16])}</td>
-              <td>{html.escape(r.get('cli_version',''))}</td>
-              <td class="num">{g5r}</td>
-              <td class="num">{gwr}</td>
-              <td class="num">{pwr}</td>
-              <td class="num">{fmt_num(ltok)}</td>
-              <td class="num">{lcache:.1f}%</td>
-              <td class="num">${lusd:.2f}</td>
-            </tr>"""
-        )
-
     s7_pool_note = f"${stats_7d['gemini_cost']:.2f} Gemini + ${stats_7d['3p_cost']:.2f} 3P" if stats_7d["3p_cost"] >= 0.01 else f"${stats_7d['gemini_cost']:.2f} Gemini"
-    s5_pool_note = f"${stats_5h['gemini_cost']:.2f} Gemini + ${stats_5h['3p_cost']:.2f} 3P" if stats_5h["3p_cost"] >= 0.01 else f"${stats_5h['gemini_cost']:.2f} Gemini"
     partial_note = " (excl. partial today)" if daily_stats.get("today_excluded") else ""
 
-    changes_card = analysis.get("changes_card", analysis.get("top", "")) if analysis else ""
+    shift_fold = analysis.get("shift_fold", "") if analysis else ""
     score_html = analysis.get("score", "") if analysis else ""
-    model_history_html = analysis.get("model_history", "") if analysis else ""
-    cache_card = analysis.get("cache_card", "") if analysis else ""
-    value_card = analysis.get("value_card", "") if analysis else ""
+    cache_details_html = analysis.get("cache_details", "") if analysis else ""
+    value_details_html = analysis.get("value_details", "") if analysis else ""
 
-    all_models_table = f"""<details class="insight"><summary>All models used ({len(by_model)} models · tokens, cache, thinking &amp; cost)</summary>
+    all_models_table = f"""<details class="insight"><summary>All models used ({len(by_model)} models · lifetime &amp; last 7 days)</summary>
   <div class="tbl-wrap">
     <table>
       <thead>
@@ -1207,6 +1168,7 @@ def render_html(
           <th class="num">Thinking</th>
           <th class="num">Visible</th>
           <th class="num">Avg/Call</th>
+          <th class="num">Last 7d</th>
           <th class="num">API $ (% Share)</th>
         </tr>
       </thead>
@@ -1215,18 +1177,6 @@ def render_html(
   </div>
 </details>"""
 
-    def pool(name, prefix, ratio):
-        readings = []
-        for label, suffix in (("5 hours", "_5h"), ("Weekly", "_weekly")):
-            key = prefix + suffix
-            value = quota[key]
-            reset = fmt_reset(quota[key + "_reset"], now_ts, value)
-            if reset not in ("—", "Full (idle)"):
-                reset = "Resets " + reset.split(" (")[0]
-            readings.append((label, pct_str(value), bar_w(value), usd_left(value, CAPS[key]), reset))
-        return dashboard.pool(name, f"{ratio:.0f}:1", readings)
-
-    pools = pool("Gemini", "gemini", g_ratio) + pool("Claude & GPT", "3p", p_ratio)
     metadata = f"CLI {version} · {len(by_day)} days · {root_chats} chats + {sub_chats} sub-agents"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1235,73 +1185,56 @@ def render_html(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Antigravity — Usage Report</title>
 {dashboard.header("Google AI Pro", now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
-{dashboard.overview(pools, banner_cls, banner_title, banner_sub, banner_notes_html)}
+{dashboard.overview("", banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
 <div class="grid">
   <div class="card">
-    <div class="kpi-lbl">Last 5 Hours (Phone)</div>
-    <div class="kpi-val">{fmt_num(stats_5h['total'])}</div>
-    <div class="kpi-sub">${stats_5h['cost']:.2f} ({s5_pool_note}) · {stats_5h['calls']} calls</div>
+    <div class="kpi-lbl">API-Equivalent Value</div>
+    <div class="kpi-val">${stats_all['cost']:,.2f}</div>
+    <div class="kpi-sub">{fmt_num(stats_all['total'])} tokens · {stats_all['calls']:,d} calls</div>
   </div>
   <div class="card">
-    <div class="kpi-lbl">Peak 5-Hour Gemini</div>
-    <div class="kpi-val">${peak_5h['cost']:.2f}</div>
-    <div class="kpi-sub">{peak_5h['cost']/g5_cap*100:.1f}% of {fmt_cap(g5_cap)} cap · {fmt_local(peak_5h['start'])}</div>
+    <div class="kpi-lbl">Verified Limits</div>
+    <div class="kpi-val">{fmt_cap(g5_cap)} / {fmt_cap(gw_cap)}</div>
+    <div class="kpi-sub">Gemini 5h / wk · 3P {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
   </div>
   <div class="card">
-    <div class="kpi-lbl">Last 7 Days (Phone)</div>
+    <div class="kpi-lbl">Last 7 Days</div>
     <div class="kpi-val">${stats_7d['cost']:.2f}</div>
     <div class="kpi-sub">{s7_pool_note} · Peak 7d: ${peak_7d['cost']:.2f} ({peak_7d['cost']/gw_cap*100:.0f}%)</div>
   </div>
   <div class="card">
     <div class="kpi-lbl">30-Day Pace</div>
     <div class="kpi-val">${monthly_pace_usd:.0f}/mo</div>
-    <div class="kpi-sub">${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f} cap ({span_days:.1f}d span)</div>
+    <div class="kpi-sub">{pace_mult_pro:.1f}× $20 plan · ${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f} cap{sub_extra}</div>
   </div>
 </div>
 
 </section>
-{dashboard.heading("changes", "What changed and why?")}
+{dashboard.heading("changes", "This week & rhythm")}
 <div class="card">
-  {changes_card}
+  {weekly_viz_html}
   {hourly_html}
+  {shift_fold}
 </div>
 
 </section>
-{dashboard.heading("models", "Will my usual pace fit?")}
+{dashboard.heading("models", "Models & pace fit")}
 <div class="card">
-  {score_html}
+  {chat_fit_html}
   {model_mix_html}
+  <div class="viz-box">{score_html}</div>
   {all_models_table}
-  {model_history_html}
 </div>
 
 </section>
-{dashboard.heading("value", "Value and cache")}
-<div class="grid">
-  <div class="card">
-    <div class="kpi-lbl">Lifetime Tokens</div>
-    <div class="kpi-val">{fmt_num(stats_all['total'])}</div>
-    <div class="kpi-sub">{stats_all['calls']:,d} model calls</div>
-  </div>
-  <div class="card">
-    <div class="kpi-lbl">Cache Hit Rate</div>
-    <div class="kpi-val">{stats_all['cache_hit_pct']:.1f}%</div>
-    <div class="kpi-sub">{fmt_num(stats_all['cache_read'])} hit · {fmt_num(stats_all['fresh_in'])} miss</div>
-  </div>
-  <div class="card">
-    <div class="kpi-lbl">API-Equivalent Value</div>
-    <div class="kpi-val">${stats_all['cost']:.2f}</div>
-    <div class="kpi-sub">Cache saved ${stats_all['cache_saved']:.2f}</div>
-  </div>
-  <div class="card">
-    <div class="kpi-lbl">Value vs. $20/mo Plan</div>
-    <div class="kpi-val">{pace_mult_pro:.1f}× <span class="muted-sm">Pace</span></div>
-    <div class="kpi-sub">{cap_mult_pro:.1f}× theoretical Gemini cap (${plan_mo_cap:.0f}/mo){sub_extra}</div>
-  </div>
+{dashboard.heading("value", "Cache & value")}
+<div class="card">
+  {cache_upside_html}
+  {cache_details_html}
 </div>
 
 <div class="card">
-  <div class="row-between"><strong>Tokens % vs. Estimated Cost % (Lifetime)</strong><span class="kpi-sub">Fresh misses + output/thinking drive {wc_fresh+wc_think+wc_vis:.1f}% of spend</span></div>
+  <div class="row-between"><strong>Token Volume % vs. Real Cost %</strong><span class="kpi-sub">Fresh misses + output/thinking drive {wc_fresh+wc_think+wc_vis:.1f}% of cost</span></div>
   <div style="margin-top:10px" class="row-between kpi-sub"><span><strong>By Token Volume</strong> ({fmt_num(stats_all['total'])} tokens)</span><span>Cache is {w_cache:.1f}% of volume</span></div>
   <div class="stack-bar">
     <div class="seg-cache" style="width:{w_cache:.2f}%" title="Cache Hit"></div>
@@ -1325,54 +1258,28 @@ def render_html(
 </div>
 
 <div class="card">
-  {cache_gauge_html}
-  <strong>How much did caching help?</strong>
-  {cache_card}
-</div>
-
-<div class="card">
   <div class="row-between"><strong>Daily Pace ({chart_label}{partial_note})</strong><span class="kpi-sub">Gemini budget ≈ ${gem_daily_budget:.2f}/day</span></div>
-  <div class="grid" style="margin:10px 0">
-    <div class="card"><div class="kpi-lbl">Avg / Day</div><div class="kpi-val">${daily_stats['mean_cal_usd']:.2f}</div><div class="kpi-sub">${daily_stats['mean_cal_gem_usd']:.2f} Gemini ({daily_stats['mean_cal_gem_usd']/gem_daily_budget*100:.0f}% of budget)</div></div>
-    <div class="card"><div class="kpi-lbl">Avg / Active Day</div><div class="kpi-val">${daily_stats['mean_act_usd']:.2f}</div><div class="kpi-sub">{daily_stats['active_days']} active · {daily_stats['rest_days']} rest days</div></div>
+  <div class="grid-3">
+    <div class="card"><div class="kpi-lbl">Avg / Day</div><div class="kpi-val">${daily_stats['mean_cal_usd']:.2f}</div><div class="kpi-sub">${daily_stats['mean_cal_gem_usd']:.2f} Gemini ({daily_stats['mean_cal_gem_usd']/gem_daily_budget*100:.0f}% of budget) · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest</div></div>
     <div class="card"><div class="kpi-lbl">Typical Day</div><div class="kpi-val">${daily_stats['med_cal_usd']:.2f}</div><div class="kpi-sub">{fmt_num(daily_stats['med_cal_tok'])} tok · {daily_stats['med_cal_calls']:.0f} calls</div></div>
     <div class="card"><div class="kpi-lbl">Busiest Day</div><div class="kpi-val">${daily_stats['peak_usd']:.2f}</div><div class="kpi-sub">{daily_stats['peak_day']} ({fmt_num(daily_stats['peak_tok'])})</div></div>
   </div>
   <div class="dbar-chart">{''.join(daily_bars_html)}</div>
   {cum_chart_html}
-  {value_card}
+  {value_details_html}
 </div>
 
 </section>
 {dashboard.heading("limits", "Limit history")}
 {trends}
 <div class="card">
-  <details class="insight"><summary>Recent checks (last {min(12, len(history_rows))} of {len(history_rows)})</summary>
-    <div class="tbl-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>CLI</th>
-            <th class="num">Gem 5h</th>
-            <th class="num">Gem Wk</th>
-            <th class="num">3P Wk</th>
-            <th class="num">Lifetime Tok</th>
-            <th class="num">Cache %</th>
-            <th class="num">API $</th>
-          </tr>
-        </thead>
-        <tbody>{''.join(hist_html)}</tbody>
-      </table>
-    </div>
-  </details>
   {saved_notices_html}
   <details class="insight"><summary>How to read this report</summary>
     <ul class="tips">
-      <li>Live quota percentages come from Antigravity; dollar values are estimates using saved API list rates.</li>
-      <li>Cloud Agents and other devices use your live quota without writing logs to your phone, which can cause a one-off mismatch on that check.</li>
-      <li>Resets naturally start a new comparison window without losing any saved history.</li>
-      <li>A single odd reading is rarely a nerf — look for repeated shifts in the same direction across 2 or more checks.</li>
+      <li>Live quota checks run quietly in the background to verify your limits; run <code>agy-watch status</code> or <code>agy usage</code> in your terminal anytime for live % left.</li>
+      <li>Dollar values are estimates using official public API list prices so you can compare across time cleanly.</li>
+      <li>Cloud Agents and other devices use your live quota without writing logs to this phone, which can cause a one-off mismatch on that check.</li>
+      <li>A single odd reading is rarely a limit change — look for repeated shifts in the same direction across 2 or more checks.</li>
     </ul>
   </details>
 </div>

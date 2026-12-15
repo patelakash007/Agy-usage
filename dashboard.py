@@ -4,14 +4,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ICONS = {
-    "Quota": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
-    "Changes": "M2 12h5l3-9 4 18 3-9h5",
+    "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
+    "Week": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
     "Value": "M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6",
-    "History": "M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2",
+    "Limits": "M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2",
     "5 hours": "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20ZM12 6v6l4 2",
     "Weekly": "M3 5h18v16H3ZM7 3v4M17 3v4M3 10h18M8 15h2M14 15h2"
 }
+NAV_LABELS = ("Overview", "Week", "Models", "Value", "Limits")
 
 
 def icon(name):
@@ -21,7 +22,7 @@ def icon(name):
 def header(plan, updated, metadata):
     art = (HERE / "mascot.svg").read_text()
     nav = ''.join(f'<a href="#{anchor}">{icon(name)}{name}</a>'
-                  for anchor, name in zip(ANCHORS, ICONS))
+                  for anchor, name in zip(ANCHORS, NAV_LABELS))
     return f"""<style>{(HERE / 'style.css').read_text()}</style></head><body><main>
 <header><div><div class="brand"><span class="eyebrow">&gt;_ Usage report</span>
 <span class="plan">{escape(plan)}</span></div>
@@ -54,12 +55,199 @@ def pool(name, ratio, readings):
             f'<span class="badge">{escape(ratio)} ratio</span></div><div class="meters">{"".join(meters)}</div></article>')
 
 
-def overview(pools, banner_cls, title, subtitle, notes):
+def overview(pools, banner_cls, title, subtitle, notes, heading_title='Overview'):
     mark = {'banner-ok':'✓', 'banner-warn':'!'}.get(banner_cls, 'i')
     details = f'<details class="insight"><summary>Check details</summary><ul>{notes}</ul></details>' if notes else ''
-    return (heading('quota', 'Quota left') + f'<div class="pools">{pools}</div>'
+    pools_block = f'<div class="pools">{pools}</div>' if pools else ''
+    return (heading('quota', heading_title) + pools_block +
             f'<div class="banner {banner_cls}"><span class="signal" aria-hidden="true">{mark}</span><div>'
             f'<div class="banner-title">{escape(title)}</div><div class="kpi-sub">{escape(subtitle)}</div>{details}</div></div>')
+
+
+def _fmt_fit(n):
+    if n >= 10:
+        return f'~{round(n):,}'
+    if n >= 1:
+        return f'~{n:.1f}'
+    return f'{n:.2f}'
+
+
+def _fmt_tok(n):
+    if n >= 1e9:
+        return f'{n/1e9:.2f}B'
+    if n >= 1e6:
+        return f'{n/1e6:.2f}M'
+    if n >= 1e3:
+        return f'{n/1e3:.1f}K'
+    return f'{int(n)}'
+
+
+def weekly_visual(week_viz):
+    """Clean visual side-by-side comparison of this week vs. prior week."""
+    if not week_viz or not week_viz.get("complete"):
+        return '<p class="kpi-sub">Two full weeks of local history are needed to compare week-over-week changes.</p>'
+    pools = week_viz.get("pools") or []
+    if not pools:
+        return '<p class="kpi-sub">No calls recorded in the last two weeks.</p>'
+    cards = []
+    takeaways = []
+    for item in pools:
+        label = item["label"]
+        a, b = item["prior"], item["recent"]
+        old_c, new_c = a["cost"], b["cost"]
+        mx = max(old_c, new_c, 0.01)
+        w_old = max(4.0, old_c / mx * 100.0) if old_c > 0 else 0.0
+        w_new = max(4.0, new_c / mx * 100.0) if new_c > 0 else 0.0
+        if old_c > 0:
+            pct = (new_c / old_c - 1.0) * 100.0
+            if abs(pct) < 3:
+                pill_cls, pill_txt = 'pill-sun', 'Steady'
+            elif pct > 0:
+                pill_cls, pill_txt = 'pill-primary', f'+{pct:.0f}%'
+            else:
+                pill_cls, pill_txt = 'pill-mint', f'{pct:.0f}%'
+        else:
+            pill_cls, pill_txt = 'pill-lav', 'New'
+        bar_col = 'var(--primary)' if item["pool"] == "gemini" else 'var(--lav)'
+        avg_old = old_c / a["calls"] if a["calls"] else 0.0
+        avg_new = new_c / b["calls"] if b["calls"] else 0.0
+        cards.append(
+            '<div class="wk-card">'
+            f'<div class="row-between"><strong>{escape(label)}</strong>'
+            f'<span class="pill {pill_cls}">{escape(pill_txt)}</span></div>'
+            '<div class="wk-bars">'
+            f'<div class="wk-row"><span>Prior 7d</span><div class="stack-bar stack-sm"><div style="width:{w_old:.1f}%;background:var(--blue)"></div></div><strong>${old_c:.2f}</strong></div>'
+            f'<div class="wk-row"><span>Last 7d</span><div class="stack-bar stack-sm"><div style="width:{w_new:.1f}%;background:{bar_col}"></div></div><strong>${new_c:.2f}</strong></div>'
+            '</div>'
+            '<div class="wk-meta">'
+            f'<span>Calls: <strong>{a["calls"]:,} → {b["calls"]:,}</strong></span>'
+            f'<span>Avg/call: <strong>${avg_old:.3f} → ${avg_new:.3f}</strong></span>'
+            f'<span>Cache: <strong>{a["cache_hit_pct"]:.1f}% → {b["cache_hit_pct"]:.1f}%</strong></span>'
+            '</div></div>'
+        )
+        if a["calls"] and b["calls"]:
+            call_p = (b["calls"] / a["calls"] - 1.0) * 100.0
+            avg_p = (avg_new / avg_old - 1.0) * 100.0 if avg_old else 0.0
+            bits = []
+            if abs(call_p) >= 5:
+                bits.append(f'{"more" if call_p > 0 else "fewer"} calls ({call_p:+.0f}%)')
+            if abs(avg_p) >= 5:
+                bits.append(f'{"heavier" if avg_p > 0 else "lighter"} calls ({avg_p:+.0f}% avg cost)')
+            cd = b["cache_hit_pct"] - a["cache_hit_pct"]
+            if cd >= 1.5:
+                bits.append(f'better caching ({b["cache_hit_pct"]:.1f}%)')
+            elif cd <= -1.5:
+                bits.append(f'lower caching ({b["cache_hit_pct"]:.1f}%)')
+            if bits:
+                takeaways.append(f'<strong>{escape(label)}:</strong> ' + ', '.join(bits) + '.')
+    note = ('<p class="kpi-sub wk-note">' + ' · '.join(takeaways) + '</p>') if takeaways else ''
+    return f'<div class="wk-grid">{"".join(cards)}</div>{note}'
+
+
+def chat_fit_visual(chat_fit):
+    """Visual showing how many typical, heavy, and marathon chats fit in 5h & weekly limits."""
+    if not chat_fit or not chat_fit.get("tiers"):
+        return ''
+    accents = ('var(--mint)', 'var(--sun)', 'var(--lav)')
+    tiles = []
+    for idx, t in enumerate(chat_fit["tiers"]):
+        tiles.append(
+            f'<div class="fit-tile" style="border-top:6px solid {accents[idx % len(accents)]}">'
+            f'<div class="row-between"><span class="kpi-lbl">{escape(t["label"])}</span>'
+            f'<span class="kpi-sub">${t["cost"]:.2f}</span></div>'
+            f'<div class="fit-nums"><div><strong>{_fmt_fit(t["fit_5h"])}</strong><span>per 5h</span></div>'
+            f'<div><strong>{_fmt_fit(t["fit_wk"])}</strong><span>per week</span></div></div>'
+            f'<div class="kpi-sub">Your {escape(t["sub"])} Gemini chat</div></div>'
+        )
+    g5, gw = chat_fit["g5"], chat_fit["gw"]
+    return (
+        '<div class="viz-box">'
+        '<div class="row-between"><strong>How many chats fit in one limit?</strong>'
+        f'<span class="pill pill-mint">{chat_fit["chat_count"]:,} Gemini chats</span></div>'
+        f'<div class="kpi-sub">Based on your real multi-turn chats against your ${g5:g} 5h and ${gw:g} weekly Gemini limits.</div>'
+        f'<div class="fit-grid">{"".join(tiles)}</div></div>'
+    )
+
+
+def cache_upside_visual(upside, switch_note=''):
+    """Cache hit donut + realistic upside ladder (current avg vs 96%/98%/99%) + miss causes."""
+    if not upside or not upside.get("rows"):
+        return ''
+    pct = max(0.0, min(100.0, upside["cur_hit"]))
+    r = 41
+    circ = 2 * 3.14159265 * r
+    dash = circ * pct / 100.0
+    rows = upside["rows"]
+    max_cost = max(x["cost"] for x in rows) or 1.0
+    best_stretch = max(x["stretch"] for x in rows)
+    bar_colors = ('var(--primary)', 'var(--sun)', 'var(--blue)', 'var(--mint)')
+    ladder = []
+    for idx, row in enumerate(rows):
+        w = max(8.0, min(100.0, row["cost"] / max_cost * 100.0))
+        col = bar_colors[idx % len(bar_colors)]
+        if row["current"]:
+            tag = '<strong>1.00×</strong> (now)'
+        else:
+            tag = f'<strong>{row["stretch"]:.2f}×</strong> · feels like ${row["eff_5h"]:.0f}/${row["eff_wk"]:.0f}'
+        ladder.append(
+            f'<div class="up-row{" up-now" if row["current"] else ""}">'
+            f'<div class="row-between kpi-sub"><strong>{escape(row["label"])}</strong>'
+            f'<span>${row["cost"]:,.2f} · {tag}</span></div>'
+            f'<div class="stack-bar stack-sm"><div style="width:{w:.1f}%;background:{col}"></div></div></div>'
+        )
+
+    best_note = ''
+    if upside.get("best_chat_hit"):
+        best_note = f' Your best long chats already hit <strong>{upside["best_chat_hit"]:.1f}%</strong>.'
+
+    miss_block = ''
+    parts = upside.get("miss_parts") or []
+    if parts:
+        miss_cols = {
+            "new_turn": "var(--blue)",
+            "cold_break": "var(--sun)",
+            "first_turn": "var(--lav)",
+            "model_switch": "var(--pink)",
+        }
+        segs = ''.join(
+            f'<div style="width:{p["pct"]:.2f}%;background:{miss_cols.get(p["key"], "var(--wash)")}" '
+            f'title="{escape(p["label"])}: {p["pct"]:.1f}% ({_fmt_tok(p["tokens"])})"></div>'
+            for p in parts
+        )
+        leg = ''.join(
+            f'<span><span class="dot" style="background:{miss_cols.get(p["key"], "var(--wash)")}"></span>'
+            f'{escape(p["label"])}: <strong>{p["pct"]:.0f}%</strong> ({_fmt_tok(p["tokens"])})</span>'
+            for p in parts
+        )
+        rem_pct = max(0.0, 100.0 - pct)
+        extra = f'<div class="kpi-sub" style="margin-top:6px">{escape(switch_note)}</div>' if switch_note else ''
+        miss_block = (
+            '<div class="viz-sub">'
+            f'<div class="row-between"><strong>Where your remaining {rem_pct:.1f}% uncached input comes from</strong></div>'
+            f'<div class="stack-bar">{segs}</div>'
+            f'<div class="legend">{leg}</div>{extra}</div>'
+        )
+
+    return (
+        '<div class="cache-hero">'
+        '<div class="donut-wrap" role="img" aria-label="Cache hit rate gauge">'
+        '<svg viewBox="0 0 112 112" width="112" height="112">'
+        '<circle cx="56" cy="56" r="41" fill="none" stroke="var(--wash)" stroke-width="14"/>'
+        f'<circle cx="56" cy="56" r="41" fill="none" stroke="var(--mint)" stroke-width="14" '
+        f'stroke-dasharray="{dash:.2f} {circ:.2f}" transform="rotate(-90 56 56)"/>'
+        '<circle cx="56" cy="56" r="48" fill="none" stroke="var(--line)" stroke-width="2.5"/>'
+        '<circle cx="56" cy="56" r="34" fill="none" stroke="var(--line)" stroke-width="2.5"/>'
+        f'<text x="56" y="54" text-anchor="middle" font-size="15.5" font-weight="900" fill="var(--ink)">{pct:.1f}%</text>'
+        '<text x="56" y="67" text-anchor="middle" font-size="8" font-weight="800" fill="var(--muted)">CACHE HIT</text>'
+        '</svg></div>'
+        '<div class="cache-bars">'
+        '<div class="row-between"><strong>How far better caching stretches your quota</strong>'
+        f'<span class="pill pill-mint">Up to {best_stretch:.2f}× at 99%</span></div>'
+        f'<div class="kpi-sub" style="margin-bottom:8px">Same chats &amp; replies — higher caching shrinks cost and makes your 5h/weekly cap go further.{best_note}</div>'
+        f'{"".join(ladder)}'
+        '</div></div>'
+        f'{miss_block}'
+    )
 
 
 SWATCHES = ('var(--primary)', 'var(--blue)', 'var(--lav)', 'var(--sun)', 'var(--pink)')
@@ -92,14 +280,13 @@ def hourly_rhythm(hours_counts, unit='calls'):
         '<div class="viz-box">'
         '<div class="row-between"><strong>When you use it (24-hour rhythm)</strong>'
         f'<span class="pill pill-primary">Peak {peak_h:02d}:00 ({peak_pct:.0f}%)</span></div>'
-        f'<div class="kpi-sub">Local clock · {total:,} timed {escape(unit)} · '
-        f'Daytime (06–21): <strong>{day_pct:.0f}%</strong> · Late night (22–05): <strong>{night_pct:.0f}%</strong></div>'
+        f'<div class="kpi-sub">Local clock · {total:,} timed {escape(unit)}</div>'
         f'<div class="hbar-chart" role="img" aria-label="Hourly activity across 24 hours">{"".join(bars)}</div>'
         '<div class="split-row">'
         f'<div class="split-bar"><div class="split-day" style="width:{day_pct:.1f}%"></div>'
         f'<div class="split-night" style="width:{night_pct:.1f}%"></div></div>'
-        f'<div class="legend"><span><span class="dot" style="background:var(--sun)"></span>Daytime {day_pct:.0f}% ({day_v:,})</span>'
-        f'<span><span class="dot" style="background:var(--lav)"></span>Late night {night_pct:.0f}% ({night_v:,})</span></div>'
+        f'<div class="legend"><span><span class="dot" style="background:var(--sun)"></span>Daytime (06–21) {day_pct:.0f}% ({day_v:,})</span>'
+        f'<span><span class="dot" style="background:var(--lav)"></span>Late night (22–05) {night_pct:.0f}% ({night_v:,})</span></div>'
         '</div></div>'
     )
 
