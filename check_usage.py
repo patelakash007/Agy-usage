@@ -1274,7 +1274,6 @@ def render_html(
 </div>
 
 </section>
-<footer>Run <code>agy-watch refresh</code> to update · <code>agy-watch open</code> to open this page · Manual only</footer>
 </main>
 </body>
 </html>

@@ -116,7 +116,7 @@ section>.card+.card,.bento+.card,section>.bento,section>.banner,.grid-2+.card {m
 .row-between {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
 .kpi-val {font-size:clamp(22px,3.2vw,32px);line-height:1.12;letter-spacing:-.04em;font-weight:950;margin:4px 0}
 .kpi-lbl {font-size:11px;color:var(--muted)}
-.kpi-sub,.muted-sm,footer {font-size:12.5px;color:var(--muted)}
+.kpi-sub,.muted-sm {font-size:12.5px;color:var(--muted)}
 p,li {font-size:14px}
 p {margin:8px 0}
 p:first-child,ul:first-child {margin-top:0}
@@ -214,7 +214,6 @@ th:first-child {z-index:2}
 .grid-2 svg {background:var(--wash);width:100%;height:auto;margin:10px 0;border:var(--edge);border-radius:6px}
 #limits>p {background:var(--paper);padding:10px 14px;border:var(--edge);border-radius:7px}
 
-footer {text-align:center;margin-top:22px;line-height:2.1}
 code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);border-radius:4px;padding:2px 6px}
 
 /* Responsive Phone-First Polish */
