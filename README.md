@@ -54,7 +54,7 @@ Optional refresh flags:
 4. **Cache** shows when fresh input appeared and how much caching might change API value. After switches and zero-cache follow-ups, the reuse estimate counts at most the previous input size minus existing cache hits, capped at the current fresh input. Token counts can't prove the text matched. The 96%, 98% and 99% scenarios are hypothetical. Daily charts compare spending, cache hits and cost per million tokens.
 5. **Speed** compares median wait before the first token, output tokens per second and full turn time. Speed and full turn time require a valid generation duration and at least 20 output tokens. The race ranks up to eight frequently used models. The trend and context charts focus on one model when enough data is available.
 6. **Tools** shows actions per turn, work per message, recorded step errors and tool duration. Task complexity affects these numbers. The Week tab compares timing and tool use only when each week has at least ten qualifying samples for that metric.
-7. **Limits** compares each pool's latest saved estimate with its typical value (median) and reference. Match counts and typical values use the current price set within the last 30 comparisons shown. Open the readings for individual checks or the notice summary for recurring topics.
+7. **Limits** shows what your plan gives in observed API-equivalent value across 5-hour, weekly and 30-day allowances (`~$533/mo` combined), compares plan price against your 30-day pace and monthly ceiling (including subsidisation and allowance headroom), and verifies each pool's saved estimates against reference limits with match counts, typical medians and grouped notices.
 
 Run `agy-watch status` for the last saved quota or `agy usage` for the live reading.
 
@@ -75,7 +75,7 @@ Run `agy-watch status` for the last saved quota or `agy usage` for the live read
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`52` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`53` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

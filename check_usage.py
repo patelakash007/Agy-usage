@@ -1089,6 +1089,7 @@ def render_html(
     fx=85,
     status_verdict=None,
     all_calls=None,
+    monthly_pace_pools=None,
 ):
     gem_daily_budget = CAPS["gemini_weekly"] / 7.0
 
@@ -1128,6 +1129,9 @@ def render_html(
     ctx_depth_html = dashboard.context_depth_visual(analysis.get("ctx_depth") if analysis else None)
     speed_html = dashboard.speed_section_visual(analysis.get("speed") if analysis else None)
     tools_html = dashboard.tools_section_visual(analysis.get("tools") if analysis else None)
+    plan_value_html = dashboard.plan_value_visual(
+        CAPS, monthly_pace_usd, monthly_pace_pools=monthly_pace_pools, paid_inr=paid_inr, fx=fx
+    )
     model_mix_items = [
         (mname, ms["cost"], ms["calls"], ms["thinking"], ms["visible"])
         for mname, ms in by_model
@@ -1291,7 +1295,8 @@ def render_html(
 {tools_html}
 
 </section>
-{dashboard.heading("limits", "Limit history")}
+{dashboard.heading("limits", "Plan limits & value")}
+{plan_value_html}
 {trends}
 <div class="card">
   {saved_notices_html}
@@ -1342,6 +1347,10 @@ def refresh():
     first_ts = calls[0]["ts"] if calls else now_ts
     span_days = min(30.0, max(1.0, (now_ts - first_ts) / 86400.0))
     monthly_pace_usd = stats_30d["cost"] * (30.0 / span_days)
+    monthly_pace_pools = (
+        stats_30d["gemini_cost"] * (30.0 / span_days),
+        stats_30d["3p_cost"] * (30.0 / span_days),
+    )
 
     root_chats = len({c["cid"] for c in calls if not c["is_sub"]})
     sub_chats = len({c["cid"] for c in calls if c["is_sub"]})
@@ -1576,6 +1585,7 @@ def refresh():
         paid_inr=args.paid_inr,
         status_verdict=status_verdict,
         all_calls=calls,
+        monthly_pace_pools=monthly_pace_pools,
     )
     records.save(REPORT_HTML, html_doc)
 

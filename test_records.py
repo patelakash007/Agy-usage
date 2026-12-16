@@ -948,3 +948,27 @@ class QuotaRegressionTests(unittest.TestCase):
         sp_many = insights.speed_stats(many)
         self.assertIn("Model 0", [m["model"] for m in sp_many["models"]])
         self.assertEqual(len(sp_many["models"]), 8)
+
+    def test_v081_plan_value_and_subsidy(self):
+        import dashboard
+        html = dashboard.plan_value_visual(
+            tracker.CAPS, 400.0, monthly_pace_pools=(382.0, 18.0), paid_inr=489, fx=85, plan_cost=20.0
+        )
+        self.assertIn("What your plan gives", html)
+        self.assertIn("~$32.22", html)
+        self.assertIn("~$124.45", html)
+        self.assertIn("~$533", html)
+        self.assertIn("20.0×", html)
+        self.assertIn("$380/mo subsidised · 95% covered", html)
+        self.assertIn("26.7×", html)
+        self.assertIn("₹489/mo", html)
+        self.assertIn("Gemini pool", html)
+        self.assertIn("Claude &amp; GPT pool", html)
+        self.assertNotIn("uncached work", html.lower())
+
+        # Edge cases: zero pace, below-plan pace, empty caps
+        zero_html = dashboard.plan_value_visual(tracker.CAPS, 0.0)
+        self.assertIn("waiting for local usage", zero_html)
+        low_html = dashboard.plan_value_visual(tracker.CAPS, 10.0)
+        self.assertIn("below $20/mo list price", low_html)
+        self.assertEqual(dashboard.plan_value_visual(None, 0.0), "")

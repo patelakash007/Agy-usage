@@ -1311,3 +1311,127 @@ def tools_section_visual(tools):
         )
 
     return f'<div class="card">{tiles}{mix_block}</div>{m_card}{trend_card}'
+
+
+def plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=None, paid_inr=None, fx=85, plan_cost=20.0):
+    """Plan allowance (5h / weekly / monthly API-equivalent) + subsidisation & headroom cards."""
+    if not caps:
+        return ''
+    g5, gw = float(caps["gemini_5h"]), float(caps["gemini_weekly"])
+    p5, pw = float(caps["3p_5h"]), float(caps["3p_weekly"])
+    g_mo = gw * 30.0 / 7.0
+    p_mo = pw * 30.0 / 7.0
+    tot_5h = g5 + p5
+    tot_wk = gw + pw
+    tot_mo = g_mo + p_mo
+    g_ratio = gw / g5 if g5 > 0 else 0.0
+    p_ratio = pw / p5 if p5 > 0 else 0.0
+
+    # Card 1: What your plan gives (5h / Weekly / 30-day Month)
+    max_mult = tot_mo / plan_cost if plan_cost > 0 else 0.0
+    allow_card = (
+        '<div class="card">'
+        '<div class="row-between"><strong>What your plan gives (API-equivalent allowance)</strong>'
+        f'<span class="pill pill-mint">~${tot_mo:,.0f}/mo · {max_mult:.1f}× ${plan_cost:g} plan</span></div>'
+        '<div class="kpi-sub">Observed reference limits valued at official public API list prices (monthly = weekly × 30/7).</div>'
+        '<div class="fit-grid">'
+        '<div class="fit-tile" style="border-top:6px solid var(--primary)">'
+        '<div class="kpi-lbl">5-hour window</div>'
+        f'<div class="kpi-val">~${tot_5h:.2f}</div>'
+        f'<div class="kpi-sub">Gemini ${g5:g} · Claude &amp; GPT ~${p5:.2f}</div></div>'
+        '<div class="fit-tile" style="border-top:6px solid var(--lav)">'
+        '<div class="kpi-lbl">Weekly (7 days)</div>'
+        f'<div class="kpi-val">~${tot_wk:.2f}</div>'
+        f'<div class="kpi-sub">Gemini ${gw:g} ({g_ratio:g}:1) · Claude &amp; GPT ~${pw:.2f} ({p_ratio:.0f}:1)</div></div>'
+        '<div class="fit-tile" style="border-top:6px solid var(--mint)">'
+        '<div class="kpi-lbl">30-day month</div>'
+        f'<div class="kpi-val">~${tot_mo:,.0f}</div>'
+        f'<div class="kpi-sub">Gemini ~${g_mo:,.0f} · Claude &amp; GPT ~${p_mo:,.0f}</div></div>'
+        '</div></div>'
+    )
+
+    # Card 2: Subsidisation & allowance used
+    pace = max(0.0, float(monthly_pace_usd or 0.0))
+    pace_mult = pace / plan_cost if plan_cost > 0 else 0.0
+    if pace > plan_cost:
+        sub_usd = pace - plan_cost
+        sub_pct = sub_usd / pace * 100.0
+        pace_tag = f'<strong>${pace:,.0f}/mo</strong> · {pace_mult:.1f}× (${sub_usd:,.0f}/mo subsidised · {sub_pct:.0f}% covered)'
+        hdr_pill = f'{pace_mult:.1f}× plan · {sub_pct:.0f}% subsidised'
+    elif pace > 0:
+        pace_tag = f'<strong>${pace:,.0f}/mo</strong> · {pace_mult:.1f}× plan (below ${plan_cost:g}/mo list price)'
+        hdr_pill = f'{pace_mult:.1f}× ${plan_cost:g} plan'
+    else:
+        pace_tag = '<strong>$0/mo</strong> · waiting for local usage'
+        hdr_pill = f'Up to {max_mult:.1f}× ${plan_cost:g} plan'
+
+    max_sub_usd = max(0.0, tot_mo - plan_cost)
+    max_sub_pct = (max_sub_usd / tot_mo * 100.0) if tot_mo > 0 else 0.0
+    scale_max = max(tot_mo, pace, plan_cost, 1.0)
+    w_pay = max(4.0, plan_cost / scale_max * 100.0)
+    w_pace = 0.0 if pace <= 0 else max(4.0, pace / scale_max * 100.0)
+    w_cap = max(4.0, tot_mo / scale_max * 100.0)
+
+    inr_note = ''
+    if paid_inr and paid_inr > 0 and fx and fx > 0:
+        paid_usd = paid_inr / fx
+        inr_pace_x = pace / paid_usd if paid_usd > 0 else 0.0
+        inr_cap_x = tot_mo / paid_usd if paid_usd > 0 else 0.0
+        inr_cov = (1.0 - paid_usd / pace) * 100.0 if pace > paid_usd else 0.0
+        inr_note = (
+            f'<div class="impact"><strong>Against your ₹{paid_inr:g}/mo bill (~${paid_usd:.2f}/mo at ₹{fx:g}/USD)</strong>'
+            f'<div>Your pace is <strong>{inr_pace_x:.1f}×</strong> what you pay ({inr_cov:.0f}% subsidised) · '
+            f'full allowance is <strong>{inr_cap_x:.0f}×</strong>.</div></div>'
+        )
+
+    # Monthly allowance used breakdown
+    used_pct = (pace / tot_mo * 100.0) if tot_mo > 0 else 0.0
+    headroom = max(0.0, tot_mo - pace)
+    used_rows = [
+        ("Combined monthly allowance", pace, tot_mo, "var(--primary)",
+         f'<strong>{used_pct:.0f}%</strong> used · ${headroom:,.0f}/mo headroom' if pace <= tot_mo else f'<strong>{used_pct:.0f}%</strong> of combined reference'),
+    ]
+    if monthly_pace_pools and len(monthly_pace_pools) == 2:
+        g_pace, p_pace = max(0.0, float(monthly_pace_pools[0])), max(0.0, float(monthly_pace_pools[1]))
+        used_rows.append(("Gemini pool", g_pace, g_mo, "var(--mint)", f'<strong>{g_pace/g_mo*100:.0f}%</strong> (${g_pace:,.0f} / ~${g_mo:,.0f})'))
+        used_rows.append(("Claude & GPT pool", p_pace, p_mo, "var(--lav)", f'<strong>{p_pace/p_mo*100:.0f}%</strong> (${p_pace:,.0f} / ~${p_mo:,.0f})'))
+
+    used_html = ''.join(
+        '<div class="mrank-row">'
+        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:{col}"></span>'
+        f'<strong>{escape(lbl)}</strong></span><span>{meta}</span></div>'
+        f'<div class="stack-bar stack-sm"><div style="width:{min(100.0, max(0.0 if val <= 0 else 3.0, val / max(1.0, cap) * 100.0)):.1f}%;background:{col}"></div></div></div>'
+        for lbl, val, cap, col, meta in used_rows
+    )
+
+    yr_line = (
+        f'<p class="kpi-sub" style="margin-top:8px"><strong>Yearly view:</strong> '
+        f'At your 30-day pace, that is <strong>~${pace*12:,.0f}/yr</strong> of API-equivalent value on a '
+        f'<strong>${plan_cost*12:,.0f}/yr</strong> plan (full allowance ceiling ~${tot_mo*12:,.0f}/yr).</p>'
+    )
+
+    sub_card = (
+        '<div class="card">'
+        '<div class="row-between"><strong>Plan subsidisation &amp; allowance used</strong>'
+        f'<span class="pill pill-sun">{escape(hdr_pill)}</span></div>'
+        '<div class="kpi-sub">Compares the monthly plan price with your 30-day API-value pace and the full observed monthly ceiling.</div>'
+        '<div class="depth-list">'
+        '<div class="mrank-row">'
+        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:var(--blue)"></span><strong>Plan price</strong></span>'
+        f'<span><strong>${plan_cost:g}/mo</strong> (Google AI Pro list price)</span></div>'
+        f'<div class="stack-bar stack-sm"><div style="width:{w_pay:.1f}%;background:var(--blue)"></div></div></div>'
+        '<div class="mrank-row">'
+        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:var(--primary)"></span><strong>Your 30-day pace</strong></span>'
+        f'<span>{pace_tag}</span></div>'
+        f'<div class="stack-bar stack-sm">{f"<div style=\"width:{w_pace:.1f}%;background:var(--primary)\"></div>" if w_pace > 0 else ""}</div></div>'
+        '<div class="mrank-row">'
+        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:var(--mint)"></span><strong>Full monthly allowance</strong></span>'
+        f'<span><strong>~${tot_mo:,.0f}/mo</strong> · {max_mult:.1f}× (${max_sub_usd:,.0f}/mo max subsidy · {max_sub_pct:.0f}% covered)</span></div>'
+        f'<div class="stack-bar stack-sm"><div style="width:{w_cap:.1f}%;background:var(--mint)"></div></div></div>'
+        '</div>'
+        f'{inr_note}'
+        '<div class="viz-sub">'
+        '<div class="row-between"><strong>How much of your monthly allowance you use</strong></div>'
+        f'<div class="depth-list">{used_html}</div>{yr_line}</div></div>'
+    )
+    return allow_card + sub_card

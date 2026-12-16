@@ -96,7 +96,7 @@ h2::after {content:"";height:2.5px;flex:1;background:var(--line)}
 
 /* Bento Cards & Grids */
 .card,.banner {background:var(--paper);border:var(--edge);box-shadow:var(--shadow);border-radius:var(--radius);min-width:0;padding:clamp(14px,2.2vw,20px)}
-section>.card+.card,.summary-grid,section>.banner,.grid-2+.card,.overview-extra {margin-top:14px}
+section>.card+.card,section>.card+.grid-2,.summary-grid,section>.banner,.grid-2+.card,.overview-extra {margin-top:14px}
 .grid-2,.summary-grid {display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid-2>*,.summary-grid>* {min-width:0}
 .summary-grid>.card:only-child {grid-column:1/-1}
