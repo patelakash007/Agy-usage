@@ -1216,7 +1216,7 @@ def render_html(
   </div>
 </details>"""
 
-    metadata = f"CLI {version} · {len(by_day)} days · {root_chats} chats + {sub_chats} sub-agents"
+    metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} helpers"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -1271,8 +1271,8 @@ def render_html(
     <div class="seg-vis" style="width:{wc_vis:.2f}%" title="Visible Reply Cost"></div>
   </div>
   <div class="legend">
-    <span><span class="dot" style="background:var(--green)"></span>Cached: <strong>{fmt_num(stats_all['cache_read'])}</strong> ({w_cache:.1f}% tok · <strong>${stats_all['cost_cache']:.2f}</strong> / {wc_cache:.1f}% $)</span>
-    <span><span class="dot" style="background:var(--accent)"></span>New input: <strong>{fmt_num(stats_all['fresh_in'])}</strong> ({w_fresh:.1f}% tok · <strong>${stats_all['cost_fresh']:.2f}</strong> / {wc_fresh:.1f}% $)</span>
+    <span><span class="dot" style="background:var(--mint)"></span>Cached: <strong>{fmt_num(stats_all['cache_read'])}</strong> ({w_cache:.1f}% tok · <strong>${stats_all['cost_cache']:.2f}</strong> / {wc_cache:.1f}% $)</span>
+    <span><span class="dot" style="background:var(--blue)"></span>New input: <strong>{fmt_num(stats_all['fresh_in'])}</strong> ({w_fresh:.1f}% tok · <strong>${stats_all['cost_fresh']:.2f}</strong> / {wc_fresh:.1f}% $)</span>
     <span><span class="dot" style="background:var(--purple)"></span>Thinking: <strong>{fmt_num(stats_all['thinking'])}</strong> ({w_think:.1f}% tok · <strong>${stats_all['cost_thinking']:.2f}</strong> / {wc_think:.1f}% $)</span>
     <span><span class="dot" style="background:var(--amber)"></span>Visible reply: <strong>{fmt_num(stats_all['visible'])}</strong> ({w_vis:.1f}% tok · <strong>${stats_all['cost_visible']:.2f}</strong> / {wc_vis:.1f}% $)</span>
   </div>
@@ -1302,10 +1302,10 @@ def render_html(
   {saved_notices_html}
   <details class="insight"><summary>How to read this report</summary>
     <ul class="tips">
-      <li>Each refresh checks live quota. Run <code>agy-watch status</code> for your saved reading or <code>agy usage</code> for the current percentage left.</li>
-      <li>Dollar values are estimates using official public API list prices so you can compare across time cleanly.</li>
-      <li>Cloud Agents and other devices use your live quota without writing logs to this phone, which can cause a one-off mismatch on that check.</li>
-      <li>A single odd reading is rarely a limit change — look for repeated shifts in the same direction across 2 or more checks.</li>
+      <li>Run <code>agy-watch status</code> for your saved check or <code>agy usage</code> for live % remaining.</li>
+      <li>Dollar values use public API list prices so you can compare across models and weeks.</li>
+      <li>Cloud Agents and other devices use live quota without phone logs, which can cause a one-off mismatch.</li>
+      <li>Ignore single odd readings — look for 2+ shifts in the same direction.</li>
     </ul>
   </details>
 </div>
