@@ -73,7 +73,7 @@ Optional refresh flags:
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`37` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`38` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

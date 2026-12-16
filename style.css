@@ -250,7 +250,8 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
   .wday-chart {gap:5px;padding:8px 6px 5px}
 }
 @media(max-width:355px){
-  nav.tabs label {font-size:10px}
+  nav.tabs {gap:4px}
+  nav.tabs label {font-size:9.5px;padding:4px 1px}
   .kpi-val {font-size:18px}
   .kpi-lbl {font-size:10px}
 }

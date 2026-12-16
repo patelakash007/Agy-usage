@@ -641,3 +641,55 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(dashboard.top_chats_visual(None), "")
         self.assertEqual(dashboard.subagent_split_visual(None), "")
         self.assertEqual(dashboard.context_depth_visual(None), "")
+
+    def test_v051_audit_fixes(self):
+        import dashboard
+        # 1. Mixed expensive+cheap models: proportional cache upside is strictly cheaper than cur_cost.
+        hi = tracker._build_call_record(100, "c1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 950000, 3: 5000})
+        lo = tracker._build_call_record(200, "c2", False, "Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite", {2: 500000, 5: 500000, 3: 5000})
+        hi["timed"] = lo["timed"] = True
+        up = insights.cache_upside_data([hi, lo], tracker.agg([hi, lo]), tracker.CAPS)
+        self.assertGreater(len(up["rows"]), 1)
+        for row in up["rows"][1:]:
+            self.assertLess(row["cost"], up["cur_cost"])
+            self.assertGreater(row["stretch"], 1.0)
+
+        # 2. Warm 10-min follow-up with 95% cache reuse is new_turn, NOT cold_break.
+        w1 = tracker._build_call_record(1000, "warm", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 0, 3: 1000})
+        w2 = tracker._build_call_record(1600, "warm", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 25000, 5: 475000, 3: 1000})
+        w1["timed"] = w2["timed"] = True
+        up_w = insights.cache_upside_data([w1, w2], tracker.agg([w1, w2]), tracker.CAPS)
+        miss_keys = {p["key"] for p in up_w["miss_parts"]}
+        self.assertIn("new_turn", miss_keys)
+        self.assertNotIn("cold_break", miss_keys)
+
+        # 3. Weekday rhythm with uneven weekday counts ranks by daily average, not raw total.
+        wd_avg = dashboard.weekday_rhythm([24, 15, 15, 20, 15, 10, 10], [200, 100, 100, 180, 100, 80, 80], wd_days=[3, 3, 3, 2, 3, 3, 3])
+        self.assertIn("Busiest: Thu", wd_avg)
+        self.assertIn("adjusted for uneven weeks", wd_avg)
+
+        # 4. Mixed-pool top chat computes pct_5h from its own pool spend and labels the pool.
+        m_cl = tracker._build_call_record(100, "mix", False, "Claude Opus 5.5", "claude-opus-5-5", {2: 375000, 5: 0, 3: 0})   # $1.50
+        m_gm = tracker._build_call_record(200, "mix", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 333333, 5: 0, 3: 0})  # $1.00
+        tc_m = insights.top_chats_data([m_cl, m_gm], tracker.CAPS)
+        self.assertEqual(tc_m["rows"][0]["pool_label"], "Claude & GPT")
+        self.assertLess(tc_m["rows"][0]["pct_5h"], 80.0)
+        self.assertIn("of Claude &amp; GPT 5h", dashboard.top_chats_visual(tc_m))
+
+        # 5. SVG reference pills live in top header strip (y="5.0", above plot pt=26).
+        days = [
+            ("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0}),
+            ("2026-12-11", {"cost": 35.0, "total": 50_000_000, "calls": 400, "cache_hit_pct": 96.0}),
+        ]
+        self.assertIn('y="5.0" width="72"', dashboard.daily_spend_cache_chart(days, daily_budget=17.14))
+        self.assertIn('y="5.0" width="66"', dashboard.cost_efficiency_chart(days))
+
+        # 6. trend_html legacy -> first hash does not trigger false "Reference rates changed" notice.
+        p_leg = dict(pool="gemini", end="2026-12-12 10:00", rate_id="legacy", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
+        p_new = dict(pool="gemini", end="2026-12-15 10:00", rate_id="9c0ba90f3b53f93d", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
+        th_leg = records.trend_html([p_leg, p_new], tracker.CAPS)
+        self.assertNotIn("Reference rates changed.", th_leg)
+        self.assertIn("<thead>", th_leg)
+        self.assertIn(">Legacy</td>", th_leg)
+        self.assertIn(">Set 1</td>", th_leg)
+        self.assertIn("latest $30.00", th_leg)

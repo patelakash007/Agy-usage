@@ -10,7 +10,7 @@ ICONS = {
     "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
     "Week": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
-    "Cache": "M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6",
+    "Cache": "M13 2 3 14h7l-1 8 10-12h-7l1-8Z",
     "Limits": "M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2",
 }
 NAV_LABELS = ("Overview", "Week", "Models", "Cache", "Limits")
@@ -181,12 +181,14 @@ def top_chats_visual(top_chats):
         bw = max(6.0, r["cost"] / max_c * 100.0)
         col = cols[idx % len(cols)]
         c_word = 'call' if r["calls"] == 1 else 'calls'
+        pool_lbl = r.get("pool_label", "")
+        cap_note = f'{r["pct_5h"]:.0f}% of {escape(pool_lbl)} 5h' if pool_lbl else f'{r["pct_5h"]:.0f}% of 5h'
         items.append(
             '<div class="chat-row">'
             '<div class="row-between kpi-sub">'
             f'<span><span class="rank-badge" style="background:{col}">#{idx+1}</span>'
-            f'<strong>{escape(r["day"])}</strong> · {r["calls"]:,} {c_word} · {_fmt_tok(r["peak_ctx"])} peak · {r["cache_hit_pct"]:.0f}% cache</span>'
-            f'<span><strong>${r["cost"]:.2f}</strong> ({r["pct_5h"]:.0f}% of 5h)</span></div>'
+            f'<strong>{escape(r["day"])}</strong> · {r["calls"]:,} {c_word} · {_fmt_tok(r["peak_ctx"])} peak context · {r["cache_hit_pct"]:.0f}% cache</span>'
+            f'<span><strong>${r["cost"]:.2f}</strong> ({cap_note})</span></div>'
             f'<div class="stack-bar stack-sm"><div style="width:{bw:.1f}%;background:{col}"></div></div>'
             '</div>'
         )
@@ -196,7 +198,7 @@ def top_chats_visual(top_chats):
         '<div class="viz-box">'
         '<div class="row-between"><strong>Your biggest chats (anonymous)</strong>'
         f'<span class="pill pill-sun">{escape(pill)}</span></div>'
-        '<div class="kpi-sub">Ranked by API-equivalent value — pure numbers, zero chat titles saved.</div>'
+        '<div class="kpi-sub">Lifetime API-equivalent value per chat (a multi-day chat can exceed one 5h limit) — pure numbers, zero chat titles saved.</div>'
         f'<div class="chat-list">{"".join(items)}</div></div>'
     )
 
@@ -265,7 +267,7 @@ def cache_upside_visual(upside, switch_note=''):
     max_cost = max(x["cost"] for x in rows) or 1.0
     best_target = upside.get("best_target")
     best_stretch = upside.get("best_stretch", 1.0)
-    pill_txt = f'Up to {best_stretch:.2f}× at {best_target:.0f}%' if best_target else 'Already near ceiling'
+    pill_txt = f'Up to {best_stretch:.2f}× more at {best_target:.0f}%' if best_target else 'Already near ceiling'
     bar_colors = ('var(--primary)', 'var(--sun)', 'var(--blue)', 'var(--mint)')
     ladder = []
     for idx, row in enumerate(rows):
@@ -274,7 +276,7 @@ def cache_upside_visual(upside, switch_note=''):
         if row["current"]:
             tag = '<strong>1.00×</strong> (now)'
         else:
-            tag = f'<strong>{row["stretch"]:.2f}×</strong> · feels like ${row["eff_5h"]:.0f}/5h · ${row["eff_wk"]:.0f}/wk'
+            tag = f'<strong>{row["stretch"]:.2f}×</strong> · Gemini feels like ${row["eff_5h"]:.0f}/5h · ${row["eff_wk"]:.0f}/wk'
         ladder.append(
             f'<div class="up-row{" up-now" if row["current"] else ""}">'
             f'<div class="row-between kpi-sub"><strong>{escape(row["label"])}</strong>'
@@ -354,7 +356,7 @@ def hourly_rhythm(hours_counts, unit='calls'):
     bars = []
     for h in range(24):
         v = hours_counts[h]
-        pct = 0.0 if v == 0 else max(7.0, v / max(1, peak_v) * 100.0)
+        pct = 0.0 if v == 0 else max(2.5, v / max(1, peak_v) * 100.0)
         if v == 0:
             cls = 'hbar-fill hbar-zero'
         elif h == peak_h:
@@ -373,36 +375,43 @@ def hourly_rhythm(hours_counts, unit='calls'):
         '<div class="viz-box">'
         '<div class="row-between"><strong>When you use it (24-hour rhythm)</strong>'
         f'<span class="pill pill-primary">Peak {peak_h:02d}:00 ({peak_pct:.0f}%)</span></div>'
-        f'<div class="kpi-sub">Local clock · {total:,} timed {escape(unit)}</div>'
+        f'<div class="kpi-sub">Local clock · {total:,} {escape(unit)}</div>'
         f'<div class="hbar-chart" role="img" aria-label="Hourly activity across 24 hours">{"".join(bars)}</div>'
         '<div class="split-row">'
         f'<div class="split-bar">'
         f'{f"<div class=\"split-day\" style=\"width:{day_pct:.1f}%\"></div>" if day_v > 0 else ""}'
         f'{f"<div class=\"split-night\" style=\"width:{night_pct:.1f}%\"></div>" if night_v > 0 else ""}'
         '</div>'
-        f'<div class="legend"><span><span class="dot" style="background:var(--sun)"></span>Daytime (06–21) {day_pct:.0f}% ({day_v:,})</span>'
-        f'<span><span class="dot" style="background:var(--lav)"></span>Late night (22–05) {night_pct:.0f}% ({night_v:,})</span>'
+        f'<div class="legend"><span><span class="dot" style="background:var(--sun)"></span>Daytime (06:00–22:00) {day_pct:.0f}% ({day_v:,})</span>'
+        f'<span><span class="dot" style="background:var(--lav)"></span>Late night (22:00–06:00) {night_pct:.0f}% ({night_v:,})</span>'
         f'<span><span class="dot" style="background:var(--primary)"></span>Peak hour ({peak_h:02d}:00)</span></div>'
         '</div></div>'
     )
 
 
-def weekday_rhythm(wd_costs, wd_calls):
-    """Mon–Sun day-of-week activity bar chart."""
+def weekday_rhythm(wd_costs, wd_calls, wd_days=None):
+    """Mon–Sun day-of-week activity bar chart (fair average per weekday when wd_days is given)."""
     tot_cost = sum(wd_costs)
     tot_calls = sum(wd_calls)
     if tot_cost <= 0 or tot_calls <= 0:
         return ''
     names = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
-    peak_i = max(range(7), key=lambda i: wd_costs[i])
-    peak_v = wd_costs[peak_i] or 1.0
-    wknd_cost = wd_costs[5] + wd_costs[6]
-    wknd_pct = wknd_cost / tot_cost * 100.0
+    use_avg = wd_days is not None and any(d > 1 for d in wd_days)
+    vals = [
+        (wd_costs[i] / wd_days[i] if (wd_days and wd_days[i] > 0) else wd_costs[i])
+        for i in range(7)
+    ]
+    tot_vals = sum(vals) or 1.0
+    peak_i = max(range(7), key=lambda i: vals[i])
+    peak_v = vals[peak_i] or 1.0
+    wknd_pct = (vals[5] + vals[6]) / tot_vals * 100.0
     cols = []
     for i, nm in enumerate(names):
-        c = wd_costs[i]
+        c = vals[i]
+        raw_c = wd_costs[i]
         k = wd_calls[i]
-        pct = 0.0 if c <= 0 else max(8.0, c / peak_v * 100.0)
+        n_days = wd_days[i] if wd_days else 1
+        pct = 0.0 if c <= 0 else max(4.0, c / peak_v * 100.0)
         if c <= 0:
             cls = 'hbar-fill hbar-zero'
         elif i == peak_i:
@@ -417,17 +426,27 @@ def weekday_rhythm(wd_costs, wd_calls):
             val_lbl = '<$1'
         else:
             val_lbl = f'${c:.0f}'
+        tip = (
+            f'{nm}: ${c:.2f}/day avg · ${raw_c:.2f} total across {n_days} {"day" if n_days == 1 else "days"} · {k:,} calls'
+            if use_avg else
+            f'{nm}: ${raw_c:.2f} · {k:,} calls ({raw_c/tot_cost*100:.1f}%)'
+        )
         cols.append(
-            f'<div class="wday-col" title="{nm}: ${c:.2f} · {k:,} calls ({c/tot_cost*100:.1f}%)">'
+            f'<div class="wday-col" title="{tip}">'
             f'<div class="wday-val">{escape(val_lbl)}</div>'
             f'<div class="hbar-track"><div class="{cls}" style="height:{pct:.1f}%"></div></div>'
             f'<div class="wday-lbl">{nm}</div></div>'
         )
+    sub = (
+        f'Average API value per day of week (adjusted for uneven weeks · {tot_calls:,} calls).'
+        if use_avg else
+        f'Total API value by weekday across your history ({tot_calls:,} calls).'
+    )
     return (
         '<div class="viz-box">'
         '<div class="row-between"><strong>Day-of-week rhythm (Mon–Sun)</strong>'
         f'<span class="pill pill-sun">Busiest: {names[peak_i]} · {wknd_pct:.0f}% weekend</span></div>'
-        f'<div class="kpi-sub">Total API value by weekday across your history ({tot_calls:,} calls).</div>'
+        f'<div class="kpi-sub">{sub}</div>'
         f'<div class="wday-chart" role="img" aria-label="Usage by day of week">{"".join(cols)}</div>'
         '<div class="legend">'
         '<span><span class="dot" style="background:var(--sun)"></span>Weekdays (Mon–Fri)</span>'
@@ -531,8 +550,8 @@ def daily_spend_cache_chart(day_items, daily_budget=17.14):
     if not day_items:
         return ''
     n = len(day_items)
-    w, h = 420, 196
-    pl, pr, pt, pb = 38, 38, 18, 28
+    w, h = 420, 204
+    pl, pr, pt, pb = 38, 38, 26, 28
     pw, ph = w - pl - pr, h - pt - pb
     max_cost = max(max((d["cost"] for _, d in day_items), default=0.0), daily_budget * 1.15, 1.0) * 1.1
     active_hits = [d["cache_hit_pct"] for _, d in day_items if d["calls"] > 0]
@@ -581,12 +600,11 @@ def daily_spend_cache_chart(day_items, daily_budget=17.14):
     bud_line_svg = (
         f'<line x1="{pl}" y1="{bud_y:.1f}" x2="{w-pr}" y2="{bud_y:.1f}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>'
     )
-    pill_w, pill_h = 66, 13
-    pill_y = max(pt + 1, bud_y - pill_h - 2)
-    left_near = sum(1 for x, y, *_ in cache_pts if x < pl + pill_w + 10 and abs(y - (pill_y + pill_h / 2)) < 18)
-    right_near = sum(1 for x, y, *_ in cache_pts if x > w - pr - pill_w - 10 and abs(y - (pill_y + pill_h / 2)) < 18)
-    pill_x = (w - pr - pill_w - 4) if left_near > right_near else (pl + 4)
+    # Place badge cleanly in the top header margin (above plot pt=26) so no bar or line can ever cross it.
+    pill_w, pill_h = 72, 13
+    pill_x, pill_y = w - pr - pill_w, 5.0
     bud_pill_svg = (
+        f'<line x1="{pill_x-14:.1f}" y1="{pill_y + pill_h/2:.1f}" x2="{pill_x-3:.1f}" y2="{pill_y + pill_h/2:.1f}" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="3 2"/>'
         f'<rect x="{pill_x:.1f}" y="{pill_y:.1f}" width="{pill_w}" height="{pill_h}" rx="2" fill="var(--sun)" stroke="#141412" stroke-width="1.2"/>'
         f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 9.5:.1f}" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">${daily_budget:.0f}/D CAP</text>'
     )
@@ -632,8 +650,8 @@ def cost_efficiency_chart(day_items):
     max_v = max(x[1] for x in series) * 1.18
     min_v = 0.0
 
-    w, h = 420, 152
-    pl, pr, pt, pb = 46, 20, 18, 26
+    w, h = 420, 160
+    pl, pr, pt, pb = 46, 20, 26, 26
     pw, ph = w - pl - pr, h - pt - pb
     pts = []
     for i, (day, rate, hit, tok) in enumerate(series):
@@ -666,12 +684,11 @@ def cost_efficiency_chart(day_items):
             f'<title>{escape(day)}: ${rate:.2f} / 1M tok ({hit:.1f}% cache · {_fmt_tok(tok)})</title></circle>'
         )
 
-    avg_pw, avg_ph = 64, 13
-    avg_py = max(pt + 2, avg_y - avg_ph - 2)
-    avg_left_near = sum(1 for x, y, *_ in pts if x < pl + avg_pw + 12 and abs(y - (avg_py + avg_ph / 2)) < 16)
-    avg_right_near = sum(1 for x, y, *_ in pts if x > w - pr - avg_pw - 12 and abs(y - (avg_py + avg_ph / 2)) < 16)
-    avg_px = (pl + 4) if avg_right_near > avg_left_near else (w - pr - avg_pw - 4)
+    # Place AVG badge cleanly in the top header margin (above plot pt=26) so spikes never slice it.
+    avg_pw, avg_ph = 66, 13
+    avg_px, avg_py = w - pr - avg_pw, 5.0
     avg_pill = (
+        f'<line x1="{avg_px-14:.1f}" y1="{avg_py + avg_ph/2:.1f}" x2="{avg_px-3:.1f}" y2="{avg_py + avg_ph/2:.1f}" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="3 2"/>'
         f'<rect x="{avg_px:.1f}" y="{avg_py:.1f}" width="{avg_pw}" height="{avg_ph}" rx="2" fill="var(--sun)" stroke="#141412" stroke-width="1.2"/>'
         f'<text x="{avg_px + avg_pw/2:.1f}" y="{avg_py + 9.5:.1f}" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">AVG ${avg_rate:.2f}</text>'
     )
@@ -679,7 +696,7 @@ def cost_efficiency_chart(day_items):
         '<div class="viz-box">'
         '<div class="row-between"><strong>Cost per 1M tokens over time</strong>'
         f'<span class="pill pill-mint">Avg ${avg_rate:.2f}/1M · Best ${best[1]:.2f} ({escape(best[0][5:])})</span></div>'
-        '<div class="kpi-sub">Lower is better — higher caching makes every 1 million tokens dramatically cheaper.</div>'
+        '<div class="kpi-sub">Lower is better — higher caching and lighter models make every 1 million tokens cheaper (days under 500K tokens excluded).</div>'
         f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Effective API cost per million tokens over time">'
         f'{"".join(grid)}'
         f'<polygon points="{area}" fill="var(--blue)" fill-opacity=".28"/>'

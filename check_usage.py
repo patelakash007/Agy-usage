@@ -536,30 +536,6 @@ def agg(calls):
     return s
 
 
-def sliding_peak(calls, window_sec, pool_filter="gemini"):
-    filtered = [c for c in calls if (pool_filter is None or c["pool"] == pool_filter)]
-    best = {"cost": 0.0, "tokens": 0, "calls": 0, "start": None, "end": None}
-    j = 0
-    cur_cost = 0.0
-    cur_tok = 0
-    for i, c in enumerate(filtered):
-        cur_cost += c["cost"]
-        cur_tok += c["total"]
-        while filtered[j]["ts"] <= c["ts"] - window_sec:
-            cur_cost -= filtered[j]["cost"]
-            cur_tok -= filtered[j]["total"]
-            j += 1
-        if cur_cost > best["cost"]:
-            best = {
-                "cost": cur_cost,
-                "tokens": cur_tok,
-                "calls": i - j + 1,
-                "start": filtered[j]["ts"],
-                "end": c["ts"],
-            }
-    return best
-
-
 def parse_iso_utc(s):
     if not s:
         return None
@@ -959,12 +935,12 @@ def detect_changes(
         notes.append("Skipping limit estimates because one scan was incomplete or used unknown prices.")
         quota_ok = False
     if quota_ok:
-        for pool, label in (("gemini", "Gemini"), ("3p", "3P")):
+        for pool, label, display in (("gemini", "Gemini", "Gemini"), ("3p", "3P", "Claude & GPT")):
             short, week = pool + "_5h", pool + "_weekly"
             def assess(start):
                 details = []
                 alert, checked = _check_pool_window(
-                    details, label, start, cur, short + "_rem", week + "_rem",
+                    details, display, start, cur, short + "_rem", week + "_rem",
                     short + "_reset", week + "_reset", f"lifetime_{pool}_usd",
                     CAPS[short], CAPS[week], allow_idle_5h_start=(pool == "3p"),
                 )
@@ -976,14 +952,14 @@ def detect_changes(
                 cumulative, confirmed, combined = assess(start)
                 if (not alert and (cumulative or confirmed)) or (alert and not cumulative and confirmed):
                     alert, checked = cumulative, confirmed
-                    details = [f"{label} combined readings since {start.get('timestamp_local', 'the earlier check')}."]
+                    details = [f"{display} combined readings since {start.get('timestamp_local', 'the earlier check')}."]
                     details.extend(combined)
             notes.extend(details)
             has_alert |= alert
             if checked:
                 verified.append(label)
             elif not alert and not details:
-                notes.append(f"{label} limits not re-checked yet — waiting for a bit more phone usage before the next reset.")
+                notes.append(f"{display} limits not re-checked yet — waiting for a bit more phone usage before the next reset.")
     return notes, has_alert, verified
 
 
@@ -993,8 +969,6 @@ def render_html(
     version,
     quota,
     stats_all,
-    stats_7d,
-    peak_7d,
     monthly_pace_usd,
     monthly_pace_gemini_usd,
     root_chats,
@@ -1051,13 +1025,14 @@ def render_html(
         if c.get("timed", True) and c.get("ts"):
             ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
             hour_counts[datetime.fromtimestamp(ts).astimezone().hour] += 1
-    wd_costs, wd_calls = [0.0] * 7, [0] * 7
+    wd_costs, wd_calls, wd_days = [0.0] * 7, [0] * 7, [0] * 7
     for day, d in all_day_items:
         wd = datetime.strptime(day, "%Y-%m-%d").weekday()
         wd_costs[wd] += d["cost"]
         wd_calls[wd] += d["calls"]
+        wd_days[wd] += 1
     hourly_html = dashboard.hourly_rhythm(hour_counts, unit="calls")
-    weekday_html = dashboard.weekday_rhythm(wd_costs, wd_calls)
+    weekday_html = dashboard.weekday_rhythm(wd_costs, wd_calls, wd_days=wd_days)
     weekly_viz_html = dashboard.weekly_visual(analysis.get("week_viz") if analysis else None)
     chat_fit_html = dashboard.chat_fit_visual(analysis.get("chat_fit") if analysis else None)
     top_chats_html = dashboard.top_chats_visual(analysis.get("top_chats") if analysis else None)
@@ -1174,7 +1149,7 @@ def render_html(
   <div class="card b-span-3 b-pace">
     <div class="row-between"><div class="kpi-lbl">30-Day Pace</div><span class="pill pill-mint">{pace_mult_pro:.1f}× $20 plan</span></div>
     <div class="kpi-val">${monthly_pace_usd:.0f}/mo</div>
-    <div class="kpi-sub">${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f} cap{sub_extra}</div>
+    <div class="kpi-sub">${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f}/mo cap (${gw_cap:g}/wk){sub_extra}</div>
   </div>
   <div class="card b-span-3 b-lim">
     <div class="kpi-lbl">Verified Limits</div>
@@ -1182,7 +1157,7 @@ def render_html(
     <div class="kpi-sub">Gemini 5h / wk · Claude &amp; GPT {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
   </div>
   <div class="card b-span-3 b-cache">
-    <div class="row-between"><div class="kpi-lbl">Input Cache</div><span class="pill pill-sun">{cache_stretch:.1f}× stretch</span></div>
+    <div class="row-between"><div class="kpi-lbl">Input Cache</div><span class="pill pill-sun">{cache_stretch:.1f}× vs uncached</span></div>
     <div class="kpi-val">{stats_all['cache_hit_pct']:.1f}%</div>
     <div class="kpi-sub">Saved ${stats_all['cache_saved']:,.0f} vs uncached · {fmt_num(stats_all['cache_read'])} cached tok</div>
   </div>
@@ -1298,15 +1273,13 @@ def refresh():
     stats_7d = agg([c for c in calls if c["ts"] > now_ts - 7 * 86400])
     stats_30d = agg([c for c in calls if c["ts"] > now_ts - 30 * 86400])
 
-    peak_7d = sliding_peak(calls, 7 * 86400, pool_filter="gemini")
-
     first_ts = calls[0]["ts"] if calls else now_ts
     span_days = min(30.0, max(1.0, (now_ts - first_ts) / 86400.0))
     monthly_pace_usd = stats_30d["cost"] * (30.0 / span_days)
     monthly_pace_gemini_usd = stats_30d["gemini_cost"] * (30.0 / span_days)
 
-    root_chats = sum(1 for m in conv_meta.values() if not m["parent_id"])
-    sub_chats = sum(1 for m in conv_meta.values() if m["parent_id"])
+    root_chats = len({c["cid"] for c in calls if not c["is_sub"]})
+    sub_chats = len({c["cid"] for c in calls if c["is_sub"]})
 
     # Group by model
     m_buckets = defaultdict(list)
@@ -1522,8 +1495,6 @@ def refresh():
         version,
         quota,
         stats_all,
-        stats_7d,
-        peak_7d,
         monthly_pace_usd,
         monthly_pace_gemini_usd,
         root_chats,

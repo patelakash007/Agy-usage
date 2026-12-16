@@ -2,7 +2,7 @@
 import json
 import statistics
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from html import escape
 
 DAY = 86400
@@ -141,7 +141,7 @@ def workload(calls, days, caps, by_model, recent, now):
             # 0% -> 120% scale so the 100% limit line sits cleanly at 83.3%
             bar_w = min(last / 1.2, 1.0)
             strips.append((s["calls"], s["cost"], f'<div class="row-between"><strong>{escape(name)}</strong>'
-                           f'<span>{last:.0%} of weekly cap · {burst:.0%} of peak 5h · <span class="muted-sm">{escape(verdict)}</span></span></div>'
+                           f'<span>{last:.0%} of weekly cap · {burst:.0%} of 5h cap at peak · <span class="muted-sm">{escape(verdict)}</span></span></div>'
                            f'<div class="bar-wrap bar-cap"><div class="bar-fill" style="width:{bar_w:.1%};'
                            f'background:var(--{color})"></div><span class="cap-mark" title="100% weekly limit"></span></div>',
                            f'{name} alone would use {last:.0%} of a week at your recent pace and {burst:.0%} of five hours at your busiest burst ({verdict.lower()}).'))
@@ -175,7 +175,7 @@ def model_tables(agg, prior, recent, complete, by_model):
             continue
         dt = change(per(a, "thinking"), per(b, "thinking"))
         dc = change(per(a, "cost"), per(b, "cost"))
-        shift.append([name, f'{a["calls"]} → {b["calls"]}', dt, dc,
+        shift.append([name, f'{a["calls"]:,} → {b["calls"]:,}', dt, dc,
                       f'{b["cache_hit_pct"]-a["cache_hit_pct"]:+.1f} pts',
                       change(per(a, "total"), per(b, "total"))])
         if min(a["calls"], b["calls"]) >= 20:
@@ -269,6 +269,8 @@ def top_chats_data(calls, caps, limit=5):
         peak_ctx = max((c["fresh_in"] + c["cache_read"]) for c in cs)
         gem_c = sum(c["cost"] for c in cs if c["pool"] == "gemini")
         pool = "gemini" if gem_c >= (cost - gem_c) else "3p"
+        pool_cost = gem_c if pool == "gemini" else (cost - gem_c)
+        pool_label = "Gemini" if pool == "gemini" else "Claude & GPT"
         cap_5h = caps[pool + "_5h"]
         ts_raw = max((c["ts"] for c in cs if c.get("ts")), default=0)
         if ts_raw:
@@ -283,7 +285,8 @@ def top_chats_data(calls, caps, limit=5):
             cache_hit_pct=hit,
             peak_ctx=peak_ctx,
             pool=pool,
-            pct_5h=cost / cap_5h * 100.0 if cap_5h > 0 else 0.0,
+            pool_label=pool_label,
+            pct_5h=pool_cost / cap_5h * 100.0 if cap_5h > 0 else 0.0,
         ))
     if not rows:
         return None
@@ -366,13 +369,14 @@ def _cache_cost_components(calls):
     return fresh_c, cached_c, out_c
 
 
-def cache_upside_data(calls, stats, caps, comps=None):
+def cache_upside_data(calls, stats, caps):
     """Realistic cache upside ladder (current avg vs higher targets) + fresh-input miss causes."""
     cur_hit = stats["cache_hit_pct"]
     cur_cost = stats["cost"]
     if not calls or cur_cost <= 0:
         return None
-    fresh_c, cached_c, out_c = comps or _cache_cost_components(calls)
+    cur_miss = max(0.0, 1.0 - cur_hit / 100.0)
+    reducible_savings = sum(c["fresh_in"] * max(0.0, c["rates"][0] - c["rates"][1]) / 1e6 for c in calls)
 
     # Best real multi-turn chat cache hit (for context note)
     by_cid = defaultdict(lambda: [0, 0, 0])
@@ -393,9 +397,10 @@ def cache_upside_data(calls, stats, caps, comps=None):
              stretch=1.0, eff_5h=g5, eff_wk=gw, current=True)
     ]
     for target, desc in ((96.0, "Great chats (96%)"), (98.0, "Best long chats (98%)"), (99.0, "Future cache (99%)")):
-        if target <= cur_hit + 0.3:
+        if target <= cur_hit + 0.3 or cur_miss <= 1e-9:
             continue
-        est = out_c + fresh_c * (1.0 - target / 100.0) + cached_c * (target / 100.0)
+        scale = (1.0 - target / 100.0) / cur_miss
+        est = cur_cost - (1.0 - scale) * reducible_savings
         if est <= 0 or est >= cur_cost / 1.005:
             continue
         stretch = cur_cost / est
@@ -411,11 +416,13 @@ def cache_upside_data(calls, stats, caps, comps=None):
         prev = last.get(c["cid"])
         last[c["cid"]] = c
         fi = c["fresh_in"]
+        tot_in = c["cache_read"] + fi
+        call_hit = (c["cache_read"] / tot_in) if tot_in > 0 else 0.0
         if not prev:
             causes["first_turn"] += fi
         elif (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
             causes["model_switch"] += fi
-        elif (c.get("timed") and prev.get("timed") and (c["ts"] - prev["ts"]) >= 300) or c["cache_read"] == 0:
+        elif c["cache_read"] == 0 or (c.get("timed") and prev.get("timed") and (c["ts"] - prev["ts"]) >= 300 and call_hit < 0.50):
             causes["cold_break"] += fi
         else:
             causes["new_turn"] += fi
@@ -476,12 +483,11 @@ def reuse_groups(calls):
     return groups
 
 
-def cache_panel(calls, stats, agg, comps=None):
+def cache_panel(calls, stats, agg):
     groups = reuse_groups(calls)
     rows, facts = [], []
     for name in ["Under 5 min", "5–15 min", "15–30 min", "30–60 min", "60+ min",
-                 "Unchanged model and effort", "After a model or effort switch",
-                 "Context below 100k", "Context ≥100k"]:
+                 "Unchanged model and effort", "After a model or effort switch"]:
         subset = groups[name]
         if not subset:
             rows.append([name, 0, "—", "—", "—"])
@@ -493,7 +499,7 @@ def cache_panel(calls, stats, agg, comps=None):
         if name in ("15–30 min", "30–60 min", "After a model or effort switch") and len(subset) >= 3:
             facts.append(f"{name}: {reused} of {len(subset)} follow-ups reused cached input.")
     detail = fold("Cache reuse after breaks & model switches", table(
-        ["Follow-ups or context", "Calls", "Any reuse", "Input reused", "New input / call"], rows)
+        ["Follow-ups after", "Calls", "Any reuse", "Input reused", "New input / call"], rows)
         + '<p class="kpi-sub">Compares consecutive calls in the same chat. Gaps include processing time.</p>', False)
     if stats["cost"]:
         facts.insert(0, f'Caching stretched your budget by about {stats["cost_uncached"]/stats["cost"]:.2f}× '
@@ -554,11 +560,10 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
     top_chats = top_chats_data(calls, caps)
     sub_split = subagent_split_data(calls)
     ctx_depth = context_depth_data(calls)
-    comps = _cache_cost_components(calls)
-    cache_upside = cache_upside_data(calls, stats, caps, comps=comps)
+    cache_upside = cache_upside_data(calls, stats, caps)
     score, simulations = workload(calls, days, caps, by_model, recent, now)
     shift_fold, shifts = model_tables(agg, prior, recent, complete, by_model)
-    cache, reuse = cache_panel(calls, stats, agg, comps=comps)
+    cache, reuse = cache_panel(calls, stats, agg)
     value, worth = value_panel(days, stats, pace, caps, paid, fx)
     facts = summary + worth + reuse + simulations + shifts[:3]
 

@@ -304,8 +304,16 @@ def trend_html(points, caps):
             if not runs or sample["rate_id"] != samples[i-1]["rate_id"]:
                 runs.append([])
             runs[-1].append(i)
-        if len(runs) > 1:
+        real_rates = []
+        for sample in samples:
+            rid = sample["rate_id"]
+            if rid != "legacy" and rid not in real_rates:
+                real_rates.append(rid)
+        if len(real_rates) > 1:
             out.append('<p class="kpi-sub">Reference rates changed. Vertical markers separate price sets.</p>')
+        rate_labels = {"legacy": "Legacy"}
+        for idx_r, rid in enumerate(real_rates, 1):
+            rate_labels[rid] = f"Set {idx_r}"
         for key, title, color in (("5h", "5 hours", "accent"), ("weekly", "Weekly", "purple")):
             ref = caps[pool+"_"+key]
             values = [s["cap_"+key] for s in samples]
@@ -336,7 +344,7 @@ def trend_html(points, caps):
                     f'<text x="{xs[-1]:.1f}" y="{h-6}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">{escape(samples[-1]["end"][5:10])}</text>'
                 )
 
-            out.append(f'<div class="row-between" style="margin-top:10px"><strong>{title} · ${values[-1]:.2f}</strong>'
+            out.append(f'<div class="row-between" style="margin-top:10px"><strong>{title} · latest ${values[-1]:.2f}</strong>'
                        f'<span class="pill pill-sun">Ref {ref_lbl}</span></div>'
                        f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{title} estimated caps">'
                        f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".24"/>'
@@ -359,11 +367,13 @@ def trend_html(points, caps):
             out.append(f'{x_ticks}</svg>')
         out.append(f'<div class="kpi-sub">{len(samples)} comparable checks · latest {escape(samples[-1]["end"][:16])}</div>'
                    '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
-                   '<tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr>')
+                   '<thead><tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr></thead><tbody>')
         for s in reversed(samples):
+            rid_lbl = rate_labels.get(s["rate_id"], s["rate_id"])
             out.append(f'<tr><td>{escape(s["end"][:16])}</td><td>${s["cap_5h"]:.2f}</td>'
-                       f'<td>${s["cap_weekly"]:.2f}</td><td>{s["ratio"]:.2f}</td><td>{escape(s["rate_id"])}</td></tr>')
-        out.append('</table></div></details></div>')
+                       f'<td>${s["cap_weekly"]:.2f}</td><td>{s["ratio"]:.2f}</td>'
+                       f'<td title="{escape(s["rate_id"])}">{escape(rid_lbl)}</td></tr>')
+        out.append('</tbody></table></div></details></div>')
     return "".join(out) + """</div><p class="kpi-sub">Each dot compares two saved checks in the same reset window.
     Dashed lines show your reference limits. A single odd dot often comes from Cloud Agents, an early reset, or brief meter lag — look for repeated shifts in the same direction.</p>"""
 
