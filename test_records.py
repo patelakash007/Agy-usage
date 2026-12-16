@@ -972,3 +972,44 @@ class QuotaRegressionTests(unittest.TestCase):
         low_html = dashboard.plan_value_visual(tracker.CAPS, 10.0)
         self.assertIn("below $20/mo list price", low_html)
         self.assertEqual(dashboard.plan_value_visual(None, 0.0), "")
+
+    def test_overview_live_quota_and_tokens(self):
+        import dashboard
+        lq = {
+            "ok": True,
+            "pools": [
+                {"name": "Gemini", "rem_5h": 0.333, "reset_5h": "Dec 17, 03:37 (in 35m)",
+                 "rem_weekly": 0.408, "reset_weekly": "Dec 21, 03:07 (in 4d 0h)"},
+                {"name": "Claude & GPT", "rem_5h": 1.0, "reset_5h": "Full (idle)",
+                 "rem_weekly": 0.621, "reset_weekly": "Dec 18, 23:31 (in 1d 20h)"},
+            ],
+        }
+        lq_html = dashboard.live_quota_card(lq)
+        self.assertIn("Live quota left", lq_html)
+        self.assertIn("Gemini is lowest: 33.3% left (5h).", lq_html)
+        self.assertIn("Dec 17, 03:37 (in 35m)", lq_html)
+        self.assertIn("Full (idle)", lq_html)
+        self.assertIn("62.1%", lq_html)
+
+        # High quota & offline fallback & None
+        plenty = dashboard.live_quota_card({
+            "ok": True,
+            "pools": [{"name": "Gemini", "rem_5h": 0.92, "reset_5h": "in 4h", "rem_weekly": 0.88, "reset_weekly": "in 6d"}],
+        })
+        self.assertIn("Plenty of live quota left", plenty)
+        offline = dashboard.live_quota_card({"ok": False, "pools": []})
+        self.assertIn("Unavailable", offline)
+        self.assertEqual(dashboard.live_quota_card(None), "")
+
+        # Tokens card: full breakdown + empty guard
+        stats = {
+            "calls": 100, "total": 10_000_000, "cache_read": 8_500_000,
+            "fresh_in": 1_000_000, "thinking": 400_000, "visible": 100_000,
+            "cache_hit_pct": 89.5,
+        }
+        tk_html = dashboard.tokens_card(stats, {"totals": {"total": 4_200_000}})
+        self.assertIn("10.00M", tk_html)
+        self.assertIn("4.20M in 7d", tk_html)
+        self.assertIn("8.50M", tk_html)
+        self.assertIn("80%</strong> of output was thinking", tk_html)
+        self.assertEqual(dashboard.tokens_card({"calls": 0, "total": 0}), "")

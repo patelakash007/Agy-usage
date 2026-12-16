@@ -1216,6 +1216,27 @@ def render_html(
   </div>
 </details>"""
 
+    now_ts = now_dt.timestamp()
+    live_quota = {
+        "ok": bool(quota.get("ok")),
+        "pools": [
+            {
+                "name": "Gemini",
+                "rem_5h": quota.get("gemini_5h"),
+                "reset_5h": fmt_reset(quota.get("gemini_5h_reset", ""), now_ts, quota.get("gemini_5h")),
+                "rem_weekly": quota.get("gemini_weekly"),
+                "reset_weekly": fmt_reset(quota.get("gemini_weekly_reset", ""), now_ts, quota.get("gemini_weekly")),
+            },
+            {
+                "name": "Claude & GPT",
+                "rem_5h": quota.get("3p_5h"),
+                "reset_5h": fmt_reset(quota.get("3p_5h_reset", ""), now_ts, quota.get("3p_5h")),
+                "rem_weekly": quota.get("3p_weekly"),
+                "reset_weekly": fmt_reset(quota.get("3p_weekly_reset", ""), now_ts, quota.get("3p_weekly")),
+            },
+        ],
+    }
+
     metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} helpers"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1225,7 +1246,7 @@ def render_html(
 <title>Antigravity — Usage Report</title>
 {dashboard.header("Google AI Pro", now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
 {dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-{dashboard.overview_cards(analysis or {}, stats_all, monthly_pace_usd, paid_inr, fx, cum_chart_html)}
+{dashboard.overview_cards(analysis or {}, stats_all, monthly_pace_usd, paid_inr, fx, cum_chart_html, live_quota=live_quota)}
 </section>
 {dashboard.heading("changes", "This week & rhythm")}
 <div class="card">

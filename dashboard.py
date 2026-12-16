@@ -220,12 +220,122 @@ def model_snapshot(week, changes):
             f'{insight}{comparisons}</div>')
 
 
-def overview_cards(analysis, stats, pace, paid, fx, chart):
+def live_quota_card(live_quota):
+    """Live remaining 5h & weekly quota percentages with reset countdowns."""
+    if not live_quota:
+        return ''
+    if not live_quota.get("ok"):
+        return (
+            '<div class="card live-quota">'
+            '<div class="row-between"><span class="kpi-lbl">Live quota left</span>'
+            '<span class="pill pill-sun">Unavailable</span></div>'
+            '<h3>Live quota couldn’t be read</h3>'
+            '<p class="kpi-sub">Run <code>agy usage</code> when online to check live % remaining and reset timers.</p></div>'
+        )
+    pools = live_quota.get("pools") or ()
+    if not pools:
+        return ''
+    groups = []
+    lowest = None
+    for pool in pools:
+        rows = []
+        for label, short_lbl, rem, reset in (
+            ("5-hour left", "5h", pool.get("rem_5h"), pool.get("reset_5h") or "—"),
+            ("Weekly left", "weekly", pool.get("rem_weekly"), pool.get("reset_weekly") or "—"),
+        ):
+            if rem is None:
+                continue
+            frac = max(0.0, min(1.0, float(rem)))
+            if lowest is None or frac < lowest[0]:
+                lowest = (frac, pool["name"], short_lbl, reset)
+            color = "mint" if frac >= 0.50 else ("amber" if frac >= 0.20 else "primary")
+            rows.append(
+                f'<div class="pace-line"><strong>{label}</strong>'
+                f'<span>{escape(reset)}</span><b>{frac*100:.1f}%</b></div>'
+                f'<div class="stack-bar stack-sm">'
+                f'<div style="width:{frac:.2%};background:var(--{color})"></div></div>'
+            )
+        if rows:
+            groups.append(f'<div class="pace-pool"><strong>{escape(pool["name"])}</strong>{"".join(rows)}</div>')
+    if not groups:
+        return ''
+    if lowest and lowest[0] >= 0.80:
+        headline = 'Plenty of live quota left across pools.'
+        pill_cls, pill_txt = 'pill-mint', 'Plenty left'
+    elif lowest:
+        low_pct = lowest[0] * 100.0
+        headline = f'{escape(lowest[1])} is lowest: {low_pct:.1f}% left ({lowest[2]}).'
+        pill_cls = 'pill-mint' if low_pct >= 50 else ('pill-sun' if low_pct >= 20 else 'pill-primary')
+        pill_txt = f'{low_pct:.0f}% lowest'
+    else:
+        headline = 'Live quota snapshot.'
+        pill_cls, pill_txt = 'pill-blue', 'Live'
+    return (
+        '<div class="card live-quota">'
+        f'<div class="row-between"><span class="kpi-lbl">Live quota left · now</span>'
+        f'<span class="pill {pill_cls}">{pill_txt}</span></div>'
+        f'<h3>{headline}</h3>{"".join(groups)}'
+        '<p class="kpi-sub">Bars show live % remaining at last refresh (with reset times).</p></div>'
+    )
+
+
+def tokens_card(stats, week=None):
+    """Overview card highlighting raw token volume and token-type mix."""
+    if not stats or not stats.get("calls") or not stats.get("total"):
+        return ''
+    total = max(1, int(stats["total"]))
+    cache_read = int(stats.get("cache_read", 0))
+    fresh_in = int(stats.get("fresh_in", 0))
+    thinking = int(stats.get("thinking", 0))
+    visible = int(stats.get("visible", 0))
+    avg_tok = total / stats["calls"]
+    w_tok = week.get("totals", {}).get("total", 0) if week else 0
+    pill = f'{_fmt_tok(w_tok)} in 7d' if w_tok else f'{stats["calls"]:,} calls'
+    segs = ''.join(
+        f'<div class="{cls}" style="width:{cnt/total*100:.2f}%" title="{lbl}: {_fmt_tok(cnt)} ({cnt/total*100:.1f}%)"></div>'
+        for cls, lbl, cnt in (
+            ("seg-cache", "Cached input", cache_read),
+            ("seg-fresh", "New input", fresh_in),
+            ("seg-think", "Hidden thinking", thinking),
+            ("seg-vis", "Visible reply", visible),
+        ) if cnt > 0
+    )
+    tiles = ''.join(
+        f'<div><span><i class="dot" style="background:{col}"></i>{lbl}</span>'
+        f'<b>{_fmt_tok(cnt)} <small>{cnt/total*100:.1f}%</small></b></div>'
+        for lbl, cnt, col in (
+            ("Cached input", cache_read, "var(--mint)"),
+            ("New input", fresh_in, "var(--blue)"),
+            ("Thinking", thinking, "var(--purple)"),
+            ("Visible reply", visible, "var(--amber)"),
+        )
+    )
+    tot_out = thinking + visible
+    out_note = (f' · <strong>{thinking/tot_out:.0%}</strong> of output was thinking.'
+                if tot_out > 0 else '.')
+    return (
+        '<div class="card token-mix">'
+        '<div class="kpi-lbl">Tokens processed · all time</div>'
+        f'<div class="row-between"><strong class="plan-amount">{_fmt_tok(total)} <span class="unit-sm">tokens</span></strong>'
+        f'<span class="pill pill-sun">{escape(pill)}</span></div>'
+        f'<p class="kpi-sub"><strong>{stats["calls"]:,} calls</strong> · avg <strong>{_fmt_tok(avg_tok)}</strong> tokens/call</p>'
+        f'<div class="stack-bar">{segs}</div>'
+        f'<div class="quick-stats">{tiles}</div>'
+        f'<p class="kpi-sub"><strong>{stats["cache_hit_pct"]:.1f}%</strong> of input came from cache{out_note}</p></div>'
+    )
+
+
+def overview_cards(analysis, stats, pace, paid, fx, chart, live_quota=None):
     week = analysis.get("overview")
-    primary = model = ''
+    cards = []
     if week:
-        primary = f'<div class="summary-grid">{week_pattern(week)}{week_limits(week)}</div>'
-        model = model_snapshot(week, analysis.get("model_changes", []))
+        cards.append(week_pattern(week))
+    lq = live_quota_card(live_quota)
+    if lq:
+        cards.append(lq)
+    tk = tokens_card(stats, week)
+    if tk:
+        cards.append(tk)
     plan = f'{pace/20:.1f}× the $20 plan'
     if paid:
         plan += f' · {pace*fx/paid:.1f}× your ₹{paid:g} bill at ₹{fx:g}/USD'
@@ -239,13 +349,21 @@ def overview_cards(analysis, stats, pace, paid, fx, chart):
              f'<p class="kpi-sub">Caching stretched your budget by <strong>{stretch:.1f}×</strong> vs. all-fresh input.</p></div>')
     if not stats["calls"]:
         value = '<div class="card">Your 30-day pace and cache savings will appear after your first recorded calls.</div>'
+    cards.append(value)
+    if week:
+        wl = week_limits(week)
+        if wl:
+            cards.append(wl)
+        model = model_snapshot(week, analysis.get("model_changes", []))
+        if model:
+            cards.append(model)
     peaks = peak_visual(analysis.get("peaks"))
     extras = ''
     if peaks:
         extras += f'<details><summary>All-time peaks by pool</summary>{peaks}</details>'
     if chart:
         extras += f'<details><summary>Cumulative API value vs. $20</summary>{chart}</details>'
-    return (primary + f'<div class="summary-grid">{value}{model}</div>'
+    return (f'<div class="summary-grid">{"".join(cards)}</div>'
             + (f'<div class="card overview-extra">{extras}</div>' if extras else ''))
 
 

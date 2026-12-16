@@ -167,7 +167,7 @@ section>.card,.summary-grid>.card,.grid-2>.card {
 section>.card+.card,section>.card+.grid-2,.summary-grid,section>.banner,.grid-2+.card,.overview-extra {margin-top:13px}
 .grid-2,.summary-grid {display:grid;gap:13px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid-2>*,.summary-grid>* {min-width:0}
-.summary-grid>.card:only-child {grid-column:1/-1}
+.summary-grid>.card:only-child,.summary-grid>.card:last-child:nth-child(odd) {grid-column:1/-1}
 
 /* Overview Status Banner */
 #quota .banner {box-shadow:var(--shadow-sm);padding:0 13px;border-radius:var(--r-sm)}
@@ -230,6 +230,15 @@ section>.card+.card,section>.card+.grid-2,.summary-grid,section>.banner,.grid-2+
 .pulse-key i {width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .pulse-key .leg-right {margin-left:auto}
 .pulse .pill {background:var(--sun);color:#1a1815;border-color:#1a1815}
+
+.summary-grid>.live-quota {background:var(--tint-blue);--card-top:var(--blue)}
+.summary-grid>.token-mix {background:var(--tint-amber);--card-top:var(--amber)}
+.token-mix .stack-bar {margin:9px 0 10px}
+.token-mix .quick-stats>div:nth-child(1) {background:var(--tint-mint)}
+.token-mix .quick-stats>div:nth-child(2) {background:var(--tint-blue)}
+.token-mix .quick-stats>div:nth-child(3) {background:var(--tint-lav)}
+.token-mix .quick-stats>div:nth-child(4) {background:var(--tint-sun)}
+.token-mix .quick-stats b small {font-size:.78em;font-weight:750;color:var(--muted)}
 
 .summary-grid>.pace {background:var(--tint-lav);--card-top:var(--lav)}
 .pace-pool {border-top:1.5px dashed var(--line);margin-top:11px;padding-top:9px}
