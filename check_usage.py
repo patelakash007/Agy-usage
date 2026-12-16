@@ -353,7 +353,7 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
     }
 
 
-def scan_all_calls(conv_meta):
+def scan_all_calls(conv_meta, now=None):
     calls = []
     seen_resp = set()
     seen_unkeyed = Counter()
@@ -449,6 +449,10 @@ def scan_all_calls(conv_meta):
                                 step_stats["tool_durs"].append(dur)
                             if step_eid and st_type in (15, 132):
                                 em = raw_by_enum.setdefault(step_eid, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
+                                if now is not None and ts and now - 2 * insights.WEEK < ts <= now:
+                                    period = "prior" if ts <= now - insights.WEEK else "recent"
+                                    bucket = em.setdefault(period, Counter())
+                                    bucket["turns" if st_type == 15 else "tools"] += 1
                                 if st_type == 15:
                                     em["turns"] += 1
                                 elif st_type == 132:
@@ -565,6 +569,9 @@ def scan_all_calls(conv_meta):
         dst["tools"] += em["tools"]
         dst["errors"] += em["errors"]
         dst["tool_durs"].extend(em["tool_durs"])
+        for period in ("prior", "recent"):
+            if period in em:
+                dst.setdefault(period, Counter()).update(em[period])
 
     # Capture real billed calls recorded only in steps.metadata (e.g. context compaction steps)
     for cid, is_sub, ts, rid, u_blob, timed in step_usage_candidates:
@@ -1100,14 +1107,7 @@ def render_html(
     banner_cls = {"ok": "banner-ok", "info": "banner-info", "warn": "banner-warn"}.get(level, "banner-info")
     banner_notes_html = "".join(f"<li>{html.escape(c)}</li>" for c in changes)
 
-    saved_alerts = [r for r in history_rows if r.get("alerts")]
-    saved_notices_html = ""
-    if saved_alerts:
-        items = "".join(
-            f'<p><strong>{html.escape(r["timestamp_local"])}</strong><br>{html.escape(r["alerts"])}</p>'
-            for r in reversed(saved_alerts[-10:])
-        )
-        saved_notices_html = f'<details class="insight"><summary>Saved notices (last {min(10, len(saved_alerts))})</summary>{items}</details>'
+    saved_notices_html = records.notice_summary(history_rows)
 
     # Daily chart data (up to last 16 days for spend+cache chart, full history for weekday & efficiency charts)
     all_day_items = sorted(by_day.items())
@@ -1203,7 +1203,8 @@ def render_html(
     cache_stretch = stats_all["cost_uncached"] / stats_all["cost"] if stats_all["cost"] > 0 else 1.0
     partial_sub = " · averages exclude partial today" if daily_stats.get("today_excluded") else ""
 
-    shift_fold = analysis.get("shift_fold", "") if analysis else ""
+    model_changes = dashboard.model_changes_visual(analysis.get("model_changes") if analysis else None)
+    peaks = dashboard.peak_visual(analysis.get("peaks") if analysis else None)
     score_html = analysis.get("score", "") if analysis else ""
     cache_details_html = analysis.get("cache_details", "") if analysis else ""
     value_details_html = analysis.get("value_details", "") if analysis else ""
@@ -1251,7 +1252,7 @@ def render_html(
     <div class="kpi-sub">${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f}/mo cap (${gw_cap:g}/wk){sub_extra}</div>
   </div>
   <div class="card b-span-3 b-lim">
-    <div class="kpi-lbl">Verified Limits</div>
+    <div class="kpi-lbl">Reference Limits</div>
     <div class="kpi-val">{fmt_cap(g5_cap)} / {fmt_cap(gw_cap)}</div>
     <div class="kpi-sub">Gemini 5h / wk · Claude &amp; GPT {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
   </div>
@@ -1261,14 +1262,15 @@ def render_html(
     <div class="kpi-sub">Saved ${stats_all['cache_saved']:,.0f} vs uncached · {fmt_num(stats_all['cache_read'])} cached tok</div>
   </div>
 </div>
+{peaks}
 {f'<div class="card">{cum_chart_html}</div>' if cum_chart_html else ''}
 
 </section>
 {dashboard.heading("changes", "This week & rhythm")}
 <div class="card">
   {weekly_viz_html}
-  {shift_fold}
 </div>
+{model_changes}
 {f'<div class="card">{hourly_html}</div>' if hourly_html else ''}
 {f'<div class="card">{weekday_html}</div>' if weekday_html else ''}
 {f'<div class="card">{sub_split_html}</div>' if sub_split_html else ''}
@@ -1338,7 +1340,7 @@ def render_html(
   {saved_notices_html}
   <details class="insight"><summary>How to read this report</summary>
     <ul class="tips">
-      <li>Live quota is still checked behind the scenes whenever you run <code>agy-watch refresh</code> to verify your limits; run <code>agy-watch status</code> or <code>agy usage</code> in your terminal anytime for live % left.</li>
+      <li>Each refresh checks live quota. Run <code>agy-watch status</code> for your saved reading or <code>agy usage</code> for the current percentage left.</li>
       <li>Dollar values are estimates using official public API list prices so you can compare across time cleanly.</li>
       <li>Cloud Agents and other devices use your live quota without writing logs to this phone, which can cause a one-off mismatch on that check.</li>
       <li>A single odd reading is rarely a limit change — look for repeated shifts in the same direction across 2 or more checks.</li>
@@ -1373,7 +1375,7 @@ def refresh():
     now_dt = datetime.now().astimezone()
     now_ts = now_dt.timestamp()
     conv_meta, meta_error = load_conversation_meta()
-    calls, db_count, scan_diag = scan_all_calls(conv_meta)
+    calls, db_count, scan_diag = scan_all_calls(conv_meta, now_ts)
 
     stats_all = agg(calls)
     stats_5h = agg([c for c in calls if c["ts"] > now_ts - 5 * 3600])
@@ -1615,7 +1617,7 @@ def refresh():
         verified=verified,
         analysis=analysis,
         fx=args.inr_per_usd,
-        trends=records.trend_html(points, CAPS),
+        trends=records.trend_html(points, CAPS, rate),
         paid_inr=args.paid_inr,
         status_verdict=status_verdict,
         all_calls=calls,

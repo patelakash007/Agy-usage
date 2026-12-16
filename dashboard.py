@@ -79,6 +79,54 @@ def _fmt_tok(n):
     return f'{int(n)}'
 
 
+def peak_visual(peaks):
+    if not peaks:
+        return ''
+    tiles = []
+    for p in peaks:
+        ratio = p["cost"] / p["cap"]
+        color = "primary" if p["period"] == "5 hours" else "lav"
+        tiles.append(
+            f'<div class="peak"><strong>{escape(p["name"])} · {p["period"]}</strong>'
+            f'<div class="row-between"><span>${p["cost"]:.2f} / ${p["cap"]:g}</span>'
+            f'<strong>{ratio:.1%}</strong></div>'
+            f'<div class="stack-bar stack-sm"><div style="width:{min(1,ratio):.2%};background:var(--{color})"></div></div>'
+            f'<div class="kpi-sub">Ended {escape(p["end"])}</div></div>')
+    return ('<div class="card"><strong>How close did you come to the limits?</strong>'
+            '<p class="kpi-sub">Highest API value in any rolling 5 hours or 7 days, compared with each reference limit. '
+            'Only timed, priced calls on this device count. A peak can cross a reset, so the live meter may differ.</p>'
+            f'<div class="peak-grid">{"".join(tiles)}</div></div>')
+
+
+def model_changes_visual(changes):
+    if not changes:
+        return ''
+    cards = []
+    for name, a, b in changes:
+        cells = []
+        for key, label, fmt in (("wait", "Wait to start", "{:.2f}s"), ("speed", "Tokens/sec", "{:.0f}"),
+                                ("tools", "Tools/turn", "{:.2f}"), ("cost", "API $/call", "${:.4f}"),
+                                ("cache_hit_pct", "Cache hit", "{:.1f}%"), ("total", "Tokens/call", None),
+                                ("thinking", "Thinking/call", None)):
+            if a[key] is None or b[key] is None:
+                continue
+            values = []
+            for s in (a, b):
+                v = s[key]/s["calls"] if key in ("total", "thinking", "cost") else s[key]
+                values.append(fmt.format(v) if fmt else _fmt_tok(v))
+            cells.append(f'<div><span>{label}</span><strong>{values[0]} → {values[1]}</strong></div>')
+        cards.append(
+            f'<div class="shift"><div class="row-between"><strong>{escape(name)}</strong>'
+            f'<span class="pill pill-lav">{a["calls"]:,} → {b["calls"]:,} calls</span></div>'
+            f'<div class="shift-metrics">{"".join(cells)}</div></div>')
+    more = (f'<details><summary>Compare {len(cards)-1} more {"model" if len(cards)==2 else "models"}</summary>'
+            f'{"".join(cards[1:])}</details>') if len(cards) > 1 else ''
+    return ('<div class="card"><strong>Same model, different week</strong>'
+            '<p class="kpi-sub">Prior 7 days → last 7 days. Median wait, median speed and tools per turn need '
+            '10 samples per week. Different tasks and chat lengths can change the results.</p>'
+            f'{cards[0]}{more}</div>')
+
+
 def weekly_visual(week_viz):
     """Clean visual side-by-side comparison of this week vs. prior week."""
     if not week_viz or not week_viz.get("complete"):
@@ -93,8 +141,6 @@ def weekly_visual(week_viz):
         a, b = item["prior"], item["recent"]
         old_c, new_c = a["cost"], b["cost"]
         mx = max(old_c, new_c, 0.01)
-        w_old = max(4.0, old_c / mx * 100.0) if old_c > 0 else 0.0
-        w_new = max(4.0, new_c / mx * 100.0) if new_c > 0 else 0.0
         if old_c > 0:
             pct = (new_c / old_c - 1.0) * 100.0
             if abs(pct) < 3:
@@ -105,26 +151,44 @@ def weekly_visual(week_viz):
                 pill_cls, pill_txt = 'pill-mint', f'{pct:.0f}%'
         else:
             pill_cls, pill_txt = 'pill-lav', 'New'
-        bar_col = 'var(--primary)' if item["pool"] == "gemini" else 'var(--lav)'
+        bar_col = 'primary' if item["pool"] == "gemini" else 'lav'
         avg_old = old_c / a["calls"] if a["calls"] else None
         avg_new = new_c / b["calls"] if b["calls"] else None
         avg_old_s = f'${avg_old:.3f}' if avg_old is not None else '—'
         avg_new_s = f'${avg_new:.3f}' if avg_new is not None else '—'
         c_old_s = f'{a["cache_hit_pct"]:.1f}%' if a["calls"] else '—'
         c_new_s = f'{b["cache_hit_pct"]:.1f}%' if b["calls"] else '—'
+        impact = item.get("impact")
+
+        def week_bar(period, total, color, chat):
+            rest = max(0, total - chat)
+            segments = ''.join(f'<div style="width:{v/mx:.2%};background:var(--{fill})"></div>'
+                               for v, fill in ((rest, color), (chat, "sun")) if v > 0)
+            return (f'<div class="wk-row"><span>{period}</span><div class="stack-bar stack-sm">'
+                    f'{segments}</div><strong>${total:.2f}</strong></div>')
+
+        note = ''
+        if impact:
+            flipped = (impact["rest_after"] - impact["rest_before"]) * (new_c - old_c) < 0
+            title = 'One chat stood out'
+            if flipped:
+                title = 'Without one chat, usage fell' if new_c > old_c else 'Without one chat, usage rose'
+            note = (f'<div class="impact"><strong>{title}</strong>'
+                    f'<div><span class="dot" style="background:var(--sun)"></span>That chat · ${impact["before"]:.2f} → ${impact["after"]:.2f}</div>'
+                    f'<div>The rest · ${impact["rest_before"]:.2f} → ${impact["rest_after"]:.2f}</div></div>')
         cards.append(
             '<div class="wk-card">'
             f'<div class="row-between"><strong>{escape(label)}</strong>'
             f'<span class="pill {pill_cls}">{escape(pill_txt)}</span></div>'
             '<div class="wk-bars">'
-            f'<div class="wk-row"><span>Prior 7d</span><div class="stack-bar stack-sm"><div style="width:{w_old:.1f}%;background:var(--blue)"></div></div><strong>${old_c:.2f}</strong></div>'
-            f'<div class="wk-row"><span>Last 7d</span><div class="stack-bar stack-sm"><div style="width:{w_new:.1f}%;background:{bar_col}"></div></div><strong>${new_c:.2f}</strong></div>'
+            f'{week_bar("Prior 7d", old_c, "blue", impact["before"] if impact else 0)}'
+            f'{week_bar("Last 7d", new_c, bar_col, impact["after"] if impact else 0)}'
             '</div>'
             '<div class="wk-meta">'
             f'<span>Calls: <strong>{a["calls"]:,} → {b["calls"]:,}</strong></span>'
             f'<span>Avg/call: <strong>{avg_old_s} → {avg_new_s}</strong></span>'
             f'<span>Cache: <strong>{c_old_s} → {c_new_s}</strong></span>'
-            '</div></div>'
+            f'</div>{note}</div>'
         )
         if a["calls"] and b["calls"]:
             call_p = (b["calls"] / a["calls"] - 1.0) * 100.0
@@ -184,14 +248,21 @@ def top_chats_visual(top_chats):
         col = cols[idx % len(cols)]
         c_word = 'call' if r["calls"] == 1 else 'calls'
         pool_lbl = r.get("pool_label", "")
-        cap_note = f'{r["pct_5h"]:.0f}% of {escape(pool_lbl)} 5h' if pool_lbl else f'{r["pct_5h"]:.0f}% of 5h'
+        span = r["span"]
+        elapsed = ''
+        if span is not None:
+            minutes = int(span // 60)
+            elapsed = f' · {minutes//60}h {minutes%60}m' if minutes >= 60 else (f' · {minutes}m' if minutes else ' · &lt;1m')
+        cap_note = (f'Peak 5h · ${r["peak"]:.2f} · {r["pct_5h"]:.0f}% of {escape(pool_lbl)} 5h reference'
+                    if r["peak"] is not None else 'Peak unavailable without call times')
         items.append(
             '<div class="chat-row">'
             '<div class="row-between kpi-sub">'
             f'<span><span class="rank-badge" style="background:{col}">#{idx+1}</span>'
-            f'<strong>{escape(r["day"])}</strong> · {r["calls"]:,} {c_word} · {_fmt_tok(r["peak_ctx"])} peak context · {r["cache_hit_pct"]:.0f}% cache</span>'
-            f'<span><strong>${r["cost"]:.2f}</strong> ({cap_note})</span></div>'
+            f'<strong>{escape(r["day"])}</strong>{elapsed} · {r["calls"]:,} {c_word}</span>'
+            f'<strong>${r["cost"]:.2f}</strong></div>'
             f'<div class="stack-bar stack-sm"><div style="width:{bw:.1f}%;background:{col}"></div></div>'
+            f'<div class="kpi-sub">{cap_note}<br>{_fmt_tok(r["peak_ctx"])} peak context · {r["cache_hit_pct"]:.0f}% cache</div>'
             '</div>'
         )
     tot = top_chats["total_chats"]
@@ -200,7 +271,8 @@ def top_chats_visual(top_chats):
         '<div class="viz-box">'
         '<div class="row-between"><strong>Your biggest chats (anonymous)</strong>'
         f'<span class="pill pill-sun">{escape(pill)}</span></div>'
-        '<div class="kpi-sub">Lifetime API-equivalent value per chat (a multi-day chat can exceed one 5h limit) — pure numbers, zero chat titles saved.</div>'
+        '<div class="kpi-sub">Bars show total API value. Time runs from first to last dated call, including breaks. '
+        'The busiest rolling 5 hours use the pool with the most value in each chat.</div>'
         f'<div class="chat-list">{"".join(items)}</div></div>'
     )
 
@@ -268,8 +340,7 @@ def cache_upside_visual(upside, switch_note=''):
     rows = upside["rows"]
     max_cost = max(x["cost"] for x in rows) or 1.0
     best_target = upside.get("best_target")
-    best_stretch = upside.get("best_stretch", 1.0)
-    pill_txt = f'Up to {best_stretch:.2f}× more at {best_target:.0f}%' if best_target else 'Already near ceiling'
+    pill_txt = 'What if?' if best_target else 'Already near ceiling'
     bar_colors = ('var(--primary)', 'var(--sun)', 'var(--blue)', 'var(--mint)')
     ladder = []
     for idx, row in enumerate(rows):
@@ -278,7 +349,7 @@ def cache_upside_visual(upside, switch_note=''):
         if row["current"]:
             tag = '<strong>1.00×</strong> (now)'
         else:
-            tag = f'<strong>{row["stretch"]:.2f}×</strong> · Gemini feels like ${row["eff_5h"]:.0f}/5h · ${row["eff_wk"]:.0f}/wk'
+            tag = f'<strong>{row["stretch"]:.2f}×</strong> the usage per dollar'
         ladder.append(
             f'<div class="up-row{" up-now" if row["current"] else ""}">'
             f'<div class="row-between kpi-sub"><strong>{escape(row["label"])}</strong>'
@@ -286,6 +357,8 @@ def cache_upside_visual(upside, switch_note=''):
             f'<div class="stack-bar stack-sm"><div style="width:{w:.1f}%;background:{col}"></div></div></div>'
         )
 
+    scenarios = ('<details><summary>Explore higher cache rates</summary>' + ''.join(ladder) + '</details>'
+                 if len(ladder) > 1 else '')
     best_note = ''
     if upside.get("best_chat_hit"):
         best_note = f' Your best long chats already hit <strong>{upside["best_chat_hit"]:.1f}%</strong>.'
@@ -311,9 +384,17 @@ def cache_upside_visual(upside, switch_note=''):
         )
         rem_pct = max(0.0, 100.0 - pct)
         extra = f'<div class="kpi-sub" style="margin-top:6px">{escape(switch_note)}</div>' if switch_note else ''
+        if upside["overlap"]:
+            extra += (
+                '<div class="impact"><strong>Could more input be reused?</strong>'
+                f'<div>After switches or follow-ups with no cache hits, up to {_fmt_tok(upside["overlap"])} fresh tokens '
+                'could fit within the previous input size, after allowing for cache hits.</div>'
+                f'<p>Reusing all of them would mean <strong>{upside["overlap_hit"]:.1f}%</strong> cache hits and '
+                f'<strong>${upside["overlap_value"]:.2f}</strong> less at API rates. New text needs a first read, '
+                'and counts alone can’t confirm what matched.</p></div>')
         miss_block = (
             '<div class="viz-sub">'
-            f'<div class="row-between"><strong>Where your remaining {rem_pct:.1f}% uncached input comes from</strong></div>'
+            f'<div class="row-between"><strong>When the {rem_pct:.1f}% fresh input appeared</strong></div>'
             f'<div class="stack-bar">{segs}</div>'
             f'<div class="legend">{leg}</div>{extra}</div>'
         )
@@ -333,8 +414,8 @@ def cache_upside_visual(upside, switch_note=''):
         '<div class="cache-bars">'
         '<div class="row-between"><strong>How far better caching stretches your quota</strong>'
         f'<span class="pill pill-mint">{escape(pill_txt)}</span></div>'
-        f'<div class="kpi-sub" style="margin-bottom:8px">Same chats &amp; replies — higher caching shrinks cost and makes your 5h/weekly cap go further.{best_note}</div>'
-        f'{"".join(ladder)}'
+        f'<div class="kpi-sub">Same calls and replies at different cache rates. These estimates leave your limits unchanged.{best_note}</div>'
+        f'{scenarios}'
         '</div></div>'
         f'{miss_block}'
     )
@@ -791,20 +872,22 @@ def speed_section_visual(speed):
         return '<div class="card"><p class="kpi-sub">No timing data recorded yet. Run a few chats in Antigravity CLI to see TTFT and tokens/sec.</p></div>'
 
     ceil_note = f' · {_fmt_tok(max(speed["ctx_ceilings"]))} max window' if speed.get("ctx_ceilings") else ''
+    tps = f'{speed["med_tps"]:.0f}' if speed["n_speed"] else "—"
+    duration = f'{speed["med_turn"]:.1f}s' if speed["n_speed"] else "—"
     tiles = (
         '<div class="fit-grid">'
         '<div class="fit-tile" style="border-top:6px solid var(--blue)">'
         '<div class="kpi-lbl">Wait to start (TTFT)</div>'
         f'<div class="kpi-val">{speed["med_ttft"]:.2f}s</div>'
-        f'<div class="kpi-sub">Median wait · p90: {speed["p90_ttft"]:.1f}s (lower is snappier)</div></div>'
+        f'<div class="kpi-sub">Median of {speed["n_calls"]:,} calls · 90% within {speed["p90_ttft"]:.1f}s</div></div>'
         '<div class="fit-tile" style="border-top:6px solid var(--mint)">'
-        '<div class="kpi-lbl">Typing speed</div>'
-        f'<div class="kpi-val">{speed["med_tps"]:.0f} <span class="unit-sm">tok/s</span></div>'
-        f'<div class="kpi-sub">Fastest model: {speed["fastest_tps"]:.0f} tok/s (higher is faster)</div></div>'
+        '<div class="kpi-lbl">Output speed</div>'
+        f'<div class="kpi-val">{tps} <span class="unit-sm">tok/s</span></div>'
+        '<div class="kpi-sub">Median output speed including thinking tokens</div></div>'
         '<div class="fit-tile" style="border-top:6px solid var(--pink)">'
         '<div class="kpi-lbl">Full AI turn</div>'
-        f'<div class="kpi-val">{speed["med_turn"]:.1f}s</div>'
-        f'<div class="kpi-sub">{speed["n_calls"]:,} measured calls{ceil_note}</div></div>'
+        f'<div class="kpi-val">{duration}</div>'
+        f'<div class="kpi-sub">{speed["n_speed"]:,} measured calls{ceil_note}</div></div>'
         '</div>'
     )
 
@@ -889,11 +972,11 @@ def speed_section_visual(speed):
             '<div class="card">'
             '<div class="row-between"><strong>Speed &amp; wait time over time</strong>'
             f'<span class="pill pill-sun">{escape(pill)}</span></div>'
-            f'<div class="kpi-sub">Tracking <strong>{escape(speed["trend_model"])}</strong> so switching models doesn’t fake a speed change. Watch this to spot backend speedups or slowdowns.</div>'
+            f'<div class="kpi-sub">Daily medians for <strong>{escape(speed["trend_model"])}</strong>. Task size and network conditions can also affect speed.</div>'
             f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Daily median speed and TTFT over time">'
             f'{"".join(grid)}{"".join(bars)}{line_svg}{dots}{hdr_badges}{"".join(x_lbls)}</svg>'
             '<div class="legend" style="margin-top:8px">'
-            '<span><span class="dot" style="background:var(--mint)"></span>Median typing speed (tok/s, higher is faster)</span>'
+            '<span><span class="dot" style="background:var(--mint)"></span>Median output speed (tok/s, higher is faster)</span>'
             '<span><span class="dot" style="background:var(--blue)"></span>Median wait to start (TTFT in seconds, lower is snappier)</span>'
             '</div></div>'
         )
@@ -922,7 +1005,8 @@ def speed_section_visual(speed):
             cache_note = (
                 f'<p class="kpi-sub" style="margin-top:8px"><strong>Cached vs. fresh start wait (≥50K context):</strong> '
                 f'Warm cached turns (≥80% hit) started in <strong>{ct["warm"]:.2f}s</strong> ({ct["warm_n"]:,} calls) vs. '
-                f'<strong>{ct["cold"]:.2f}s</strong> on cold uncached turns ({ct["cold_n"]:,} calls).</p>'
+                f'<strong>{ct["cold"]:.2f}s</strong> with under 20% cached ({ct["cold_n"]:,} calls). '
+                'Chat sizes and tasks can still differ between groups.</p>'
             )
         ctx_card = (
             '<div class="card">'
@@ -1006,7 +1090,7 @@ def tools_section_visual(tools):
             '<div class="card">'
             '<div class="row-between"><strong>Tool calls per AI turn by model</strong>'
             f'<span class="pill pill-lav">{len(models)} {"model" if len(models) == 1 else "models"}</span></div>'
-            '<div class="kpi-sub">Higher means the model batches more parallel tool calls per turn; lower can mean simpler replies or fewer tool steps needed.</div>'
+            '<div class="kpi-sub">This counts actions. More tools can reflect a harder task. Fewer tools alone can’t tell you whether a model did a better job.</div>'
             f'<div class="depth-list">{"".join(rows)}</div></div>'
         )
 
@@ -1055,7 +1139,7 @@ def tools_section_visual(tools):
             '<div class="card">'
             '<div class="row-between"><strong>Tool intensity over time (tools per AI turn)</strong>'
             f'<span class="pill pill-sun">{len(daily)} active days</span></div>'
-            '<div class="kpi-sub">Tracks how many tool calls happen per AI turn each day — useful for seeing if future models get more tool-efficient.</div>'
+            '<div class="kpi-sub">Daily average across all models. Open Week to compare the same model across two weeks.</div>'
             f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Daily tool calls per AI turn">'
             f'{"".join(grid)}'
             f'<polygon points="{area}" fill="var(--amber)" fill-opacity=".28"/>'

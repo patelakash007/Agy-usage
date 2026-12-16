@@ -48,15 +48,15 @@ Optional refresh flags:
 
 ## What the Dashboard Shows (7 Tabs + `All` View)
 
-1. **01 · Overview** — Calm top limit-status verdict (live quota is checked behind the scenes whenever you run `agy-watch refresh`; use `agy-watch status` in your terminal for live `%` left), 4 Bento headline cards (API-equivalent value, 30-day pace, verified limits `$30/5h · $120/wk` Gemini / `~$2.22/5h · ~$4.45/wk` Claude & GPT, and input cache stretch), and a **cumulative API value vs. `$20/mo` plan curve** (with break-even dot and peak value tag).
-2. **02 · Week** — Visual side-by-side **7-day vs. prior-7-day** comparison cards (spend bars, `%` delta badge, calls, avg/call, cache shift), a collapsible model-shifts table, a **day/night color-coded 24-hour rhythm chart**, a **Mon–Sun average day-of-week chart**, and a **Main chats vs. subagents** spend split.
-3. **03 · Models** — **"How many chats fit in one limit?"** tiles (typical, heavy, and biggest Gemini chats per 5h & weekly cap), an anonymous **Top 5 biggest chats** leaderboard (zero chat titles saved), a **model spend-share donut + ranked bars**, **thinking vs. visible output `%` bars**, pace headroom bars with a **`100%` weekly limit marker line**, and 2 consolidated collapsible model tables.
-4. **04 · Cache** — **Cache-hit donut gauge** + **realistic Cache Upside ladder** (current average vs. `96%`, `98%`, and future `99%` caching), a **where uncached input comes from** breakdown bar, a **chat depth (context size)** breakdown, tokens `%` vs. real cost `%` bars, a **no-scroll dual Daily Spend + Cache `%` trend chart** with compact daily summary + single `Daily totals` table, and a **Cost per 1M tokens efficiency chart**.
-5. **05 · Speed** — Median **TTFT (wait to start)**, **streaming speed (`tok/s`)**, and **full turn time**, a **Model speed race** comparing every model side by side, a **Speed & wait time over time** dual-axis trend chart (tracked on your top model so model switches don't fake changes), and a **Context size vs. start time** breakdown (plus cached vs. cold TTFT).
-6. **06 · Tools** — **Tools per AI turn**, **agentic work per message** (prompts → AI turns → tool actions), **step reliability `%`** and median tool duration, **Tool calls per turn by model**, and a **Tool intensity over time** chart to spot if future models become more tool-efficient.
-7. **07 · Limits** — Bold Neobrutalism **5-hour and weekly limit history charts** with shaded `±15%` stability bands and reference pills, saved notices, and plain-English reading notes.
+1. **Overview** shows API-equivalent value, 30-day pace, reference limits, cache savings and when cumulative value reached the $20 comparison price. Peak bars compare your highest rolling five hours and seven days with each pool's reference limits. They use dated calls with known prices. Rolling windows can cross resets, so these percentages can differ from the live meter.
+2. **Week** compares the last seven days with the previous seven. A yellow segment highlights a main chat that contributed at least a quarter of a meaningful change (at least 3% and one cent). The comparison removes that same chat from both weeks and leaves helper activity in the remaining totals. Compare each model's speed, wait, tool use, cost and tokens alongside your daily and hourly patterns.
+3. **Models** shows where your API value went, thinking versus visible output, and how your pace might fit each model. The anonymous top five show elapsed time including breaks, total value and the most expensive rolling five hours in each chat's main pool.
+4. **Cache** shows when fresh input appeared and how much caching might change API value. After switches and zero-cache follow-ups, the reuse estimate counts at most the previous input size minus existing cache hits, capped at the current fresh input. Token counts can't prove the text matched. The 96%, 98% and 99% scenarios are hypothetical. Daily charts compare spending, cache hits and cost per million tokens.
+5. **Speed** compares median wait before the first token, output tokens per second and full turn time. Speed and full turn time require a valid generation duration and at least 20 output tokens. The race ranks up to eight frequently used models. The trend and context charts focus on one model when enough data is available.
+6. **Tools** shows actions per turn, work per message, recorded step errors and tool duration. Task complexity affects these numbers. The Week tab compares timing and tool use only when each week has at least ten qualifying samples for that metric.
+7. **Limits** compares each pool's latest saved estimate with its typical value (median) and reference. Match counts and typical values use the current price set within the last 30 comparisons shown. Open the readings for individual checks or the notice summary for recurring topics.
 
----
+Run `agy-watch status` for the last saved quota or `agy usage` for the live reading.
 
 ## Cloud Agents, Resets & Single Glitches
 
@@ -75,7 +75,7 @@ Optional refresh flags:
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`39` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`47` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

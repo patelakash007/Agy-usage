@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import insights
+import dashboard
 import records
 import check_usage as tracker
 
@@ -69,6 +70,101 @@ class AnalysisTests(unittest.TestCase):
         rec = tracker._build_call_record(ts,cid,False,name,"",{2:fresh,5:cached,3:100,9:40,10:60},100000)
         rec["timed"] = True
         return rec
+
+    def test_peak_boundaries_and_unknown_times(self):
+        calls = [dict(self.call(t), cost=cost) for t, cost in
+                 [(1, 10), (18000, 3), (18001, 5), (insights.WEEK+1, 7)]]
+        calls += [dict(self.call(insights.WEEK+2), cost=200, timed=False),
+                  dict(self.call(insights.WEEK+3), cost=200, known_price=False)]
+        peaks = insights.usage_peaks(calls, tracker.CAPS)
+        self.assertEqual([r["cost"] for r in peaks], [13, 18])
+        self.assertEqual(dashboard.peak_visual([]), "")
+        self.assertIn("43.3%", dashboard.peak_visual(peaks))
+
+    def test_chat_span_is_separate_from_peak(self):
+        cs = [dict(self.call(t, "private"), cost=15) for t in (100, 18100, 18101)]
+        top = insights.top_chats_data(cs, tracker.CAPS)
+        r = top["rows"][0]
+        self.assertEqual((r["span"], r["peak"], r["cost"]), (18001, 30, 45))
+        self.assertNotIn("private", dashboard.top_chats_visual(top))
+        for c in cs:
+            c["timed"] = False
+        self.assertIn("Peak unavailable", dashboard.top_chats_visual(insights.top_chats_data(cs, tracker.CAPS)))
+
+    def test_one_chat_across_both_weeks(self):
+        prior = [dict(self.call(1, "private"), cost=2), dict(self.call(2, "others"), cost=8)]
+        recent = [dict(self.call(insights.WEEK+1, "private"), cost=12),
+                  dict(self.call(insights.WEEK+2, "others"), cost=1),
+                  dict(self.call(insights.WEEK+3, "sub"), cost=3, is_sub=True)]
+        week = insights.weekly_summary(prior+recent, 2*insights.WEEK, tracker.agg, prior, recent, True)
+        self.assertEqual(week["pools"][0]["impact"], dict(before=2, after=12, rest_before=8, rest_after=4))
+        text = dashboard.weekly_visual(week)
+        self.assertIn("Without one chat, usage fell", text)
+        self.assertNotIn("private", text)
+        self.assertIsNone(insights.chat_contribution(prior, prior, 10, 10))
+        self.assertIsNone(insights.chat_contribution(prior, recent[-1:], 10, 12))
+
+    def test_weekly_model_timing_and_tool_samples(self):
+        base = dict(self.call(100), ttft_s=2, gen_s=1)
+        name = base["model"]
+        stats = {"by_model": {name: {"prior": dict(turns=10, tools=15), "recent": dict(turns=20)}}}
+        def compare(n):
+            changes, _ = insights.model_tables(tracker.agg, [base]*n, [dict(base, gen_s=2)]*10,
+                                                True, [(name, {})], stats)
+            return dashboard.model_changes_visual(changes)
+        self.assertIn("100 → 50", compare(10))
+        self.assertIn("1.50 → 0.00", compare(10))
+        self.assertNotIn("Tokens/sec", compare(9))
+
+    def test_weekly_step_buckets(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tracker, "AGY_DIR", tmp):
+            folder = Path(tmp) / "conversations"
+            folder.mkdir()
+            db = sqlite3.connect(folder / "demo.db")
+            db.executescript("""
+                CREATE TABLE steps(idx INTEGER, step_type INTEGER, error_details BLOB, metadata BLOB);
+                CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
+            """)
+            now = 1700000000
+            for i, age in enumerate((0, insights.WEEK-1, insights.WEEK, 2*insights.WEEK, -1)):
+                t = now-age
+                # Step field 1 is a timestamp, field 11 is model enum 1.
+                ts = bytes([128 | ((t >> n) & 127) for n in (0, 7, 14, 21)] + [t >> 28])
+                meta = b"\x0a\x06\x08" + ts + b"\x58\x01"
+                db.execute("INSERT INTO steps VALUES(?,?,NULL,?)", (i, 132 if i==1 else 15, meta))
+            db.commit()
+            db.close()
+            _, _, diag = tracker.scan_all_calls({}, now)
+            data = diag["step_stats"]["by_model"]["Model #1"]
+            self.assertEqual(data["recent"], {"turns": 1, "tools": 1})
+            self.assertEqual(data["prior"], {"turns": 1})
+            self.assertEqual(data["turns"], 4)
+
+    def test_cache_reuse_is_bounded_by_previous_input(self):
+        cs = [self.call(1), self.call(2, name="Gemini 4 Neon (High)", fresh=3000, cached=400),
+              self.call(3, cid="new", fresh=5000, cached=0)]
+        up = insights.cache_upside_data(cs, tracker.agg(cs), tracker.CAPS)
+        self.assertEqual(up["overlap"], 600)
+        self.assertAlmostEqual(up["overlap_value"], 600 * 2.85 / 1e6)
+        self.assertLessEqual(up["overlap_hit"], 100)
+
+    def test_limit_summary_uses_current_rate(self):
+        sample = dict(pool="gemini", end="2026-12-01 11:00", rate_id="new", cap_5h=30, cap_weekly=120, ratio=4)
+        odd = dict(sample, cap_5h=15, cap_weekly=60)
+        points = [dict(odd, rate_id="old"), sample, sample, odd]
+        view = records.trend_html(points, tracker.CAPS, "new")
+        self.assertIn("2 of 3 checks matched", view)
+        self.assertIn("Typical $30.00", view)
+        self.assertIn("No consistent shift", view)
+        self.assertIn("2 consecutive", records.trend_html(points+[odd], tracker.CAPS, "new"))
+        self.assertNotIn("Typical", records.trend_html(points, tracker.CAPS, "future"))
+
+    def test_speed_tile_uses_qualified_count(self):
+        c = dict(self.call(1), ttft_s=1, gen_s=2)
+        text = dashboard.speed_section_visual(insights.speed_stats([c, c, dict(c, gen_s=None)]))
+        self.assertIn("2 measured calls", text)
+        self.assertIn("Median of 3 calls", text)
 
     def test_cost_explanation_reconciles(self):
         old = tracker.agg([self.call()])
@@ -671,9 +767,10 @@ class QuotaRegressionTests(unittest.TestCase):
         # 4. Mixed-pool top chat computes pct_5h from its own pool spend and labels the pool.
         m_cl = tracker._build_call_record(100, "mix", False, "Claude Opus 5.5", "claude-opus-5-5", {2: 375000, 5: 0, 3: 0})   # $1.50
         m_gm = tracker._build_call_record(200, "mix", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 333333, 5: 0, 3: 0})  # $1.00
+        m_cl["timed"] = m_gm["timed"] = True
         tc_m = insights.top_chats_data([m_cl, m_gm], tracker.CAPS)
         self.assertEqual(tc_m["rows"][0]["pool_label"], "Claude & GPT")
-        self.assertLess(tc_m["rows"][0]["pct_5h"], 80.0)
+        self.assertAlmostEqual(tc_m["rows"][0]["pct_5h"], 100 * 1.5 / tracker.CAPS["3p_5h"])
         self.assertIn("of Claude &amp; GPT 5h", dashboard.top_chats_visual(tc_m))
 
         # 5. SVG reference pills live in top header strip (y="5.0", above plot pt=26).

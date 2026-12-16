@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import statistics
 import tempfile
 from datetime import date, datetime, timedelta
 from html import escape
@@ -290,7 +291,33 @@ def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True
     )
 
 
-def trend_html(points, caps):
+def notice_summary(history):
+    """Group saved notices for display without changing the original records."""
+    rows = [r for r in history if r.get("alerts")][-10:]
+    if not rows:
+        return ""
+    topics = {
+        "CLI or model updates": ("cli version", "models changed", "new model", "unpriced"),
+        "Changes to reference rates": ("reference rates changed",),
+        "Cache changes": ("cache hit", "cache rate", "cache drift"),
+        "Missing records": ("missing", "partial", "scan error"),
+        "Resets or adjustments": ("early reset", "adjustment"),
+        "Limit or meter differences": ("drifted", "implied", "usually ", "quota dropped"),
+    }
+    groups = {}
+    for row in rows:
+        text = row["alerts"].lower()
+        matches = [topic for topic, words in topics.items() if any(w in text for w in words)]
+        for topic in matches or ["Other notices"]:
+            groups.setdefault(topic, []).append(row["timestamp_local"])
+    items = "".join(f'<li>{topic} · {len(dates)} {"checks" if len(dates)!=1 else "check"}'
+                    f' · latest {escape(dates[-1][5:16])}</li>' for topic, dates in groups.items())
+    return (f'<details><summary>Saved notices · last {len(rows)} flagged checks</summary>'
+            f'<ul>{items}</ul><p class="kpi-sub">One check can cover several topics. '
+            'Full notes remain in history.csv.</p></details>')
+
+
+def trend_html(points, caps, rate_id=None):
     out = ['<div class="grid-2">']
     for pool, name in (("gemini", "Gemini"), ("3p", "Claude &amp; GPT")):
         samples = [p for p in points if p["pool"] == pool][-30:]
@@ -298,6 +325,22 @@ def trend_html(points, caps):
         if not samples:
             out.append('<p class="kpi-sub">Waiting for two checks with enough phone usage before either reset.</p></div>')
             continue
+        rate = rate_id or samples[-1]["rate_id"]
+        recent = [p for p in samples if p["rate_id"] == rate]
+        if len(recent) >= 2:
+            normal = sum(_point_direction(p, caps) == "normal" for p in recent)
+            streak = repeated_shifts(recent, caps, rate).get(pool)
+            if streak:
+                direction = "lower" if streak[0].startswith("lower") else "higher"
+                status = f"{streak[1]} consecutive estimates look {direction}. Worth checking."
+            elif _point_direction(recent[-1], caps) == "normal":
+                status = "Latest check matches the reference."
+            else:
+                status = "Latest check differs. No consistent shift yet."
+            out.append(f'<div class="impact"><strong>{normal} of {len(recent)} checks matched</strong>'
+                       f'<div>{status}</div><div class="kpi-sub">Current price set · median estimates below</div></div>')
+        else:
+            out.append('<p class="kpi-sub">Too few checks at current prices to establish a pattern.</p>')
         # Start a separate line for each contiguous pricing period.
         runs = []
         for i, sample in enumerate(samples):
@@ -344,8 +387,11 @@ def trend_html(points, caps):
                     f'<text x="{xs[-1]:.1f}" y="{h-6}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">{escape(samples[-1]["end"][5:10])}</text>'
                 )
 
+            typical = (f'<div class="kpi-sub">Typical ${statistics.median(p["cap_"+key] for p in recent):.2f}</div>'
+                       if len(recent) >= 2 else '')
             out.append(f'<div class="row-between" style="margin-top:10px"><strong>{title} · latest ${values[-1]:.2f}</strong>'
                        f'<span class="pill pill-sun">Ref {ref_lbl}</span></div>'
+                       f'{typical}'
                        f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{title} estimated caps">'
                        f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".24"/>'
                        f'<line x1="{pl}" y1="{pt:.1f}" x2="{w-pr}" y2="{pt:.1f}" stroke="var(--muted)" stroke-opacity=".25" stroke-dasharray="3 3"/>'
@@ -365,7 +411,7 @@ def trend_html(points, caps):
                 out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.8" fill="var(--paper)" stroke="var(--{color})" stroke-width="2.2">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
             out.append(f'{x_ticks}</svg>')
-        out.append(f'<div class="kpi-sub">{len(samples)} comparable checks · latest {escape(samples[-1]["end"][:16])}</div>'
+        out.append(f'<div class="kpi-sub">{len(samples)} checks shown · last saved {escape(samples[-1]["end"][:16])}</div>'
                    '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
                    '<thead><tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr></thead><tbody>')
         for s in reversed(samples):
@@ -375,7 +421,8 @@ def trend_html(points, caps):
                        f'<td title="{escape(s["rate_id"])}">{escape(rid_lbl)}</td></tr>')
         out.append('</tbody></table></div></details></div>')
     return "".join(out) + """</div><p class="kpi-sub">Each dot compares two saved checks in the same reset window.
-    Dashed lines show your reference limits. A single odd dot often comes from Cloud Agents, an early reset, or brief meter lag — look for repeated shifts in the same direction.</p>"""
+    Dashed lines show reference limits. Shading marks ±15% for scale. A match needs both estimates within 8% and the ratio within 0.25 of its reference.
+    One odd dot can reflect Cloud Agents or meter lag. Look for repeated shifts in the same direction.</p>"""
 
 
 def findings(stamp, version, quota, stats, rolling, start, history, changes, points, rate, caps, facts=(),

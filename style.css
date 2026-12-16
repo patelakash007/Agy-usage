@@ -187,6 +187,17 @@ th:first-child {z-index:2}
 .wk-row strong {text-align:right}
 .wk-meta {display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);padding-top:7px;border-top:1.5px dashed var(--line)}
 .wk-note {margin-top:10px}
+.impact {border-left:5px solid var(--accent);padding:4px 10px;margin-top:10px;font-size:13px}
+.impact p {font-size:inherit}
+.peak-grid,.shift-metrics {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))}
+.peak {padding:10px;background:var(--wash);border:var(--edge);border-radius:6px;font-size:13px}
+.peak .row-between {margin-top:4px;font-family:var(--mono)}
+.shift {border-top:1.5px dashed var(--line);padding:10px 0 2px}
+.shift-metrics {margin-top:10px;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.shift-metrics>div {padding:6px 9px;background:var(--wash);border-radius:5px;font-size:12px}
+.shift-metrics span {display:block;color:var(--muted)}
+.shift-metrics strong {font:700 12px/1.5 var(--mono)}
+.chat-row+.chat-row {border-top:1px dashed var(--muted);margin-top:10px;padding-top:10px}
 
 /* 24h Rhythm Chart */
 .hbar-chart {display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;height:112px;align-items:end;margin:12px 0 10px;padding:8px 6px 4px;background:var(--wash);border:var(--edge);border-radius:6px}
@@ -235,6 +246,7 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
 
 /* Responsive Phone-First Polish */
 @media(max-width:760px){
+  .shift-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
   .bento {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .b-span-3 {grid-column:span 1}
   .b-hero,.b-pace {grid-column:span 2}
@@ -259,6 +271,8 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
   .wday-chart {gap:5px;padding:8px 6px 5px}
 }
 @media(max-width:355px){
+  .shift-metrics {grid-template-columns:1fr}
+  .shift-metrics>div {display:flex;justify-content:space-between;flex-wrap:wrap}
   nav.tabs {gap:3px}
   nav.tabs label {font-size:9.2px;padding:4px 2px;gap:2px}
   nav.tabs label:first-child {flex:1.18 1 25%}

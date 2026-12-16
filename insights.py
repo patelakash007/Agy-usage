@@ -96,6 +96,35 @@ def weekly(calls, now, agg):
     return prior, recent, complete, facts, ""
 
 
+def peak_value(calls, seconds):
+    """Highest sum over (end - seconds, end] for time-ordered, dated calls."""
+    left = 0
+    running = peak = 0.0
+    end = None
+    for call in calls:
+        running += call["cost"]
+        while calls[left]["ts"] <= call["ts"] - seconds:
+            running -= calls[left]["cost"]
+            left += 1
+        if running > peak:
+            peak, end = running, call["ts"]
+    return peak, end
+
+
+def usage_peaks(calls, caps):
+    rows = []
+    for pool, name in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+        dated = [c for c in calls if c["pool"] == pool and c.get("timed") and c.get("known_price")]
+        if not dated:
+            continue
+        for suffix, label, seconds in (("5h", "5 hours", 18000), ("weekly", "7 days", WEEK)):
+            cost, end = peak_value(dated, seconds)
+            if end is not None:
+                rows.append(dict(name=name, period=label, cost=cost, cap=caps[pool+"_"+suffix],
+                                 end=datetime.fromtimestamp(end).strftime("%b %d · %H:%M")))
+    return rows
+
+
 def max_count(calls, seconds):
     left = peak = 0
     for right, call in enumerate(calls):
@@ -161,23 +190,40 @@ def workload(calls, days, caps, by_model, recent, now):
     return intro+chart+fold("Compare every model against your limits", body, not top_strips), notes
 
 
-def model_tables(agg, prior, recent, complete, by_model):
+def _has_wait(c):
+    return c.get("ttft_s") is not None and 0 < c["ttft_s"] < 300
+
+
+def _has_speed(c):
+    return c.get("gen_s") is not None and 0.05 <= c["gen_s"] < 600 and c["out"] >= 20
+
+
+def model_tables(agg, prior, recent, complete, by_model, step_stats=None):
     def buckets(group):
         grouped = defaultdict(list)
         for c in group:
             grouped[c["model"]].append(c)
-        return {k: agg(v) for k, v in grouped.items()}
+        result = {}
+        for name, group in grouped.items():
+            stats = agg(group)
+            timed = [c for c in group if c.get("timed") and _has_wait(c)]
+            speeds = [c["out"]/c["gen_s"] for c in timed if _has_speed(c)]
+            stats["wait"] = statistics.median(c["ttft_s"] for c in timed) if len(timed) >= 10 else None
+            stats["speed"] = statistics.median(speeds) if len(speeds) >= 10 else None
+            result[name] = stats
+        return result
     old, new = buckets(prior), buckets(recent)
     shift, highlights = [], []
     for name, _ in by_model:
         a, b = old.get(name), new.get(name)
         if not complete or not a or not b:
             continue
-        dt = change(per(a, "thinking"), per(b, "thinking"))
-        dc = change(per(a, "cost"), per(b, "cost"))
-        shift.append([name, f'{a["calls"]:,} → {b["calls"]:,}', dt, dc,
-                      f'{b["cache_hit_pct"]-a["cache_hit_pct"]:+.1f} pts',
-                      change(per(a, "total"), per(b, "total"))])
+        steps = (step_stats or {}).get("by_model", {}).get(name, {})
+        for period, stats in (("prior", a), ("recent", b)):
+            counts = steps.get(period, {})
+            turns = counts.get("turns", 0)
+            stats["tools"] = counts.get("tools", 0)/turns if turns >= 10 else None
+        shift.append((name, a, b))
         if min(a["calls"], b["calls"]) >= 20:
             for field, label in (("thinking", "thinking tokens"), ("cost", "average cost")):
                 x, y = per(a, field), per(b, field)
@@ -185,10 +231,26 @@ def model_tables(agg, prior, recent, complete, by_model):
                     highlights.append((abs(b["cost"]-a["cost"]), f'{name} averaged {change(x,y)} '
                                        f'{label} per call versus the previous week '
                                        f'({a["calls"]} → {b["calls"]} calls).'))
-    shift_fold = fold("Model shifts since last week", table(
-        ["Model", "Calls", "Thinking / call", "Cost / call", "Cache hit", "Tokens / call"], shift)
-        + '<p class="kpi-sub">Models used in both weeks. Different tasks or longer chats can change these numbers.</p>', False)
-    return shift_fold, [t for _, t in sorted(highlights, reverse=True)]
+    shift.sort(key=lambda row: -row[2]["calls"])
+    return shift, [t for _, t in sorted(highlights, reverse=True)]
+
+
+def chat_contribution(prior, recent, old, new):
+    """Remove the same main chat from both periods, keeping helpers in totals."""
+    delta = new - old
+    if min(old, new) <= 0 or abs(delta) < max(0.01, 0.03 * old):
+        return None
+    costs = defaultdict(lambda: [0.0, 0.0])
+    for i, group in enumerate((prior, recent)):
+        for c in group:
+            if not c.get("is_sub") and c.get("cid"):
+                costs[c["cid"]][i] += c["cost"]
+    if not costs:
+        return None
+    a, b = max(costs.values(), key=lambda pair: (pair[1] - pair[0]) * delta)
+    if (b - a) / delta < 0.25:
+        return None
+    return dict(before=a, after=b, rest_before=max(0, old-a), rest_after=max(0, new-b))
 
 
 def weekly_summary(calls, now, agg, prior=None, recent=None, complete=None):
@@ -200,10 +262,11 @@ def weekly_summary(calls, now, agg, prior=None, recent=None, complete=None):
     pools = []
     if complete:
         for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
-            a = agg([c for c in prior if c["pool"] == pool])
-            b = agg([c for c in recent if c["pool"] == pool])
+            groups = [[c for c in group if c["pool"] == pool] for group in (prior, recent)]
+            a, b = map(agg, groups)
             if a["calls"] or b["calls"]:
-                pools.append(dict(pool=pool, label=label, prior=a, recent=b))
+                impact = chat_contribution(*groups, a["cost"], b["cost"])
+                pools.append(dict(pool=pool, label=label, prior=a, recent=b, impact=impact))
     return dict(complete=complete, pools=pools)
 
 
@@ -269,7 +332,10 @@ def top_chats_data(calls, caps, limit=5):
         peak_ctx = max((c["fresh_in"] + c["cache_read"]) for c in cs)
         gem_c = sum(c["cost"] for c in cs if c["pool"] == "gemini")
         pool = "gemini" if gem_c >= (cost - gem_c) else "3p"
-        pool_cost = gem_c if pool == "gemini" else (cost - gem_c)
+        dated = [c for c in cs if c.get("timed")]
+        pool_calls = [c for c in dated if c["pool"] == pool]
+        peak, _ = peak_value(pool_calls, 18000)
+        span = dated[-1]["ts"] - dated[0]["ts"] if len(dated) > 1 else None
         pool_label = "Gemini" if pool == "gemini" else "Claude & GPT"
         cap_5h = caps[pool + "_5h"]
         ts_raw = max((c["ts"] for c in cs if c.get("ts")), default=0)
@@ -286,7 +352,8 @@ def top_chats_data(calls, caps, limit=5):
             peak_ctx=peak_ctx,
             pool=pool,
             pool_label=pool_label,
-            pct_5h=pool_cost / cap_5h * 100.0 if cap_5h > 0 else 0.0,
+            span=span, peak=peak if pool_calls else None,
+            pct_5h=peak / cap_5h * 100.0 if cap_5h > 0 else 0.0,
         ))
     if not rows:
         return None
@@ -371,13 +438,10 @@ def _pct(sorted_vals, q):
 
 def speed_stats(calls):
     """Aggregate TTFT, streaming tokens/sec, speed over time, and context-vs-wait metrics."""
-    ttft_calls = [c for c in calls if c.get("ttft_s") is not None and 0.0 < c["ttft_s"] < 300.0]
+    ttft_calls = [c for c in calls if _has_wait(c)]
     if not ttft_calls:
         return None
-    speed_calls = [
-        c for c in ttft_calls
-        if c.get("gen_s") is not None and 0.05 <= c["gen_s"] < 600.0 and c["out"] >= 20
-    ]
+    speed_calls = [c for c in ttft_calls if _has_speed(c)]
     ttfts = sorted(c["ttft_s"] for c in ttft_calls)
     tps_vals = sorted(c["out"] / c["gen_s"] for c in speed_calls)
     turn_vals = sorted(c["ttft_s"] + c["gen_s"] for c in speed_calls)
@@ -579,7 +643,7 @@ def cache_upside_data(calls, stats, caps):
         dict(label=f"Your average ({cur_hit:.1f}%)", pct=cur_hit, cost=cur_cost,
              stretch=1.0, eff_5h=g5, eff_wk=gw, current=True)
     ]
-    for target, desc in ((96.0, "Great chats (96%)"), (98.0, "Best long chats (98%)"), (99.0, "Future cache (99%)")):
+    for target, desc in ((96.0, "At 96%"), (98.0, "At 98%"), (99.0, "What if you reached 99%?")):
         if target <= cur_hit + 0.3 or cur_miss <= 1e-9:
             continue
         scale = (1.0 - target / 100.0) / cur_miss
@@ -594,6 +658,8 @@ def cache_upside_data(calls, stats, caps):
 
     # Breakdown of where uncached (fresh_in) tokens come from
     last = {}
+    overlap = 0
+    overlap_value = 0.0
     causes = {"new_turn": 0, "cold_break": 0, "first_turn": 0, "model_switch": 0}
     for c in calls:
         prev = last.get(c["cid"])
@@ -609,14 +675,21 @@ def cache_upside_data(calls, stats, caps):
             causes["cold_break"] += fi
         else:
             causes["new_turn"] += fi
+        # Input length alone cannot confirm shared content. Test a bounded
+        # scenario only for calls following a switch or a cold start.
+        if prev and ((c["model"], c["slug"]) != (prev["model"], prev["slug"])
+                     or c["cache_read"] == 0):
+            candidate = min(fi, max(0, prev["fresh_in"] + prev["cache_read"] - c["cache_read"]))
+            overlap += candidate
+            overlap_value += candidate * max(0, c["rates"][0] - c["rates"][1]) / 1e6
     tot_fi = sum(causes.values())
     miss_parts = []
     if tot_fi > 0:
         for key, lbl in (
-            ("new_turn", "New messages & files"),
-            ("cold_break", "Breaks & cache resets"),
-            ("first_turn", "First message of new chats"),
-            ("model_switch", "Model switches"),
+            ("new_turn", "Other follow-ups"),
+            ("cold_break", "Cold starts or long gaps"),
+            ("first_turn", "First calls"),
+            ("model_switch", "After model switches"),
         ):
             v = causes[key]
             if v > 0:
@@ -633,6 +706,9 @@ def cache_upside_data(calls, stats, caps):
         best_stretch=best_row["stretch"] if best_row else 1.0,
         rows=rows,
         miss_parts=miss_parts,
+        overlap=overlap,
+        overlap_value=overlap_value,
+        overlap_hit=100 * (stats["cache_read"] + overlap) / max(1, stats["total_in"]),
     )
 
 
@@ -747,7 +823,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     tools = tools_stats(step_stats)
     cache_upside = cache_upside_data(calls, stats, caps)
     score, simulations = workload(calls, days, caps, by_model, recent, now)
-    shift_fold, shifts = model_tables(agg, prior, recent, complete, by_model)
+    model_changes, shifts = model_tables(agg, prior, recent, complete, by_model, step_stats)
     cache, reuse = cache_panel(calls, stats, agg)
     value, worth = value_panel(days, stats, pace, caps, paid, fx)
     facts = summary + worth + reuse + simulations + shifts[:3]
@@ -758,7 +834,8 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
 
     return dict(
         score=score,
-        shift_fold=shift_fold,
+        model_changes=model_changes,
+        peaks=usage_peaks(calls, caps),
         week_viz=week_viz,
         chat_fit=chat_fit,
         top_chats=top_chats,
