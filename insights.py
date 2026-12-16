@@ -362,6 +362,184 @@ def context_depth_data(calls):
     return dict(total_calls=tot_n, peak_ctx=peak_ctx, avg_turns=avg_turns, tiers=tiers)
 
 
+def _pct(sorted_vals, q):
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, max(0, int((len(sorted_vals) - 1) * q)))
+    return sorted_vals[idx]
+
+
+def speed_stats(calls):
+    """Aggregate TTFT, streaming tokens/sec, speed over time, and context-vs-wait metrics."""
+    ttft_calls = [c for c in calls if c.get("ttft_s") is not None and 0.0 < c["ttft_s"] < 300.0]
+    if not ttft_calls:
+        return None
+    speed_calls = [
+        c for c in ttft_calls
+        if c.get("gen_s") is not None and 0.05 <= c["gen_s"] < 600.0 and c["out"] >= 20
+    ]
+    ttfts = sorted(c["ttft_s"] for c in ttft_calls)
+    tps_vals = sorted(c["out"] / c["gen_s"] for c in speed_calls)
+    turn_vals = sorted(c["ttft_s"] + c["gen_s"] for c in speed_calls)
+    ctx_ceilings = sorted({c.get("ctx_limit", 0) for c in calls if c.get("ctx_limit", 0) > 0})
+
+    # Per-model speed race
+    by_m = defaultdict(list)
+    for c in speed_calls:
+        by_m[c["model"]].append(c)
+    min_m = 5 if any(len(v) >= 5 for v in by_m.values()) else 1
+    models = []
+    for mname, cs in by_m.items():
+        if len(cs) < min_m:
+            continue
+        models.append(dict(
+            model=mname,
+            pool=cs[0]["pool"],
+            calls=len(cs),
+            med_ttft=statistics.median(c["ttft_s"] for c in cs),
+            med_gen=statistics.median(c["gen_s"] for c in cs),
+            med_tps=statistics.median(c["out"] / c["gen_s"] for c in cs),
+            med_turn=statistics.median(c["ttft_s"] + c["gen_s"] for c in cs),
+        ))
+    models.sort(key=lambda r: (-r["med_tps"], -r["calls"]))
+    models = models[:8]
+
+    # Pick top model (most timed speed calls) so daily speed & context curves are apples-to-apples.
+    top_model = max(by_m.items(), key=lambda kv: len(kv[1]))[0] if by_m else None
+    trend_src = by_m[top_model] if (top_model and len(by_m[top_model]) >= 5) else speed_calls
+    trend_label = top_model if (top_model and len(by_m[top_model]) >= 5) else "All models"
+    by_day = defaultdict(list)
+    for c in trend_src:
+        if c.get("ts"):
+            ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
+            day = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
+            by_day[day].append(c)
+    min_d = 3 if sum(1 for v in by_day.values() if len(v) >= 3) >= 3 else 1
+    trend_days = []
+    for day in sorted(by_day):
+        cs = by_day[day]
+        if len(cs) < min_d:
+            continue
+        trend_days.append((
+            day,
+            statistics.median(c["ttft_s"] for c in cs),
+            statistics.median(c["out"] / c["gen_s"] for c in cs),
+            len(cs),
+        ))
+    trend_days = trend_days[-16:]
+
+    # TTFT by context size (apples-to-apples on top model when available)
+    ctx_src = [c for c in ttft_calls if c["model"] == top_model] if (top_model and len(by_m[top_model]) >= 20) else ttft_calls
+    ctx_label = top_model if (top_model and len(by_m[top_model]) >= 20) else "All models"
+    specs = (
+        ("quick", "Quick (<50K)", 0, 50_000),
+        ("medium", "Medium (50K–100K)", 50_000, 100_000),
+        ("deep", "Deep (100K–200K)", 100_000, 200_000),
+        ("marathon", "Marathon (200K+)", 200_000, float("inf")),
+    )
+    by_context = []
+    for key, label, lo, hi in specs:
+        grp = [c for c in ctx_src if lo <= (c["fresh_in"] + c["cache_read"]) < hi]
+        if not grp:
+            continue
+        grp_sp = [c for c in grp if c.get("gen_s") and 0.05 <= c["gen_s"] < 600.0 and c["out"] >= 20]
+        by_context.append(dict(
+            key=key,
+            label=label,
+            calls=len(grp),
+            med_ttft=statistics.median(c["ttft_s"] for c in grp),
+            med_tps=statistics.median(c["out"] / c["gen_s"] for c in grp_sp) if grp_sp else 0.0,
+        ))
+
+    warm = [c["ttft_s"] for c in ctx_src if (c["fresh_in"] + c["cache_read"]) > 0 and c["cache_read"] / (c["fresh_in"] + c["cache_read"]) >= 0.80]
+    cold = [c["ttft_s"] for c in ctx_src if (c["fresh_in"] + c["cache_read"]) > 0 and c["cache_read"] / (c["fresh_in"] + c["cache_read"]) < 0.20]
+    cache_ttft = (
+        dict(warm=statistics.median(warm), cold=statistics.median(cold), warm_n=len(warm), cold_n=len(cold))
+        if len(warm) >= 5 and len(cold) >= 5 else None
+    )
+
+    return dict(
+        n_calls=len(ttft_calls),
+        n_speed=len(speed_calls),
+        med_ttft=statistics.median(ttfts),
+        p90_ttft=_pct(ttfts, 0.90),
+        med_tps=statistics.median(tps_vals) if tps_vals else 0.0,
+        fastest_tps=models[0]["med_tps"] if models else 0.0,
+        fastest_model=models[0]["model"] if models else "",
+        med_turn=statistics.median(turn_vals) if turn_vals else 0.0,
+        ctx_ceilings=ctx_ceilings,
+        models=models,
+        trend_model=trend_label,
+        trend_days=trend_days,
+        ctx_model=ctx_label,
+        by_context=by_context,
+        cache_ttft=cache_ttft,
+    )
+
+
+def tools_stats(step_stats):
+    """Aggregate tool calls, prompts -> turns -> tools effort, reliability, and per-model efficiency."""
+    if not step_stats or step_stats.get("total_steps", 0) <= 0:
+        return None
+    total = step_stats["total_steps"]
+    prompts = step_stats.get("user_prompts", 0)
+    turns = step_stats.get("ai_turns", 0)
+    tools = step_stats.get("tool_calls", 0)
+    compactions = step_stats.get("compactions", 0)
+    errors = step_stats.get("error_steps", 0)
+    durs = sorted(step_stats.get("tool_durs") or ())
+
+    by_m_raw = step_stats.get("by_model") or {}
+    min_turns = 10 if any(v.get("turns", 0) >= 10 for v in by_m_raw.values()) else 1
+    models = []
+    for mname, v in by_m_raw.items():
+        mt = v.get("turns", 0)
+        if mt < min_turns:
+            continue
+        mtools = v.get("tools", 0)
+        merr = v.get("errors", 0)
+        mdurs = v.get("tool_durs") or ()
+        models.append(dict(
+            model=mname,
+            turns=mt,
+            tools=mtools,
+            tools_per_turn=mtools / mt if mt else 0.0,
+            errors=merr,
+            err_pct=merr / max(1, mt + mtools) * 100.0,
+            med_tool_s=statistics.median(mdurs) if mdurs else 0.0,
+        ))
+    models.sort(key=lambda r: (-r["turns"], -r["tools"]))
+    models = models[:8]
+
+    by_day_raw = step_stats.get("by_day") or {}
+    min_dt = 3 if sum(1 for v in by_day_raw.values() if v.get("turns", 0) >= 3) >= 3 else 1
+    daily = []
+    for day in sorted(by_day_raw):
+        v = by_day_raw[day]
+        dt = v.get("turns", 0)
+        if dt < min_dt:
+            continue
+        daily.append((day, v.get("tools", 0) / dt, v.get("tools", 0), dt, v.get("prompts", 0)))
+    daily = daily[-16:]
+
+    return dict(
+        total_steps=total,
+        user_prompts=prompts,
+        ai_turns=turns,
+        tool_calls=tools,
+        compactions=compactions,
+        error_steps=errors,
+        success_pct=(1.0 - errors / total) * 100.0,
+        tools_per_turn=tools / turns if turns else 0.0,
+        turns_per_prompt=turns / prompts if prompts else 0.0,
+        tools_per_prompt=tools / prompts if prompts else 0.0,
+        med_tool_s=statistics.median(durs) if durs else 0.0,
+        p90_tool_s=_pct(durs, 0.90) if durs else 0.0,
+        models=models,
+        daily=daily,
+    )
+
+
 def _cache_cost_components(calls):
     fresh_c = sum(c["cost_uncached"] - c["cost_visible"] - c["cost_thinking"] for c in calls)
     cached_c = sum((c["cache_read"] + c["fresh_in"]) * c["rates"][1] / 1e6 for c in calls)
@@ -552,7 +730,7 @@ def repricing(calls, previous, rate, root):
             f"across {len(changes)} models.")
 
 
-def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
+def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None):
     stats = agg(calls)
     prior, recent, complete, summary, _ = weekly(calls, now, agg)
     week_viz = weekly_summary(calls, now, agg, prior=prior, recent=recent, complete=complete)
@@ -560,6 +738,8 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
     top_chats = top_chats_data(calls, caps)
     sub_split = subagent_split_data(calls)
     ctx_depth = context_depth_data(calls)
+    speed = speed_stats(calls)
+    tools = tools_stats(step_stats)
     cache_upside = cache_upside_data(calls, stats, caps)
     score, simulations = workload(calls, days, caps, by_model, recent, now)
     shift_fold, shifts = model_tables(agg, prior, recent, complete, by_model)
@@ -579,6 +759,8 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
         top_chats=top_chats,
         sub_split=sub_split,
         ctx_depth=ctx_depth,
+        speed=speed,
+        tools=tools,
         cache_upside=cache_upside,
         cache_details=cache,
         value_details=value,

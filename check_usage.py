@@ -185,6 +185,17 @@ def _parse_pb_ts(buf):
     return sec + nanos / 1e9 if sec else None
 
 
+def _parse_pb_dur(buf):
+    sec = 0
+    nanos = 0
+    for fn, wt, v in _decode_shallow(buf):
+        if fn == 1 and wt == "v":
+            sec = v
+        elif fn == 2 and wt == "v":
+            nanos = v
+    return sec + nanos / 1e9 if (sec or nanos) else None
+
+
 # --- Live CLI Queries (0 tokens) ---
 def get_agy_version():
     try:
@@ -289,7 +300,7 @@ def load_conversation_meta():
     return meta, meta_error
 
 
-def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0):
+def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=0, ttft_s=None, gen_s=None):
     in_t = int(u_v.get(2, 0))
     out_t = int(u_v.get(3, 0))
     ca_t = int(u_v.get(5, 0))
@@ -334,6 +345,9 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0):
         "cost_visible": cost_visible,
         "cost_uncached": cost_uncached,
         "ctx_used": ctx_used,
+        "ctx_limit": ctx_limit,
+        "ttft_s": ttft_s,
+        "gen_s": gen_s,
         "rates": (r_in, r_ca, r_out),
         "timed": False,
     }
@@ -345,11 +359,24 @@ def scan_all_calls(conv_meta):
     seen_unkeyed = Counter()
     enum_to_model = {}
     step_usage_candidates = []
+    step_stats = {
+        "total_steps": 0,
+        "user_prompts": 0,
+        "ai_turns": 0,
+        "tool_calls": 0,
+        "compactions": 0,
+        "error_steps": 0,
+        "tool_durs": [],
+        "by_day": {},
+        "by_model": {},
+    }
+    raw_by_enum = {}
     scan_diag = {
         "db_errors": 0,
         "row_errors": 0,
         "skipped_zero_tok": 0,
         "steps_only_calls": 0,
+        "step_stats": step_stats,
     }
     db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
 
@@ -361,21 +388,44 @@ def scan_all_calls(conv_meta):
             with closing(sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)) as conn:
                 resp_ts = {}
                 step_ts_list = []
-                for idx, meta in conn.execute(
-                    "SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx"
-                ):
+                step_cols = {r[1] for r in conn.execute("PRAGMA table_info(steps)")}
+                has_full_steps = {"step_type", "error_details"}.issubset(step_cols)
+                step_sql = (
+                    "SELECT idx, step_type, error_details IS NOT NULL, metadata FROM steps ORDER BY idx"
+                    if has_full_steps
+                    else "SELECT idx, NULL, 0, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx"
+                )
+                for idx, st_type, has_err, meta in conn.execute(step_sql):
+                    if has_full_steps:
+                        step_stats["total_steps"] += 1
+                        if has_err:
+                            step_stats["error_steps"] += 1
+                        if st_type == 14:
+                            step_stats["user_prompts"] += 1
+                        elif st_type == 15:
+                            step_stats["ai_turns"] += 1
+                        elif st_type == 132:
+                            step_stats["tool_calls"] += 1
+                        elif st_type == 23:
+                            step_stats["compactions"] += 1
+                    if meta is None:
+                        continue
                     try:
                         m = _decode_shallow(meta)
-                        ts = None
+                        t1 = None
+                        t7 = None
                         rid = None
                         u_blob = None
+                        step_eid = None
                         for fn, wt, v in m:
-                            if fn == 1 and wt == "b" and ts is None:
-                                ts = _parse_pb_ts(v)
+                            if fn == 1 and wt == "b" and t1 is None:
+                                t1 = _parse_pb_ts(v)
                             elif fn == 7 and wt == "b":
-                                t7 = _parse_pb_ts(v)
-                                if t7:
-                                    ts = t7
+                                parsed_7 = _parse_pb_ts(v)
+                                if parsed_7:
+                                    t7 = parsed_7
+                            elif fn == 11 and wt == "v":
+                                step_eid = v
                             elif fn == 35 and wt == "b":
                                 rid = v.decode("utf-8", "replace")
                             elif fn == 9 and wt == "b":
@@ -384,6 +434,7 @@ def scan_all_calls(conv_meta):
                                     for ufn, uwt, uv in _decode_shallow(v):
                                         if ufn == 7 and uwt == "b":
                                             rid = uv.decode("utf-8", "replace")
+                        ts = t7 or t1
                         if rid and ts:
                             resp_ts[rid] = ts
                         if u_blob and ts:
@@ -392,6 +443,31 @@ def scan_all_calls(conv_meta):
                             step_usage_candidates.append(
                                 (cid, is_sub, ts or fallback_ts, rid or "", u_blob, bool(ts))
                             )
+                        if has_full_steps:
+                            dur = (t7 - t1) if (t1 and t7 and 0.0 <= (t7 - t1) <= 600.0) else None
+                            if st_type == 132 and dur is not None:
+                                step_stats["tool_durs"].append(dur)
+                            if step_eid and st_type in (15, 132):
+                                em = raw_by_enum.setdefault(step_eid, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
+                                if st_type == 15:
+                                    em["turns"] += 1
+                                elif st_type == 132:
+                                    em["tools"] += 1
+                                    if dur is not None:
+                                        em["tool_durs"].append(dur)
+                                if has_err:
+                                    em["errors"] += 1
+                            if ts and st_type in (14, 15, 132):
+                                day_key = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
+                                ds = step_stats["by_day"].setdefault(day_key, {"prompts": 0, "turns": 0, "tools": 0, "errors": 0})
+                                if st_type == 14:
+                                    ds["prompts"] += 1
+                                elif st_type == 15:
+                                    ds["turns"] += 1
+                                elif st_type == 132:
+                                    ds["tools"] += 1
+                                if has_err:
+                                    ds["errors"] += 1
                     except Exception:
                         scan_diag["row_errors"] += 1
 
@@ -410,9 +486,16 @@ def scan_all_calls(conv_meta):
                     label = ""
                     u_blob = None
                     ctx_used = 0
+                    ctx_limit = 0
+                    ttft_s = None
+                    gen_s = None
                     for ifn, iwt, iv in inner:
                         if ifn == 4 and iwt == "b":
                             u_blob = iv
+                        elif ifn == 11 and iwt == "b":
+                            ttft_s = _parse_pb_dur(iv)
+                        elif ifn == 12 and iwt == "b":
+                            gen_s = _parse_pb_dur(iv)
                         elif ifn == 19 and iwt == "b":
                             slug = iv.decode("utf-8", "replace")
                         elif ifn == 21 and iwt == "b":
@@ -423,6 +506,8 @@ def scan_all_calls(conv_meta):
                                     for kfn, kwt, kv in _decode_shallow(cv):
                                         if kfn == 1 and kwt == "v":
                                             ctx_used = kv
+                                        elif kfn == 4 and kwt == "v":
+                                            ctx_limit = kv
                     if not u_blob:
                         continue
                     u_v = {}
@@ -460,7 +545,10 @@ def scan_all_calls(conv_meta):
                     if not ts:
                         ts = fallback_ts
 
-                    rec = _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=ctx_used)
+                    rec = _build_call_record(
+                        ts, cid, is_sub, label, slug, u_v,
+                        ctx_used=ctx_used, ctx_limit=ctx_limit, ttft_s=ttft_s, gen_s=gen_s,
+                    )
                     if rec:
                         rec["timed"] = bool(resp_ts.get(rid))
                         calls.append(rec)
@@ -468,6 +556,15 @@ def scan_all_calls(conv_meta):
                     scan_diag["row_errors"] += 1
         except Exception:
             scan_diag["db_errors"] += 1
+
+    for eid, em in raw_by_enum.items():
+        lbl, slg = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid) or (f"Model #{eid}", "")
+        mname = lbl or slg or f"Model #{eid}"
+        dst = step_stats["by_model"].setdefault(mname, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
+        dst["turns"] += em["turns"]
+        dst["tools"] += em["tools"]
+        dst["errors"] += em["errors"]
+        dst["tool_durs"].extend(em["tool_durs"])
 
     # Capture real billed calls recorded only in steps.metadata (e.g. context compaction steps)
     for cid, is_sub, ts, rid, u_blob, timed in step_usage_candidates:
@@ -1038,6 +1135,8 @@ def render_html(
     top_chats_html = dashboard.top_chats_visual(analysis.get("top_chats") if analysis else None)
     sub_split_html = dashboard.subagent_split_visual(analysis.get("sub_split") if analysis else None)
     ctx_depth_html = dashboard.context_depth_visual(analysis.get("ctx_depth") if analysis else None)
+    speed_html = dashboard.speed_section_visual(analysis.get("speed") if analysis else None)
+    tools_html = dashboard.tools_section_visual(analysis.get("tools") if analysis else None)
     model_mix_items = [
         (mname, ms["cost"], ms["calls"], ms["thinking"], ms["visible"])
         for mname, ms in by_model
@@ -1225,6 +1324,14 @@ def render_html(
 {f'<div class="card">{eff_chart_html}</div>' if eff_chart_html else ''}
 
 </section>
+{dashboard.heading("speed", "Speed & latency")}
+{speed_html}
+
+</section>
+{dashboard.heading("tools", "Tools & agent effort")}
+{tools_html}
+
+</section>
 {dashboard.heading("limits", "Limit history")}
 {trends}
 <div class="card">
@@ -1401,7 +1508,7 @@ def refresh():
         row[pool+"_cache_usd"] = f'{poolstats["cost_cache"]:.8f}'
         row[pool+"_discount_usd"] = f'{poolstats["cache_saved"]:.8f}'
     analysis = insights.analyze(calls,by_day,by_model,now_ts,agg,CAPS,monthly_pace_usd,
-                                args.paid_inr,args.inr_per_usd)
+                                args.paid_inr,args.inr_per_usd,step_stats=scan_diag.get("step_stats"))
     will_log = (not args.no_log) and quota["ok"]
     changes, has_alert, verified = detect_changes(
         prev,

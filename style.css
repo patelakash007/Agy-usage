@@ -37,31 +37,37 @@ h1 {font-weight:950;letter-spacing:-.05em;line-height:1;margin:8px 0 6px;font-si
 .stamp {color:var(--ink);font-weight:800}
 
 /* Pure-CSS Sticky Neobrutalist Tab Dock */
-nav.tabs {position:sticky;top:0;z-index:8;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;
+nav.tabs {position:sticky;top:0;z-index:8;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;
   padding:8px 0 10px;background:var(--bg)}
-nav.tabs label {cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:center;gap:7px;
-  min-height:46px;min-width:0;padding:6px 4px;border:2px solid #141412;border-radius:7px;
-  background:#fffdf7;color:#141412;font-size:13.5px;font-weight:850;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;
+nav.tabs label {cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:center;gap:6px;
+  min-height:44px;min-width:0;padding:6px 4px;border:2px solid #141412;border-radius:7px;
+  background:#fffdf7;color:#141412;font-size:13px;font-weight:850;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;
   box-shadow:3px 3px 0 #141412;transition:transform .08s,box-shadow .08s,background .12s}
 nav.tabs label:hover {background:var(--wash)}
-nav.tabs svg {width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;fill:none}
+nav.tabs svg {width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;fill:none}
 nav.tabs label:nth-child(1),#quota .index {--tab:var(--primary)}
 nav.tabs label:nth-child(2),#changes .index {--tab:var(--sun)}
 nav.tabs label:nth-child(3),#models .index {--tab:var(--lav)}
 nav.tabs label:nth-child(4),#value .index {--tab:var(--mint)}
-nav.tabs label:nth-child(5),#limits .index {--tab:var(--blue)}
+nav.tabs label:nth-child(5),#speed .index {--tab:var(--pink)}
+nav.tabs label:nth-child(6),#tools .index {--tab:var(--amber)}
+nav.tabs label:nth-child(7),#limits .index {--tab:var(--blue)}
 
 /* Pure-CSS Tab Switching & Active States */
 #t-overview:checked ~ section:not(#quota),
 #t-week:checked ~ section:not(#changes),
 #t-models:checked ~ section:not(#models),
 #t-value:checked ~ section:not(#value),
+#t-speed:checked ~ section:not(#speed),
+#t-tools:checked ~ section:not(#tools),
 #t-limits:checked ~ section:not(#limits) {display:none}
 
 #t-overview:checked ~ nav.tabs label[for="t-overview"],
 #t-week:checked ~ nav.tabs label[for="t-week"],
 #t-models:checked ~ nav.tabs label[for="t-models"],
 #t-value:checked ~ nav.tabs label[for="t-value"],
+#t-speed:checked ~ nav.tabs label[for="t-speed"],
+#t-tools:checked ~ nav.tabs label[for="t-tools"],
 #t-limits:checked ~ nav.tabs label[for="t-limits"] {
   background:var(--tab);color:#141412;transform:translate(2px,2px);box-shadow:1px 1px 0 #141412
 }
@@ -72,6 +78,8 @@ nav.tabs label:nth-child(5),#limits .index {--tab:var(--blue)}
 #t-week:focus-visible ~ nav.tabs label[for="t-week"],
 #t-models:focus-visible ~ nav.tabs label[for="t-models"],
 #t-value:focus-visible ~ nav.tabs label[for="t-value"],
+#t-speed:focus-visible ~ nav.tabs label[for="t-speed"],
+#t-tools:focus-visible ~ nav.tabs label[for="t-tools"],
 #t-limits:focus-visible ~ nav.tabs label[for="t-limits"],
 #t-all:focus-visible ~ header.hero .all-btn {outline:3px solid #315bf4;outline-offset:2px}
 #t-all:checked ~ section {margin-top:26px}
@@ -115,6 +123,7 @@ section>.card+.card,.bento+.card,section>.bento,section>.banner,.grid-2+.card {m
 /* Shared Typography & Layout */
 .row-between {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
 .kpi-val {font-size:clamp(22px,3.2vw,32px);line-height:1.12;letter-spacing:-.04em;font-weight:950;margin:4px 0}
+.unit-sm {font-size:.54em;font-weight:800;letter-spacing:0}
 .kpi-lbl {font-size:11px;color:var(--muted)}
 .kpi-sub,.muted-sm {font-size:12.5px;color:var(--muted)}
 p,li {font-size:14px}
@@ -230,9 +239,9 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
   .b-span-3 {grid-column:span 1}
   .b-hero,.b-pace {grid-column:span 2}
   .grid-2,.wk-grid {grid-template-columns:minmax(0,1fr)}
-  nav.tabs {gap:5px}
-  nav.tabs label {flex-direction:column;gap:2px;font-size:11px;min-height:48px;padding:5px 2px}
-  nav.tabs svg {width:16px;height:16px}
+  nav.tabs {display:flex;flex-wrap:wrap;gap:5px;padding:6px 0 8px}
+  nav.tabs label {flex:1 1 22%;gap:4px;font-size:11.5px;min-height:36px;padding:5px 4px;box-shadow:2px 2px 0 #141412}
+  nav.tabs svg {width:14px;height:14px}
   .card {padding:14px}
   th,td {padding:7px 8px;font-size:12px}
   :is(td,th):first-child {min-width:86px;max-width:118px}
@@ -251,7 +260,8 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
 }
 @media(max-width:355px){
   nav.tabs {gap:4px}
-  nav.tabs label {font-size:9.5px;padding:4px 1px}
+  nav.tabs label {font-size:10px;padding:4px 2px;gap:3px}
+  nav.tabs svg {width:12px;height:12px}
   .kpi-val {font-size:18px}
   .kpi-lbl {font-size:10px}
 }
@@ -269,6 +279,8 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
   #t-week:checked ~ nav.tabs label[for="t-week"],
   #t-models:checked ~ nav.tabs label[for="t-models"],
   #t-value:checked ~ nav.tabs label[for="t-value"],
+  #t-speed:checked ~ nav.tabs label[for="t-speed"],
+  #t-tools:checked ~ nav.tabs label[for="t-tools"],
   #t-limits:checked ~ nav.tabs label[for="t-limits"] {
     color:#141412;border-color:#141412;box-shadow:1px 1px 0 #09090b
   }

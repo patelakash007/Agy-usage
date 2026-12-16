@@ -4,16 +4,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PRODUCT = 'Antigravity'
-ANCHORS = ('quota', 'changes', 'models', 'value', 'limits')
-TAB_IDS = ('t-overview', 't-week', 't-models', 't-value', 't-limits')
+ANCHORS = ('quota', 'changes', 'models', 'value', 'speed', 'tools', 'limits')
+TAB_IDS = ('t-overview', 't-week', 't-models', 't-value', 't-speed', 't-tools', 't-limits')
 ICONS = {
     "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
     "Week": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
-    "Cache": "M13 2 3 14h7l-1 8 10-12h-7l1-8Z",
+    "Cache": "M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3ZM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
+    "Speed": "M13 2 3 14h7l-1 8 10-12h-7l1-8Z",
+    "Tools": "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z",
     "Limits": "M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6l4 2",
 }
-NAV_LABELS = ("Overview", "Week", "Models", "Cache", "Limits")
+NAV_LABELS = ("Overview", "Week", "Models", "Cache", "Speed", "Tools", "Limits")
 
 
 def icon(name):
@@ -34,7 +36,7 @@ def header(plan, updated, metadata):
 {radios}
 <header class="hero"><div><div class="brand"><span class="eyebrow">&gt;_ Usage</span>
 <span class="plan">{escape(plan)}</span>
-<label for="t-all" class="all-btn" title="Show all 5 sections on one page">⊞ All</label></div>
+<label for="t-all" class="all-btn" title="Show all 7 sections on one page">⊞ All</label></div>
 <h1>{PRODUCT}</h1><div class="meta"><span class="stamp">Updated {escape(updated)}</span> · {escape(metadata)}</div></div>
 <div class="hero-art">{art}</div></header>
 <nav class="tabs" aria-label="Report sections">{nav}</nav>"""
@@ -781,3 +783,285 @@ def cumulative_value_chart(day_costs, plan_cost=20.0):
         f'<polyline points="{poly_pts}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round"/>'
         f'{"".join(dots_svg)}{plan_pill}{end_pill}{"".join(x_svg)}</svg></div>'
     )
+
+
+def speed_section_visual(speed):
+    """Complete Speed & Latency section cards: summary tiles, model speed race, trend SVG, and context scaling."""
+    if not speed or speed.get("n_calls", 0) <= 0:
+        return '<div class="card"><p class="kpi-sub">No timing data recorded yet. Run a few chats in Antigravity CLI to see TTFT and tokens/sec.</p></div>'
+
+    ceil_note = f' · {_fmt_tok(max(speed["ctx_ceilings"]))} max window' if speed.get("ctx_ceilings") else ''
+    tiles = (
+        '<div class="fit-grid">'
+        '<div class="fit-tile" style="border-top:6px solid var(--blue)">'
+        '<div class="kpi-lbl">Wait to start (TTFT)</div>'
+        f'<div class="kpi-val">{speed["med_ttft"]:.2f}s</div>'
+        f'<div class="kpi-sub">Median wait · p90: {speed["p90_ttft"]:.1f}s (lower is snappier)</div></div>'
+        '<div class="fit-tile" style="border-top:6px solid var(--mint)">'
+        '<div class="kpi-lbl">Typing speed</div>'
+        f'<div class="kpi-val">{speed["med_tps"]:.0f} <span class="unit-sm">tok/s</span></div>'
+        f'<div class="kpi-sub">Fastest model: {speed["fastest_tps"]:.0f} tok/s (higher is faster)</div></div>'
+        '<div class="fit-tile" style="border-top:6px solid var(--pink)">'
+        '<div class="kpi-lbl">Full AI turn</div>'
+        f'<div class="kpi-val">{speed["med_turn"]:.1f}s</div>'
+        f'<div class="kpi-sub">{speed["n_calls"]:,} measured calls{ceil_note}</div></div>'
+        '</div>'
+    )
+
+    # Model speed race
+    m_rows = []
+    models = speed.get("models") or []
+    max_tps = max((m["med_tps"] for m in models), default=1.0) or 1.0
+    for idx, m in enumerate(models):
+        bw = max(6.0, m["med_tps"] / max_tps * 100.0)
+        col = SWATCHES[idx % len(SWATCHES)]
+        m_rows.append(
+            '<div class="mrank-row">'
+            f'<div class="row-between kpi-sub"><span><span class="dot" style="background:{col}"></span>'
+            f'<strong>{escape(m["model"])}</strong> ({m["calls"]:,})</span>'
+            f'<span><strong>{m["med_tps"]:.0f} tok/s</strong> · {m["med_ttft"]:.2f}s TTFT · {m["med_turn"]:.1f}s turn</span></div>'
+            f'<div class="stack-bar stack-sm"><div style="width:{bw:.1f}%;background:{col}"></div></div></div>'
+        )
+    race_block = (
+        '<div class="viz-box">'
+        '<div class="row-between"><strong>Model speed race (streaming speed &amp; start wait)</strong>'
+        f'<span class="pill pill-mint">{len(models)} {"model" if len(models) == 1 else "models"}</span></div>'
+        '<div class="kpi-sub">Bar length shows median streaming speed (tok/s). TTFT is how long each model takes before its first token.</div>'
+        f'<div class="depth-list">{"".join(m_rows)}</div></div>'
+    ) if m_rows else ''
+
+    # Daily speed over time SVG (dual axis: TTFT on left, tok/s on right; badges safely in top margin y=5.0)
+    trend_card = ''
+    tdays = speed.get("trend_days") or []
+    if len(tdays) >= 2:
+        n = len(tdays)
+        w, h = 420, 204
+        pl, pr, pt, pb = 38, 42, 26, 28
+        pw, ph = w - pl - pr, h - pt - pb
+        max_ttft = max(max(x[1] for x in tdays) * 1.25, 2.0)
+        max_sp = max(max(x[2] for x in tdays) * 1.2, 50.0)
+        grid = []
+        for frac in (0.0, 0.5, 1.0):
+            gy = pt + ph * (1.0 - frac)
+            grid.append(
+                f'<line x1="{pl}" y1="{gy:.1f}" x2="{w-pr}" y2="{gy:.1f}" stroke="var(--muted)" stroke-opacity=".3" stroke-dasharray="3 3"/>'
+                f'<text x="{pl-5}" y="{gy+3:.1f}" text-anchor="end" font-size="9" font-weight="700" fill="var(--accent)">{max_ttft*frac:.1f}s</text>'
+                f'<text x="{w-pr+5}" y="{gy+3:.1f}" text-anchor="start" font-size="9" font-weight="700" fill="var(--green)">{max_sp*frac:.0f}</text>'
+            )
+        step = pw / max(1, n)
+        bar_w = max(8.0, min(18.0, step * 0.56))
+        bars, ttft_pts, x_lbls = [], [], []
+        label_every = 1 if n <= 7 else (2 if n <= 12 else 3)
+        for i, (day, ttft, tps, cnt) in enumerate(tdays):
+            cx = pl + step * (i + 0.5)
+            bh = max(3.0, (tps / max_sp) * ph)
+            by = pt + ph - bh
+            bars.append(
+                f'<rect x="{cx - bar_w/2:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="2" '
+                f'fill="var(--mint)" stroke="#141412" stroke-width="1.5">'
+                f'<title>{escape(day)}: {tps:.0f} tok/s · {ttft:.2f}s TTFT ({cnt} calls)</title></rect>'
+            )
+            ty = pt + ph * (1.0 - min(max_ttft, ttft) / max_ttft)
+            ttft_pts.append((cx, ty, day, ttft, tps, cnt))
+            if label_every == 1 or (i % label_every == 0 and (n - 1 - i) >= 2) or i == n - 1:
+                x_lbls.append(
+                    f'<text x="{cx:.1f}" y="{h-9}" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--muted)">{escape(day[5:])}</text>'
+                )
+        pts_str = ' '.join(f'{x:.1f},{y:.1f}' for x, y, *_ in ttft_pts)
+        line_svg = (
+            f'<polyline points="{pts_str}" fill="none" stroke="#141412" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'<polyline points="{pts_str}" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
+        )
+        dots = ''.join(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.3" fill="var(--blue)" stroke="#141412" stroke-width="1.8">'
+            f'<title>{escape(day)}: {ttft:.2f}s TTFT · {tps:.0f} tok/s ({cnt} calls)</title></circle>'
+            for x, y, day, ttft, tps, cnt in ttft_pts
+        )
+        hdr_badges = (
+            f'<rect x="{pl}" y="5.0" width="76" height="13" rx="2" fill="var(--blue)" stroke="#141412" stroke-width="1.2"/>'
+            f'<text x="{pl+38}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">TTFT (SEC)</text>'
+            f'<rect x="{w-pr-76}" y="5.0" width="76" height="13" rx="2" fill="var(--mint)" stroke="#141412" stroke-width="1.2"/>'
+            f'<text x="{w-pr-38}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">SPEED (TOK/S)</text>'
+        )
+        first_d, last_d = tdays[0], tdays[-1]
+        pill = f'{first_d[2]:.0f} → {last_d[2]:.0f} tok/s · {first_d[1]:.1f}s → {last_d[1]:.1f}s TTFT'
+        trend_card = (
+            '<div class="card">'
+            '<div class="row-between"><strong>Speed &amp; wait time over time</strong>'
+            f'<span class="pill pill-sun">{escape(pill)}</span></div>'
+            f'<div class="kpi-sub">Tracking <strong>{escape(speed["trend_model"])}</strong> so switching models doesn’t fake a speed change. Watch this to spot backend speedups or slowdowns.</div>'
+            f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Daily median speed and TTFT over time">'
+            f'{"".join(grid)}{"".join(bars)}{line_svg}{dots}{hdr_badges}{"".join(x_lbls)}</svg>'
+            '<div class="legend" style="margin-top:8px">'
+            '<span><span class="dot" style="background:var(--mint)"></span>Median typing speed (tok/s, higher is faster)</span>'
+            '<span><span class="dot" style="background:var(--blue)"></span>Median wait to start (TTFT in seconds, lower is snappier)</span>'
+            '</div></div>'
+        )
+
+    # Context size vs TTFT card
+    ctx_card = ''
+    by_ctx = speed.get("by_context") or []
+    if by_ctx:
+        max_ct = max((t["med_ttft"] for t in by_ctx), default=1.0) or 1.0
+        cols = {'quick': 'var(--blue)', 'medium': 'var(--sun)', 'deep': 'var(--lav)', 'marathon': 'var(--primary)'}
+        c_rows = []
+        for t in by_ctx:
+            bw = max(6.0, t["med_ttft"] / max_ct * 100.0)
+            col = cols.get(t["key"], 'var(--wash)')
+            tps_part = f' · {t["med_tps"]:.0f} tok/s' if t["med_tps"] > 0 else ''
+            c_rows.append(
+                '<div class="mrank-row">'
+                f'<div class="row-between kpi-sub"><span><span class="dot" style="background:{col}"></span>'
+                f'<strong>{escape(t["label"])}</strong> ({t["calls"]:,} calls)</span>'
+                f'<span><strong>{t["med_ttft"]:.2f}s TTFT</strong>{tps_part}</span></div>'
+                f'<div class="stack-bar stack-sm"><div style="width:{bw:.1f}%;background:{col}"></div></div></div>'
+            )
+        cache_note = ''
+        ct = speed.get("cache_ttft")
+        if ct:
+            cache_note = (
+                f'<p class="kpi-sub" style="margin-top:8px"><strong>Cached vs. fresh start wait:</strong> '
+                f'Warm cached turns (≥80% hit) started in <strong>{ct["warm"]:.2f}s</strong> ({ct["warm_n"]:,} calls) vs. '
+                f'<strong>{ct["cold"]:.2f}s</strong> on cold uncached turns ({ct["cold_n"]:,} calls).</p>'
+            )
+        ctx_card = (
+            '<div class="card">'
+            '<div class="row-between"><strong>Does bigger chat context slow down start time?</strong>'
+            f'<span class="pill pill-lav">{escape(speed["ctx_model"])}</span></div>'
+            '<div class="kpi-sub">Compares median wait before first token across small vs. huge chats on the same model.</div>'
+            f'<div class="depth-list">{"".join(c_rows)}</div>{cache_note}</div>'
+        )
+
+    return f'<div class="card">{tiles}{race_block}</div>{trend_card}{ctx_card}'
+
+
+def tools_section_visual(tools):
+    """Complete Tools & Agentic Efficiency section: summary tiles, step breakdown, model table, trend SVG."""
+    if not tools or tools.get("total_steps", 0) <= 0:
+        return '<div class="card"><p class="kpi-sub">No step or tool history recorded yet.</p></div>'
+
+    tiles = (
+        '<div class="fit-grid">'
+        '<div class="fit-tile" style="border-top:6px solid var(--amber)">'
+        '<div class="kpi-lbl">Tools per AI turn</div>'
+        f'<div class="kpi-val">{tools["tools_per_turn"]:.2f}</div>'
+        f'<div class="kpi-sub">{tools["tool_calls"]:,} tool actions across {tools["ai_turns"]:,} AI turns</div></div>'
+        '<div class="fit-tile" style="border-top:6px solid var(--lav)">'
+        '<div class="kpi-lbl">Work per message</div>'
+        f'<div class="kpi-val">{tools["turns_per_prompt"]:.1f}× <span class="unit-sm">turns</span></div>'
+        f'<div class="kpi-sub">{tools["tools_per_prompt"]:.1f} tool actions per prompt ({tools["user_prompts"]:,} messages)</div></div>'
+        '<div class="fit-tile" style="border-top:6px solid var(--mint)">'
+        '<div class="kpi-lbl">Step reliability</div>'
+        f'<div class="kpi-val">{tools["success_pct"]:.1f}%</div>'
+        f'<div class="kpi-sub">{tools["error_steps"]:,} errors in {tools["total_steps"]:,} steps · med tool {tools["med_tool_s"]:.2f}s</div></div>'
+        '</div>'
+    )
+
+    # Step mix bar
+    tot = max(1, tools["total_steps"])
+    other_steps = max(0, tot - tools["user_prompts"] - tools["ai_turns"] - tools["tool_calls"])
+    parts = [
+        ("Your messages", tools["user_prompts"], "var(--blue)"),
+        ("AI turns", tools["ai_turns"], "var(--primary)"),
+        ("Tool actions", tools["tool_calls"], "var(--amber)"),
+        ("System &amp; compactions", other_steps, "var(--lav)"),
+    ]
+    segs = ''.join(
+        f'<div style="width:{cnt/tot*100:.2f}%;background:{col}" title="{lbl}: {cnt:,} ({cnt/tot*100:.1f}%)"></div>'
+        for lbl, cnt, col in parts if cnt > 0
+    )
+    leg = ''.join(
+        f'<span><span class="dot" style="background:{col}"></span>{lbl}: <strong>{cnt:,}</strong> ({cnt/tot*100:.0f}%)</span>'
+        for lbl, cnt, col in parts if cnt > 0
+    )
+    comp_pill = f'{tools["compactions"]:,} compactions · p90 tool {tools["p90_tool_s"]:.1f}s'
+    mix_block = (
+        '<div class="viz-box">'
+        '<div class="row-between"><strong>How every chat breaks down into steps</strong>'
+        f'<span class="pill pill-sun">{escape(comp_pill)}</span></div>'
+        '<div class="kpi-sub">Shows the agentic multiplier — one prompt from you fans out into multiple AI turns and tool actions.</div>'
+        f'<div class="stack-bar" style="margin-top:10px">{segs}</div>'
+        f'<div class="legend">{leg}</div></div>'
+    )
+
+    # Tool efficiency by model
+    m_card = ''
+    models = tools.get("models") or []
+    if models:
+        max_r = max((m["tools_per_turn"] for m in models), default=1.0) or 1.0
+        rows = []
+        for idx, m in enumerate(models):
+            bw = 0.0 if m["tools_per_turn"] <= 0 else max(6.0, m["tools_per_turn"] / max_r * 100.0)
+            col = SWATCHES[idx % len(SWATCHES)]
+            bar = f'<div style="width:{bw:.1f}%;background:{col}"></div>' if bw > 0 else ''
+            dur_part = f' · med {m["med_tool_s"]:.2f}s' if m["med_tool_s"] > 0 else ''
+            rows.append(
+                '<div class="mrank-row">'
+                f'<div class="row-between kpi-sub"><span><span class="dot" style="background:{col}"></span>'
+                f'<strong>{escape(m["model"])}</strong> ({m["turns"]:,} turns)</span>'
+                f'<span><strong>{m["tools_per_turn"]:.2f} tools/turn</strong> · {m["tools"]:,} tools{dur_part}</span></div>'
+                f'<div class="stack-bar stack-sm">{bar}</div></div>'
+            )
+        m_card = (
+            '<div class="card">'
+            '<div class="row-between"><strong>Tool calls per AI turn by model</strong>'
+            f'<span class="pill pill-lav">{len(models)} {"model" if len(models) == 1 else "models"}</span></div>'
+            '<div class="kpi-sub">Higher means the model batches more parallel tool calls per turn; lower can mean simpler replies or fewer tool steps needed.</div>'
+            f'<div class="depth-list">{"".join(rows)}</div></div>'
+        )
+
+    # Daily tools/turn trend SVG (AVG badge safely in top header strip y=5.0 above pt=26)
+    trend_card = ''
+    daily = tools.get("daily") or []
+    if len(daily) >= 2:
+        w, h = 420, 164
+        pl, pr, pt, pb = 40, 20, 26, 26
+        pw, ph = w - pl - pr, h - pt - pb
+        max_v = max(max(x[1] for x in daily) * 1.22, 1.0)
+        avg_r = tools["tools_per_turn"]
+        pts = []
+        for i, (day, ratio, t_cnt, tn_cnt, pr_cnt) in enumerate(daily):
+            x = pl + pw * i / max(1, len(daily) - 1)
+            y = pt + ph * (1.0 - ratio / max_v)
+            pts.append((x, y, day, ratio, t_cnt, tn_cnt, pr_cnt))
+        poly = ' '.join(f'{x:.1f},{y:.1f}' for x, y, *_ in pts)
+        area = f'{pl:.1f},{pt+ph:.1f} ' + poly + f' {pts[-1][0]:.1f},{pt+ph:.1f}'
+        avg_y = pt + ph * (1.0 - min(max_v, avg_r) / max_v)
+        grid = []
+        for tv in (0.0, max_v / 2.0, max_v):
+            gy = pt + ph * (1.0 - tv / max_v)
+            grid.append(
+                f'<line x1="{pl}" y1="{gy:.1f}" x2="{w-pr}" y2="{gy:.1f}" stroke="var(--muted)" stroke-opacity=".3" stroke-dasharray="3 3"/>'
+                f'<text x="{pl-6}" y="{gy+3:.1f}" text-anchor="end" font-size="9" font-weight="700" fill="var(--muted)">{tv:.1f}</text>'
+            )
+        x_idxs = sorted({0, len(pts) // 2, len(pts) - 1})
+        x_lbls = [
+            f'<text x="{pts[i][0]:.1f}" y="{h-7}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--muted)">{escape(pts[i][2][5:])}</text>'
+            for i in x_idxs
+        ]
+        dots = ''.join(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="var(--amber)" stroke="var(--ink)" stroke-width="2">'
+            f'<title>{escape(day)}: {ratio:.2f} tools/turn ({t_cnt:,} tools · {tn_cnt:,} turns · {pr_cnt:,} prompts)</title></circle>'
+            for x, y, day, ratio, t_cnt, tn_cnt, pr_cnt in pts
+        )
+        avg_pw, avg_ph = 76, 13
+        avg_px = w - pr - avg_pw
+        avg_pill = (
+            f'<line x1="{avg_px-14:.1f}" y1="11.5" x2="{avg_px-3:.1f}" y2="11.5" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="3 2"/>'
+            f'<rect x="{avg_px:.1f}" y="5.0" width="{avg_pw}" height="{avg_ph}" rx="2" fill="var(--sun)" stroke="#141412" stroke-width="1.2"/>'
+            f'<text x="{avg_px+avg_pw/2:.1f}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">AVG {avg_r:.2f}/TURN</text>'
+        )
+        trend_card = (
+            '<div class="card">'
+            '<div class="row-between"><strong>Tool intensity over time (tools per AI turn)</strong>'
+            f'<span class="pill pill-sun">{len(daily)} active days</span></div>'
+            '<div class="kpi-sub">Tracks how many tool calls happen per AI turn each day — useful for seeing if future models get more tool-efficient.</div>'
+            f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Daily tool calls per AI turn">'
+            f'{"".join(grid)}'
+            f'<polygon points="{area}" fill="var(--amber)" fill-opacity=".28"/>'
+            f'<line x1="{pl}" y1="{avg_y:.1f}" x2="{w-pr}" y2="{avg_y:.1f}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/>'
+            f'<polyline points="{poly}" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round"/>'
+            f'{dots}{avg_pill}{"".join(x_lbls)}</svg></div>'
+        )
+
+    return f'<div class="card">{tiles}{mix_block}</div>{m_card}{trend_card}'

@@ -693,3 +693,86 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn(">Legacy</td>", th_leg)
         self.assertIn(">Set 1</td>", th_leg)
         self.assertIn("latest $30.00", th_leg)
+
+    def test_v06_speed_and_tools(self):
+        import dashboard
+        # 1. _parse_pb_dur handles both >=1s and sub-second (<1s) protobuf Durations.
+        def varint(n):
+            out = bytearray()
+            while True:
+                b = n & 0x7F
+                n >>= 7
+                if n: out.append(b | 0x80)
+                else:
+                    out.append(b)
+                    return bytes(out)
+        pb_v = lambda fn, v: varint((fn << 3) | 0) + varint(v)
+        self.assertAlmostEqual(tracker._parse_pb_dur(pb_v(2, 450_000_000)), 0.45, places=3)
+        self.assertAlmostEqual(tracker._parse_pb_dur(pb_v(1, 5) + pb_v(2, 250_000_000)), 5.25, places=3)
+
+        # 2. Speed stats & visual (fastest model ranked first, dual trend SVG, top-margin badges).
+        calls = []
+        base_ts = 1765000000
+        for d in range(3):
+            for i in range(4):
+                c1 = tracker._build_call_record(
+                    base_ts + d * 86400 + i * 60, f"c{d}", False, "Gemini 4 Neon (High)", "gemini-4-neon",
+                    {2: 5000, 5: 45000 + d * 80000, 3: 400}, ctx_used=50000 + d * 80000, ctx_limit=512000,
+                    ttft_s=5.0 - d * 0.5, gen_s=2.0,
+                )
+                c1["timed"] = True
+                calls.append(c1)
+        for i in range(5):
+            c2 = tracker._build_call_record(
+                base_ts + i * 60, "cf", False, "Gemini 3.8 Flash (High)", "gemini-3.8-flash",
+                {2: 2000, 5: 10000, 3: 500}, ctx_used=12000, ctx_limit=512000, ttft_s=2.0, gen_s=1.0,
+            )
+            c2["timed"] = True
+            calls.append(c2)
+
+        sp = insights.speed_stats(calls)
+        self.assertEqual(sp["n_calls"], 17)
+        self.assertEqual(sp["models"][0]["model"], "Gemini 3.8 Flash (High)")
+        self.assertAlmostEqual(sp["models"][0]["med_tps"], 500.0, places=1)
+        self.assertEqual(sp["trend_model"], "Gemini 4 Neon (High)")
+        self.assertEqual(len(sp["trend_days"]), 3)
+        sp_html = dashboard.speed_section_visual(sp)
+        self.assertIn("Model speed race", sp_html)
+        self.assertIn("Speed &amp; wait time over time", sp_html)
+        self.assertIn('y="5.0" width="76"', sp_html)
+        self.assertIn("Does bigger chat context slow down start time?", sp_html)
+        self.assertIn("512.0K max window", sp_html)
+
+        # 3. Tools stats & visual (funnel, per-model ratio, daily trend SVG with top-margin AVG badge).
+        step_stats = {
+            "total_steps": 100,
+            "user_prompts": 10,
+            "ai_turns": 30,
+            "tool_calls": 45,
+            "compactions": 2,
+            "error_steps": 1,
+            "tool_durs": [0.5, 0.8, 1.2, 2.5],
+            "by_model": {
+                "Gemini 4 Neon (High)": {"turns": 20, "tools": 30, "errors": 1, "tool_durs": [0.6, 0.9]},
+                "Claude Sonnet 5.5": {"turns": 10, "tools": 15, "errors": 0, "tool_durs": [0.4]},
+            },
+            "by_day": {
+                "2026-12-14": {"prompts": 4, "turns": 12, "tools": 18, "errors": 0},
+                "2026-12-15": {"prompts": 6, "turns": 18, "tools": 27, "errors": 1},
+            },
+        }
+        tl = insights.tools_stats(step_stats)
+        self.assertAlmostEqual(tl["tools_per_turn"], 1.5, places=2)
+        self.assertAlmostEqual(tl["turns_per_prompt"], 3.0, places=2)
+        self.assertAlmostEqual(tl["success_pct"], 99.0, places=1)
+        tl_html = dashboard.tools_section_visual(tl)
+        self.assertIn("Tools per AI turn", tl_html)
+        self.assertIn("Tool calls per AI turn by model", tl_html)
+        self.assertIn("Tool intensity over time", tl_html)
+        self.assertIn('y="5.0" width="76"', tl_html)
+
+        # Empty-input safety
+        self.assertIsNone(insights.speed_stats([]))
+        self.assertIsNone(insights.tools_stats(None))
+        self.assertIn("No timing data", dashboard.speed_section_visual(None))
+        self.assertIn("No step or tool history", dashboard.tools_section_visual(None))
