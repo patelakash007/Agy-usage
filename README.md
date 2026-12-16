@@ -1,6 +1,6 @@
 # Agy-usage
 
-A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Refined Neobrutalism Bento** HTML dashboard (pure-CSS tabs + `All` view, automatic light + dark mode, zero JavaScript).
+A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Sketchbook Neobrutalism Bento** HTML dashboard (colorful hand-drawn cards & pencil-sketched charts, pure-CSS tabs + `All` view, automatic light + dark mode, zero JavaScript).
 
 - **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS.
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
