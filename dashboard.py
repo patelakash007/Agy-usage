@@ -380,7 +380,7 @@ def chat_fit_visual(chat_fit):
     tiles = []
     for idx, t in enumerate(chat_fit["tiers"]):
         tiles.append(
-            f'<div class="fit-tile" style="border-top:3px solid {accents[idx % len(accents)]}">'
+            f'<div class="fit-tile" style="border-top:5px solid {accents[idx % len(accents)]}">'
             f'<div class="row-between"><span class="kpi-lbl">{escape(t["label"])}</span>'
             f'<span class="kpi-sub">{_fmt_usd(t["cost"])}</span></div>'
             f'<div class="fit-nums"><div><strong>{_fmt_fit(t["fit_5h"])}</strong><span>per 5h</span></div>'
@@ -564,11 +564,13 @@ def cache_upside_visual(upside, switch_note=''):
         '<div class="cache-hero">'
         '<div class="donut-wrap" role="img" aria-label="Input cache hit rate gauge">'
         '<svg viewBox="0 0 112 112" width="112" height="112">'
-        '<circle cx="56" cy="56" r="41" fill="none" stroke="var(--wash)" stroke-width="13"/>'
-        f'<circle cx="56" cy="56" r="41" fill="none" stroke="var(--mint)" stroke-width="13" '
+        '<circle cx="56" cy="56" r="41" fill="none" stroke="var(--wash)" stroke-width="14"/>'
+        f'<circle cx="56" cy="56" r="41" fill="none" stroke="var(--mint)" stroke-width="14" '
         f'stroke-dasharray="{dash:.2f} {circ:.2f}" transform="rotate(-90 56 56)"/>'
-        f'<text x="56" y="54" text-anchor="middle" font-size="16" font-weight="900" fill="var(--ink)">{pct:.1f}%</text>'
-        '<text x="56" y="67" text-anchor="middle" font-size="7.5" font-weight="700" fill="var(--muted)">INPUT CACHE</text>'
+        '<circle cx="56" cy="56" r="48" fill="none" stroke="var(--line)" stroke-width="1.8"/>'
+        '<circle cx="56" cy="56" r="34" fill="none" stroke="var(--line)" stroke-width="1.8"/>'
+        f'<text x="56" y="54" text-anchor="middle" font-size="15.5" font-weight="900" fill="var(--ink)">{pct:.1f}%</text>'
+        '<text x="56" y="67" text-anchor="middle" font-size="7.5" font-weight="800" fill="var(--muted)">INPUT CACHE</text>'
         '</svg></div>'
         '<div class="cache-bars">'
         '<div class="row-between"><strong>How far better caching stretches your quota</strong>'
@@ -775,10 +777,12 @@ def model_mix_visual(items, total_cost, total_calls):
         '<div class="mix-hero">'
         '<div class="donut-wrap" role="img" aria-label="Model spend share donut">'
         '<svg viewBox="0 0 120 120" width="120" height="120">'
-        '<circle cx="60" cy="60" r="43" fill="none" stroke="var(--wash)" stroke-width="14"/>'
+        '<circle cx="60" cy="60" r="43" fill="none" stroke="var(--wash)" stroke-width="15"/>'
         f'{"".join(arcs)}'
-        f'<text x="60" y="58" text-anchor="middle" font-size="16" font-weight="900" fill="var(--ink)">{top_pct:.0f}%</text>'
-        '<text x="60" y="71" text-anchor="middle" font-size="7.5" font-weight="700" fill="var(--muted)">TOP MODEL</text>'
+        '<circle cx="60" cy="60" r="50.5" fill="none" stroke="var(--line)" stroke-width="1.8"/>'
+        '<circle cx="60" cy="60" r="35.5" fill="none" stroke="var(--line)" stroke-width="1.8"/>'
+        f'<text x="60" y="58" text-anchor="middle" font-size="16" font-weight="950" fill="var(--ink)">{top_pct:.0f}%</text>'
+        '<text x="60" y="71" text-anchor="middle" font-size="7.5" font-weight="800" fill="var(--muted)">TOP MODEL</text>'
         '</svg></div>'
         f'<div class="mix-ranks">{"".join(rank_rows)}</div></div>'
         f'{think_block}</div>'
@@ -824,8 +828,8 @@ def daily_spend_cache_chart(day_items, daily_budget=17.14):
         by = pt + ph - bh
         if bh > 0:
             bars.append(
-                f'<rect x="{cx - bar_w/2:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="3" '
-                f'fill="var(--primary)" fill-opacity=".88">'
+                f'<rect x="{cx - bar_w/2:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="2.5" '
+                f'fill="var(--primary)" stroke="#141412" stroke-width="1.4">'
                 f'<title>{escape(day)}: ${d["cost"]:.2f} · {_fmt_tok(d["total"])} tok · {d["calls"]} calls · {d["cache_hit_pct"]:.1f}% cache</title></rect>'
             )
         if d["calls"] > 0:
@@ -845,8 +849,8 @@ def daily_spend_cache_chart(day_items, daily_budget=17.14):
     pill_x, pill_y = w - pr - pill_w, 5.0
     bud_pill_svg = (
         f'<line x1="{pill_x-14:.1f}" y1="{pill_y + pill_h/2:.1f}" x2="{pill_x-3:.1f}" y2="{pill_y + pill_h/2:.1f}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 2"/>'
-        f'<rect x="{pill_x:.1f}" y="{pill_y:.1f}" width="{pill_w}" height="{pill_h}" rx="4" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1"/>'
-        f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 9.5:.1f}" text-anchor="middle" font-size="7.8" font-weight="800" fill="var(--ink)">${daily_budget:.0f}/D CAP</text>'
+        f'<rect x="{pill_x:.1f}" y="{pill_y:.1f}" width="{pill_w}" height="{pill_h}" rx="3" fill="var(--sun)" stroke="#141412" stroke-width="1.2"/>'
+        f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 9.5:.1f}" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">${daily_budget:.0f}/D CAP</text>'
     )
 
     line_svg = ''
@@ -854,12 +858,12 @@ def daily_spend_cache_chart(day_items, daily_budget=17.14):
     if len(cache_pts) >= 2:
         pts_str = ' '.join(f'{x:.1f},{y:.1f}' for x, y, _, _, _ in cache_pts)
         line_svg = (
-            f'<polyline points="{pts_str}" fill="none" stroke="var(--well)" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/>'
-            f'<polyline points="{pts_str}" fill="none" stroke="var(--mint)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'<polyline points="{pts_str}" fill="none" stroke="#141412" stroke-width="4.0" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'<polyline points="{pts_str}" fill="none" stroke="var(--mint)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
         )
     for x, y, day, hit, cost in cache_pts:
         dots_svg.append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="var(--mint)" stroke="var(--paper)" stroke-width="1.5">'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="var(--mint)" stroke="#141412" stroke-width="1.6">'
             f'<title>{escape(day)}: {hit:.1f}% cache · ${cost:.2f}</title></circle>'
         )
 
@@ -918,10 +922,9 @@ def cost_efficiency_chart(day_items):
     for x, y, day, rate, hit, tok in pts:
         is_best = (day == best[0])
         fill = 'var(--mint)' if is_best else 'var(--paper)'
-        stroke = 'var(--green)' if is_best else 'var(--blue)'
-        rad = '4.2' if is_best else '2.9'
+        rad = '4.4' if is_best else '3.0'
         dots.append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rad}" fill="{fill}" stroke="{stroke}" stroke-width="2">'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rad}" fill="{fill}" stroke="var(--ink)" stroke-width="1.8">'
             f'<title>{escape(day)}: ${rate:.2f} / 1M tok ({hit:.1f}% cache · {_fmt_tok(tok)})</title></circle>'
         )
 
@@ -930,8 +933,8 @@ def cost_efficiency_chart(day_items):
     avg_px, avg_py = w - pr - avg_pw, 5.0
     avg_pill = (
         f'<line x1="{avg_px-14:.1f}" y1="{avg_py + avg_ph/2:.1f}" x2="{avg_px-3:.1f}" y2="{avg_py + avg_ph/2:.1f}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 2"/>'
-        f'<rect x="{avg_px:.1f}" y="{avg_py:.1f}" width="{avg_pw}" height="{avg_ph}" rx="4" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1"/>'
-        f'<text x="{avg_px + avg_pw/2:.1f}" y="{avg_py + 9.5:.1f}" text-anchor="middle" font-size="7.8" font-weight="800" fill="var(--ink)">AVG ${avg_rate:.2f}</text>'
+        f'<rect x="{avg_px:.1f}" y="{avg_py:.1f}" width="{avg_pw}" height="{avg_ph}" rx="3" fill="var(--sun)" stroke="#141412" stroke-width="1.2"/>'
+        f'<text x="{avg_px + avg_pw/2:.1f}" y="{avg_py + 9.5:.1f}" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">AVG ${avg_rate:.2f}</text>'
     )
     return (
         '<div class="viz-box">'
@@ -940,15 +943,15 @@ def cost_efficiency_chart(day_items):
         '<div class="kpi-sub">Lower is better — higher caching and lighter models cut cost per 1M tokens (days &lt;500K excluded).</div>'
         f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Effective API cost per million tokens over time">'
         f'{"".join(grid)}'
-        f'<polygon points="{area}" fill="var(--blue)" fill-opacity=".16"/>'
-        f'<line x1="{pl}" y1="{avg_y:.1f}" x2="{w-pr}" y2="{avg_y:.1f}" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 4"/>'
-        f'<polyline points="{poly}" fill="none" stroke="var(--blue)" stroke-width="2.3" stroke-linejoin="round"/>'
+        f'<polygon points="{area}" fill="var(--blue)" fill-opacity=".28"/>'
+        f'<line x1="{pl}" y1="{avg_y:.1f}" x2="{w-pr}" y2="{avg_y:.1f}" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="4 4"/>'
+        f'<polyline points="{poly}" fill="none" stroke="var(--ink)" stroke-width="2.3" stroke-linejoin="round"/>'
         f'{"".join(dots)}{avg_pill}{"".join(x_lbls)}</svg></div>'
     )
 
 
 def cumulative_value_chart(day_costs, plan_cost=20.0):
-    """Responsive SVG cumulative API value curve vs subscription break-even line."""
+    """Neobrutalist SVG cumulative API value curve vs subscription break-even line."""
     if len(day_costs) < 2:
         return ''
     cum = []
@@ -991,23 +994,22 @@ def cumulative_value_chart(day_costs, plan_cost=20.0):
         is_break = (i == break_idx)
         is_end = (i == len(pts) - 1)
         fill = 'var(--mint)' if is_break else ('var(--primary)' if is_end else 'var(--paper)')
-        stroke = 'var(--green)' if is_break else 'var(--primary)'
-        rad = '4.4' if (is_break or is_end) else '2.8'
+        rad = '4.6' if (is_break or is_end) else '3.0'
         dots_svg.append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rad}" fill="{fill}" stroke="{stroke}" stroke-width="2">'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rad}" fill="{fill}" stroke="var(--ink)" stroke-width="1.8">'
             f'<title>{escape(day)}: ${val:.2f} cumulative</title></circle>'
         )
     end_x, end_y = pts[-1][0], pts[-1][1]
     end_pill = (
-        f'<rect x="{max(pl+4, end_x-48):.1f}" y="{max(pt-14, end_y-22):.1f}" width="50" height="15" rx="4" fill="var(--ink)"/>'
-        f'<text x="{max(pl+29, end_x-23):.1f}" y="{max(pt-4, end_y-11.5):.1f}" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--paper)">${running:.0f}</text>'
+        f'<rect x="{max(pl+4, end_x-48):.1f}" y="{max(pt-14, end_y-22):.1f}" width="50" height="15" rx="3" fill="var(--primary)" stroke="#141412" stroke-width="1.4"/>'
+        f'<text x="{max(pl+29, end_x-23):.1f}" y="{max(pt-4, end_y-11.5):.1f}" text-anchor="middle" font-size="9" font-weight="900" fill="#141412">${running:.0f}</text>'
     )
     plan_pw, plan_ph = 60, 14
     plan_px = (w - pr - plan_pw - 4) if running >= plan_cost * 1.35 else (pl + 5)
     plan_py = max(pt + 2, min(pt + ph - plan_ph - 1, plan_y - plan_ph - 2))
     plan_pill = (
-        f'<rect x="{plan_px:.1f}" y="{plan_py:.1f}" width="{plan_pw}" height="{plan_ph}" rx="4" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1"/>'
-        f'<text x="{plan_px + plan_pw/2:.1f}" y="{plan_py + 10:.1f}" text-anchor="middle" font-size="8" font-weight="800" fill="var(--ink)">${plan_cost:g} PLAN</text>'
+        f'<rect x="{plan_px:.1f}" y="{plan_py:.1f}" width="{plan_pw}" height="{plan_ph}" rx="3" fill="var(--sun)" stroke="#141412" stroke-width="1.3"/>'
+        f'<text x="{plan_px + plan_pw/2:.1f}" y="{plan_py + 10:.1f}" text-anchor="middle" font-size="8.5" font-weight="900" fill="#141412">${plan_cost:g} PLAN</text>'
     )
     mult = running / plan_cost
     badge = f'{mult:.1f}× ${plan_cost:g} plan' + (f' · broke even {break_day}' if break_day else f' · {mult*100:.0f}% of plan')
@@ -1018,9 +1020,9 @@ def cumulative_value_chart(day_costs, plan_cost=20.0):
         f'<div class="kpi-sub">Total climbed to <strong>${running:,.2f}</strong> across {len(cum)} days on this phone.</div>'
         f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Cumulative API value over time">'
         f'{"".join(grid_svg)}'
-        f'<polygon points="{area_pts}" fill="var(--primary)" fill-opacity=".18"/>'
-        f'<line x1="{pl}" y1="{plan_y:.1f}" x2="{w-pr}" y2="{plan_y:.1f}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>'
-        f'<polyline points="{poly_pts}" fill="none" stroke="var(--primary)" stroke-width="2.5" stroke-linejoin="round"/>'
+        f'<polygon points="{area_pts}" fill="var(--primary)" fill-opacity=".32"/>'
+        f'<line x1="{pl}" y1="{plan_y:.1f}" x2="{w-pr}" y2="{plan_y:.1f}" stroke="var(--ink)" stroke-width="1.6" stroke-dasharray="5 4"/>'
+        f'<polyline points="{poly_pts}" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linejoin="round"/>'
         f'{"".join(dots_svg)}{plan_pill}{end_pill}{"".join(x_svg)}</svg></div>'
     )
 
@@ -1035,15 +1037,15 @@ def speed_section_visual(speed):
     duration = f'{speed["med_turn"]:.1f}s' if speed["n_speed"] else "—"
     tiles = (
         '<div class="fit-grid">'
-        '<div class="fit-tile" style="border-top:3px solid var(--blue)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--blue)">'
         '<div class="kpi-lbl">Wait to start (TTFT)</div>'
         f'<div class="kpi-val">{speed["med_ttft"]:.2f}s</div>'
         f'<div class="kpi-sub">Median of {speed["n_calls"]:,} calls · p90 {speed["p90_ttft"]:.1f}s</div></div>'
-        '<div class="fit-tile" style="border-top:3px solid var(--mint)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--mint)">'
         '<div class="kpi-lbl">Output speed</div>'
         f'<div class="kpi-val">{tps} <span class="unit-sm">tok/s</span></div>'
         '<div class="kpi-sub">Median output speed incl. thinking</div></div>'
-        '<div class="fit-tile" style="border-top:3px solid var(--pink)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--pink)">'
         '<div class="kpi-lbl">Full AI turn</div>'
         f'<div class="kpi-val">{duration}</div>'
         f'<div class="kpi-sub">{speed["n_speed"]:,} measured calls{ceil_note}</div></div>'
@@ -1099,8 +1101,8 @@ def speed_section_visual(speed):
             bh = max(3.0, (tps / max_sp) * ph)
             by = pt + ph - bh
             bars.append(
-                f'<rect x="{cx - bar_w/2:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="3" '
-                f'fill="var(--mint)" fill-opacity=".85">'
+                f'<rect x="{cx - bar_w/2:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="2.5" '
+                f'fill="var(--mint)" stroke="#141412" stroke-width="1.4">'
                 f'<title>{escape(day)}: {tps:.0f} tok/s · {ttft:.2f}s TTFT ({cnt} calls)</title></rect>'
             )
             ty = pt + ph * (1.0 - min(max_ttft, ttft) / max_ttft)
@@ -1111,19 +1113,19 @@ def speed_section_visual(speed):
                 )
         pts_str = ' '.join(f'{x:.1f},{y:.1f}' for x, y, *_ in ttft_pts)
         line_svg = (
-            f'<polyline points="{pts_str}" fill="none" stroke="var(--well)" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/>'
-            f'<polyline points="{pts_str}" fill="none" stroke="var(--blue)" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'<polyline points="{pts_str}" fill="none" stroke="#141412" stroke-width="4.0" stroke-linejoin="round" stroke-linecap="round"/>'
+            f'<polyline points="{pts_str}" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>'
         )
         dots = ''.join(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="var(--blue)" stroke="var(--paper)" stroke-width="1.5">'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="var(--blue)" stroke="#141412" stroke-width="1.6">'
             f'<title>{escape(day)}: {ttft:.2f}s TTFT · {tps:.0f} tok/s ({cnt} calls)</title></circle>'
             for x, y, day, ttft, tps, cnt in ttft_pts
         )
         hdr_badges = (
-            f'<rect x="{pl}" y="5.0" width="76" height="13" rx="4" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1"/>'
-            f'<text x="{pl+38}" y="14.5" text-anchor="middle" font-size="7.8" font-weight="800" fill="var(--blue)">TTFT (SEC)</text>'
-            f'<rect x="{w-pr-76}" y="5.0" width="76" height="13" rx="4" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1"/>'
-            f'<text x="{w-pr-38}" y="14.5" text-anchor="middle" font-size="7.8" font-weight="800" fill="var(--green)">SPEED (TOK/S)</text>'
+            f'<rect x="{pl}" y="5.0" width="76" height="13" rx="3" fill="var(--blue)" stroke="#141412" stroke-width="1.2"/>'
+            f'<text x="{pl+38}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">TTFT (SEC)</text>'
+            f'<rect x="{w-pr-76}" y="5.0" width="76" height="13" rx="3" fill="var(--mint)" stroke="#141412" stroke-width="1.2"/>'
+            f'<text x="{w-pr-38}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">SPEED (TOK/S)</text>'
         )
         first_d, last_d = tdays[0], tdays[-1]
         pill = f'{first_d[2]:.0f} → {last_d[2]:.0f} tok/s · {first_d[1]:.1f}s → {last_d[1]:.1f}s TTFT'
@@ -1185,15 +1187,15 @@ def tools_section_visual(tools):
 
     tiles = (
         '<div class="fit-grid">'
-        '<div class="fit-tile" style="border-top:3px solid var(--amber)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--amber)">'
         '<div class="kpi-lbl">Tools per AI turn</div>'
         f'<div class="kpi-val">{tools["tools_per_turn"]:.2f}</div>'
         f'<div class="kpi-sub">{tools["tool_calls"]:,} tools across {tools["ai_turns"]:,} AI turns</div></div>'
-        '<div class="fit-tile" style="border-top:3px solid var(--lav)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--lav)">'
         '<div class="kpi-lbl">Work per message</div>'
         f'<div class="kpi-val">{tools["turns_per_prompt"]:.1f}× <span class="unit-sm">turns</span></div>'
         f'<div class="kpi-sub">{tools["tools_per_prompt"]:.1f} tools/prompt ({tools["user_prompts"]:,} messages)</div></div>'
-        '<div class="fit-tile" style="border-top:3px solid var(--mint)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--mint)">'
         '<div class="kpi-lbl">Step reliability</div>'
         f'<div class="kpi-val">{tools["success_pct"]:.1f}%</div>'
         f'<div class="kpi-sub">{tools["error_steps"]:,} errors / {tools["total_steps"]:,} steps · med {tools["med_tool_s"]:.2f}s</div></div>'
@@ -1283,16 +1285,16 @@ def tools_section_visual(tools):
             for i in x_idxs
         ]
         dots = ''.join(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.0" fill="var(--paper)" stroke="var(--amber)" stroke-width="2">'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.2" fill="var(--amber)" stroke="var(--ink)" stroke-width="1.8">'
             f'<title>{escape(day)}: {ratio:.2f} tools/turn ({t_cnt:,} tools · {tn_cnt:,} turns · {pr_cnt:,} prompts)</title></circle>'
             for x, y, day, ratio, t_cnt, tn_cnt, pr_cnt in pts
         )
         avg_pw, avg_ph = 76, 13
         avg_px = w - pr - avg_pw
         avg_pill = (
-            f'<line x1="{avg_px-14:.1f}" y1="11.5" x2="{avg_px-3:.1f}" y2="11.5" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="3 2"/>'
-            f'<rect x="{avg_px:.1f}" y="5.0" width="{avg_pw}" height="{avg_ph}" rx="4" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1"/>'
-            f'<text x="{avg_px+avg_pw/2:.1f}" y="14.5" text-anchor="middle" font-size="7.6" font-weight="800" fill="var(--ink)">AVG {avg_r:.2f}/TURN</text>'
+            f'<line x1="{avg_px-14:.1f}" y1="11.5" x2="{avg_px-3:.1f}" y2="11.5" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="3 2"/>'
+            f'<rect x="{avg_px:.1f}" y="5.0" width="{avg_pw}" height="{avg_ph}" rx="3" fill="var(--sun)" stroke="#141412" stroke-width="1.2"/>'
+            f'<text x="{avg_px+avg_pw/2:.1f}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">AVG {avg_r:.2f}/TURN</text>'
         )
         trend_card = (
             '<div class="card">'
@@ -1301,9 +1303,9 @@ def tools_section_visual(tools):
             '<div class="kpi-sub">Daily average across models. Open Week for same-model comparisons.</div>'
             f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Daily tool calls per AI turn">'
             f'{"".join(grid)}'
-            f'<polygon points="{area}" fill="var(--amber)" fill-opacity=".16"/>'
-            f'<line x1="{pl}" y1="{avg_y:.1f}" x2="{w-pr}" y2="{avg_y:.1f}" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 4"/>'
-            f'<polyline points="{poly}" fill="none" stroke="var(--amber)" stroke-width="2.3" stroke-linejoin="round"/>'
+            f'<polygon points="{area}" fill="var(--amber)" fill-opacity=".28"/>'
+            f'<line x1="{pl}" y1="{avg_y:.1f}" x2="{w-pr}" y2="{avg_y:.1f}" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="4 4"/>'
+            f'<polyline points="{poly}" fill="none" stroke="var(--ink)" stroke-width="2.3" stroke-linejoin="round"/>'
             f'{dots}{avg_pill}{"".join(x_lbls)}</svg></div>'
         )
 
@@ -1332,15 +1334,15 @@ def plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=None, paid_inr=
         f'<span class="pill pill-mint">~${tot_mo:,.0f}/mo · {max_mult:.1f}× ${plan_cost:g} plan</span></div>'
         '<div class="kpi-sub">Observed reference limits at public API list prices (monthly = weekly × 30/7).</div>'
         '<div class="fit-grid">'
-        '<div class="fit-tile" style="border-top:3px solid var(--primary)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--primary)">'
         '<div class="kpi-lbl">5-hour window</div>'
         f'<div class="kpi-val">~${tot_5h:.2f}</div>'
         f'<div class="kpi-sub">Gemini ${g5:g} · Claude &amp; GPT ~${p5:.2f}</div></div>'
-        '<div class="fit-tile" style="border-top:3px solid var(--lav)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--lav)">'
         '<div class="kpi-lbl">Weekly (7 days)</div>'
         f'<div class="kpi-val">~${tot_wk:.2f}</div>'
         f'<div class="kpi-sub">Gemini ${gw:g} ({g_ratio:g}:1) · Claude &amp; GPT ~${pw:.2f} ({p_ratio:.0f}:1)</div></div>'
-        '<div class="fit-tile" style="border-top:3px solid var(--mint)">'
+        '<div class="fit-tile" style="border-top:5px solid var(--mint)">'
         '<div class="kpi-lbl">30-day month</div>'
         f'<div class="kpi-val">~${tot_mo:,.0f}</div>'
         f'<div class="kpi-sub">Gemini ~${g_mo:,.0f} · Claude &amp; GPT ~${p_mo:,.0f}</div></div>'

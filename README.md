@@ -1,6 +1,6 @@
 # Agy-usage
 
-A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Minimal Bento** HTML dashboard (Obsidian dark mode, pure-CSS tabs + `All` view, zero JavaScript).
+A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Refined Neobrutalism Bento** HTML dashboard (pure-CSS tabs + `All` view, automatic light + dark mode, zero JavaScript).
 
 - **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS.
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
@@ -73,7 +73,7 @@ Run `agy-watch status` for the last saved quota or `agy usage` for the live read
 - `check_usage.py` — Local Antigravity SQLite scanner, `agy usage --json` reader, and report orchestrator.
 - `records.py` — Atomic file/CSV persistence, daily-total preservation, comparable interval math, Cloud Agent guard, verdict engine, and `FINDINGS.md` generator.
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
-- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Minimal Bento / Obsidian Dark HTML, CSS, and inline SVG chart renderers.
+- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Refined Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
 - `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`53` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.

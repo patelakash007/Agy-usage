@@ -13,7 +13,7 @@ Read this before working on `Agy-usage`.
 - **Keep tests passing:** Run `python3 -B -m unittest -v` before committing or pushing.
 
 ## Current setup (can change when asked)
-- **Dashboard:** Mobile-first Minimal Bento (light) + Obsidian Cockpit (dark) HTML (`check_usage.py:render_html`, `dashboard.py`, `style.css`, `mascot.svg`) with 7 pure-CSS tabs + `All` view (zero JavaScript), inline SVG/CSS visuals, automatic light + dark mode, and flat `<details>` (no nesting).
+- **Dashboard:** Mobile-first Refined Neobrutalism Bento HTML (`check_usage.py:render_html`, `dashboard.py`, `style.css`, `mascot.svg`) with 7 pure-CSS tabs + `All` view (zero JavaScript), inline SVG/CSS visuals, automatic light + dark mode, and flat `<details>` (no nesting).
 - **Commands:** `agy-watch` (`status`, `refresh`, `publish`, `open`). Local runtime CSVs/HTML stay gitignored; use `agy-watch refresh --no-log` when previewing UI tweaks locally so you don't pollute saved history, and only run `agy-watch publish` (which commits only `examples/` and pushes to update GitHub Pages) when asked.
 - **CLI & models:** Pricing lives in `MODEL_PRICES` (`check_usage.py`); unknown models flag calmly without crashing. If asked to live-check caps, a single tiny `"OK"` prompt per model sequentially is enough (`agy usage --json` has float precision).
 
