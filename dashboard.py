@@ -48,11 +48,173 @@ def heading(anchor, title):
 
 
 def overview(banner_cls, title, subtitle, notes, heading_title='Overview'):
+    """Keep warnings visible. Put the evidence behind a single tap."""
     mark = {'banner-ok':'✓', 'banner-warn':'!'}.get(banner_cls, 'i')
-    details = f'<details class="insight"><summary>Check details</summary><ul>{notes}</ul></details>' if notes else ''
+    warning = banner_cls == 'banner-warn'
+    detail = f'<p>{escape(subtitle)}</p>' if subtitle else ''
+    explanation = detail if warning else ''
+    more = ('' if warning else detail) + (f'<ul>{notes}</ul>' if notes else '')
+    signal = f'<span class="signal" aria-hidden="true">{mark}</span>'
+    label = f'{signal}<span>{escape(title)}</span>'
+    status = f'<details><summary>{label}</summary>{more}</details>' if more else f'<strong>{label}</strong>'
     return (heading('quota', heading_title) +
-            f'<div class="banner {banner_cls}"><span class="signal" aria-hidden="true">{mark}</span><div>'
-            f'<div class="banner-title">{escape(title)}</div><div class="kpi-sub">{escape(subtitle)}</div>{details}</div></div>')
+            f'<div class="banner {banner_cls}">{status}{explanation}</div>')
+
+
+def _week_bars(days):
+    """Pair the seven 24-hour totals with the same intervals a week earlier."""
+    if not days:
+        return ''
+    high = max(max(a, b or 0) for _, a, b in days)
+    if not high:
+        return ''
+    paired = days[0][2] is not None
+    groups = []
+    for label, current, prior in days:
+        bars = []
+        description = [label]
+        for key, value in (('prior', prior), ('current', current)):
+            if value is not None:
+                description.append(f'{key} ${value:.2f}')
+                bars.append(f'<i class="{key}{" zero" if not value else ""}" style="height:{value/high:.2%}" title="${value:.2f}"></i>')
+        amount = f'${current:.0f}' if current >= 1 else ('&lt;$1' if current else '$0')
+        groups.append(f'<div role="img" aria-label="{escape(", ".join(description))}"><b>{amount}</b>'
+                      f'<div class="pair">{"".join(bars)}</div>{escape(label)}</div>')
+    total = sum(a for _, a, _ in days)
+    share = sum(sorted((a for _, a, _ in days), reverse=True)[:2]) / total if total else 0
+    if sum(a > 0 for _, a, _ in days) == 1:
+        insight = 'All recorded usage this week fell within one 24-hour period.'
+    elif total:
+        insight = f'Your two busiest days accounted for <strong>{share:.0%}</strong> of this week’s value.'
+    else:
+        insight = 'No calls recorded in the last seven days.'
+    prior_key = '<span><i class="prior"></i>Prior week</span>' if paired else ''
+    return (f'<div class="pulse-bars">{"".join(groups)}</div>'
+            f'<div class="pulse-key">{prior_key}<span><i class="current"></i>Last 7 days</span></div>'
+            f'<div class="kpi-sub">API value per 24 hours ending on each day at the refresh time.</div><p>{insight}</p>')
+
+
+def week_pattern(week):
+    current, prior = week["totals"], week["before"]
+    label = "Last 7 days" if week["full_week"] else "History so far"
+    delta = ''
+    story = ''
+    if prior and prior["cost"] > 0:
+        change = current["cost"]/prior["cost"] - 1
+        delta = f'<span class="pill pill-sun">{change:+.1%} vs prior 7 days</span>'
+        impact = week["impact"]
+        if impact:
+            other = impact["rest_after"] - impact["rest_before"]
+            verb = "rose" if change > 0 else "fell"
+            headline = f'One chat drove the {"rise" if change > 0 else "drop"}' if change*other < 0 else 'One chat stood out'
+            chat = (f'It added ${impact["after"]:.2f} this week.' if not impact["before"] else
+                    f'Its API value {verb} from ${impact["before"]:.2f} to ${impact["after"]:.2f}.')
+            story = (f'<strong>{headline}</strong><p>{chat} All other usage went from ${impact["rest_before"]:.2f} '
+                     f'to ${impact["rest_after"]:.2f}.</p>')
+        elif prior["calls"] and current["calls"]:
+            calls = current["calls"]/prior["calls"]
+            avg = (1 + change)/calls - 1
+            story = (f'<strong>What changed?</strong><p>Calls {calls-1:+.0%} · API value per call {avg:+.0%}. '
+                     f'Input cache hits went from {prior["cache_hit_pct"]:.1f}% to {current["cache_hit_pct"]:.1f}%.</p>')
+    if not story and current["calls"]:
+        story = (f'<strong>{current["cache_hit_pct"]:.1f}% of input came from cache</strong>'
+                 f'<p>That reduced estimated API value by ${current["cache_saved"]:,.2f} versus fresh input.</p>')
+    if not current["calls"]:
+        story = 'No recorded calls during this period.'
+    elif week["excluded"]:
+        story += '<p>Some prices or times are estimates. Comparisons are limited.</p>'
+    return (f'<div class="card pulse"><div class="row-between"><span class="kpi-lbl">{label} · API value</span>{delta}</div>'
+            f'<div class="pulse-total">${current["cost"]:,.2f}</div>'
+            f'<div class="pulse-volume">{_fmt_tok(current["total"])} tokens · {current["calls"]:,} calls</div>'
+            f'<div class="pulse-story">{story}</div>{_week_bars(week["days"])}</div>')
+
+
+def week_limits(week):
+    if not week["pools"]:
+        return ''
+    groups = []
+    for pool in week["pools"]:
+        rows = []
+        for label, value, ref, color in (
+            ("Busiest 5h", pool["burst"], pool["short"], "primary"),
+            ("7 days" if week["full_week"] else "So far", pool["cost"], pool["weekly"], "lav"),
+        ):
+            pct = value/ref
+            rows.append(f'<div class="pace-line"><strong>{label}</strong><span>${value:.2f} / ${ref:g}</span>'
+                        f'<b>{pct:.1%}</b></div><div class="stack-bar stack-sm">'
+                        f'<div style="width:{min(1, pct):.2%};background:var(--{color})"></div></div>')
+        groups.append(f'<div class="pace-pool"><strong>{escape(pool["name"])}</strong>{"".join(rows)}</div>')
+    top = week["pools"][0]
+    short = top["burst"]/top["short"] >= top["cost"]/top["weekly"]
+    amount, limit = (top["burst"], top["short"]) if short else (top["cost"], top["weekly"])
+    gap = limit - amount
+    distance = f'${abs(gap):.2f} {"below" if gap > 0 else "above"}' if abs(gap) >= 0.005 else 'right at'
+    headline = (f'{escape(top["name"])} was {distance} the {"5‑hour" if short else "weekly"} reference.'
+                if week["full_week"] and not week["excluded"] else 'Based on the available timed, priced calls.')
+    caveat = f' Excluded {week["excluded"]:,} calls missing times or prices.' if week["excluded"] else ''
+    return ('<div class="card pace"><div class="kpi-lbl">Recent pace · up to 7 days</div>'
+            f'<h3>{headline}</h3>{"".join(groups)}'
+            f'<p class="kpi-sub">Local API value compared with reference limits. Rolling periods can cross resets, '
+            f'so the live meter can differ.{caveat}</p></div>')
+
+
+def model_snapshot(week, changes):
+    name = week["top"]
+    if not name:
+        return ''
+    share = week["count"]/week["totals"]["calls"]
+    data = next(((a, b) for model, a, b in changes if model == name), None)
+    rows = []
+    insight = ''
+    if data and week["before"]:
+        a, b = data
+        if a["wait"] and b["wait"] and a["total"]:
+            size = (b["total"]/b["calls"]) / (a["total"]/a["calls"]) - 1
+            wait = b["wait"] - a["wait"]
+            if abs(size) >= .10 and abs(wait) >= .1:
+                insight = (f'<p>Calls averaged <strong>{abs(size):.0%} {"more" if size > 0 else "fewer"} tokens</strong>. '
+                           f'The median wait {"rose" if wait > 0 else "fell"} by <strong>{abs(wait):.2f}s</strong>.</p>')
+        for key, label, unit, digits in (("wait", "Start wait", "s", 2), ("speed", "Tokens/sec", "", 0),
+                                         ("tools", "Tools/turn", "", 2), ("cache_hit_pct", "Input cached", "%", 1)):
+            x, y = a[key], b[key]
+            if x is None or y is None:
+                continue
+            rows.append(f'<div><span>{label}</span><b>{x:.{digits}f}{unit} → {y:.{digits}f}{unit}</b></div>')
+    comparisons = ('<p class="kpi-sub">Prior week → last 7 days. Tasks and chat sizes can differ.</p>'
+                   f'<div class="quick-stats">{"".join(rows)}</div>') if rows else ''
+    return ('<div class="card focus-model"><div class="kpi-lbl">Most used · last 7 days</div>'
+            f'<h3>{escape(name)}</h3><strong>{week["count"]:,} calls · {share:.0%} of all calls</strong>'
+            f'{insight}{comparisons}</div>')
+
+
+def overview_cards(analysis, stats, pace, paid, fx, chart):
+    week = analysis.get("overview")
+    primary = model = ''
+    if week:
+        primary = f'<div class="summary-grid">{week_pattern(week)}{week_limits(week)}</div>'
+        model = model_snapshot(week, analysis.get("model_changes", []))
+    plan = f'{pace/20:.1f}× the $20 plan'
+    if paid:
+        plan += f' · {pace*fx/paid:.1f}× your ₹{paid:g} bill at ₹{fx:g}/USD'
+    cost = stats["cost"]
+    stretch = stats["cost_uncached"]/cost if cost else 0
+    value = (f'<div class="card plan-value"><div class="kpi-lbl">30-day pace at API prices</div>'
+             f'<div class="row-between"><strong class="plan-amount">${pace:,.0f}</strong><span class="pill pill-mint">{plan}</span></div>'
+             f'<p>Across <strong>{stats["calls"]:,} calls</strong> in all retained chats, <strong>{_fmt_tok(stats["total"])}</strong> tokens were worth '
+             f'<strong>${cost:,.2f}</strong> at API rates.</p>'
+             f'<div class="quick-stats"><div><span>Input cached</span><b>{stats["cache_hit_pct"]:.1f}%</b></div>'
+             f'<div><span>Cost if uncached</span><b>{stretch:.1f}×</b></div></div>'
+             f'<p class="kpi-sub">Caching reduced the estimate by ${stats["cache_saved"]:,.2f} compared with processing all input fresh.</p></div>')
+    if not stats["calls"]:
+        value = '<div class="card">Your 30-day pace and cache savings will appear after your first recorded calls.</div>'
+    peaks = peak_visual(analysis.get("peaks"))
+    extras = ''
+    if peaks:
+        extras += f'<details><summary>All-time peaks by pool</summary>{peaks}</details>'
+    if chart:
+        extras += f'<details><summary>Cumulative API value vs. $20</summary>{chart}</details>'
+    return (primary + f'<div class="summary-grid">{value}{model}</div>'
+            + (f'<div class="card overview-extra">{extras}</div>' if extras else ''))
 
 
 def _fmt_usd(v):

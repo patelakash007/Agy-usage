@@ -1074,7 +1074,6 @@ def render_html(
     quota,
     stats_all,
     monthly_pace_usd,
-    monthly_pace_gemini_usd,
     root_chats,
     sub_chats,
     by_model,
@@ -1091,15 +1090,7 @@ def render_html(
     status_verdict=None,
     all_calls=None,
 ):
-    g5_cap = CAPS["gemini_5h"]
-    gw_cap = CAPS["gemini_weekly"]
-    p5_cap = CAPS["3p_5h"]
-    pw_cap = CAPS["3p_weekly"]
-    gem_daily_budget = gw_cap / 7.0
-    plan_mo_cap = gw_cap * (30.0 / 7.0)
-
-    def fmt_cap(v):
-        return f"${v:.0f}" if abs(v - round(v)) < 1e-6 else f"${v:.2f}"
+    gem_daily_budget = CAPS["gemini_weekly"] / 7.0
 
     level, banner_title, banner_sub = status_verdict or records.verdict(
         quota, has_alert, verified, [], CAPS, changes=changes
@@ -1179,14 +1170,6 @@ def render_html(
             </tr>"""
         )
 
-    # Plan subsidy / value multiples (anchored to official $20/mo Google AI Pro)
-    pace_mult_pro = monthly_pace_usd / 20.0
-    if paid_inr and paid_inr > 0:
-        paid_usd = paid_inr / fx
-        sub_extra = f" · At ₹{paid_inr:g} (@ ₹{fx:g}/$): ~{plan_mo_cap/paid_usd:.0f}× cap / ~{monthly_pace_usd/paid_usd:.0f}× pace"
-    else:
-        sub_extra = ""
-
     # Composition bar widths — TOKENS vs DOLLAR COST
     tot_t = max(1, stats_all["total"])
     w_cache = stats_all["cache_read"] / tot_t * 100.0
@@ -1200,11 +1183,9 @@ def render_html(
     wc_think = stats_all["cost_thinking"] / c_tot * 100.0
     wc_vis = stats_all["cost_visible"] / c_tot * 100.0
 
-    cache_stretch = stats_all["cost_uncached"] / stats_all["cost"] if stats_all["cost"] > 0 else 1.0
     partial_sub = " · averages exclude partial today" if daily_stats.get("today_excluded") else ""
 
     model_changes = dashboard.model_changes_visual(analysis.get("model_changes") if analysis else None)
-    peaks = dashboard.peak_visual(analysis.get("peaks") if analysis else None)
     score_html = analysis.get("score", "") if analysis else ""
     cache_details_html = analysis.get("cache_details", "") if analysis else ""
     value_details_html = analysis.get("value_details", "") if analysis else ""
@@ -1240,31 +1221,7 @@ def render_html(
 <title>Antigravity — Usage Report</title>
 {dashboard.header("Google AI Pro", now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
 {dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-<div class="bento">
-  <div class="card b-span-3 b-hero">
-    <div class="row-between"><div class="kpi-lbl">API-Equivalent Value</div><span class="pill">{stats_all['cost']/20.0:.1f}× $20 plan</span></div>
-    <div class="kpi-val">${stats_all['cost']:,.2f}</div>
-    <div class="kpi-sub">{fmt_num(stats_all['total'])} tokens · {stats_all['calls']:,d} calls</div>
-  </div>
-  <div class="card b-span-3 b-pace">
-    <div class="row-between"><div class="kpi-lbl">30-Day Pace</div><span class="pill pill-mint">{pace_mult_pro:.1f}× $20 plan</span></div>
-    <div class="kpi-val">${monthly_pace_usd:.0f}/mo</div>
-    <div class="kpi-sub">${monthly_pace_gemini_usd:.0f}/mo Gemini vs ${plan_mo_cap:.0f}/mo cap (${gw_cap:g}/wk){sub_extra}</div>
-  </div>
-  <div class="card b-span-3 b-lim">
-    <div class="kpi-lbl">Reference Limits</div>
-    <div class="kpi-val">{fmt_cap(g5_cap)} / {fmt_cap(gw_cap)}</div>
-    <div class="kpi-sub">Gemini 5h / wk · Claude &amp; GPT {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
-  </div>
-  <div class="card b-span-3 b-cache">
-    <div class="row-between"><div class="kpi-lbl">Input Cache</div><span class="pill pill-sun">{cache_stretch:.1f}× vs uncached</span></div>
-    <div class="kpi-val">{stats_all['cache_hit_pct']:.1f}%</div>
-    <div class="kpi-sub">Saved ${stats_all['cache_saved']:,.0f} vs uncached · {fmt_num(stats_all['cache_read'])} cached tok</div>
-  </div>
-</div>
-{peaks}
-{f'<div class="card">{cum_chart_html}</div>' if cum_chart_html else ''}
-
+{dashboard.overview_cards(analysis or {}, stats_all, monthly_pace_usd, paid_inr, fx, cum_chart_html)}
 </section>
 {dashboard.heading("changes", "This week & rhythm")}
 <div class="card">
@@ -1385,7 +1342,6 @@ def refresh():
     first_ts = calls[0]["ts"] if calls else now_ts
     span_days = min(30.0, max(1.0, (now_ts - first_ts) / 86400.0))
     monthly_pace_usd = stats_30d["cost"] * (30.0 / span_days)
-    monthly_pace_gemini_usd = stats_30d["gemini_cost"] * (30.0 / span_days)
 
     root_chats = len({c["cid"] for c in calls if not c["is_sub"]})
     sub_chats = len({c["cid"] for c in calls if c["is_sub"]})
@@ -1605,7 +1561,6 @@ def refresh():
         quota,
         stats_all,
         monthly_pace_usd,
-        monthly_pace_gemini_usd,
         root_chats,
         sub_chats,
         by_model,

@@ -71,6 +71,64 @@ class AnalysisTests(unittest.TestCase):
         rec["timed"] = True
         return rec
 
+    def test_overview_equal_windows_and_quiet_days(self):
+        now = 2 * insights.WEEK
+        calls = [dict(self.call(t), cost=v) for t, v in
+                 [(0, 50), (insights.WEEK, 2), (insights.WEEK + 1, 3),
+                  (now - insights.DAY, 4), (now, 5), (now + 1, 100)]]
+        prior, recent, *_ = insights.weekly(calls, now, tracker.agg)
+        week = insights.overview_week(calls, prior, recent, now, tracker.CAPS, tracker.agg)
+        self.assertEqual([d[1] for d in week["days"]], [3, 0, 0, 0, 0, 4, 5])
+        self.assertEqual([d[2] for d in week["days"]], [0]*6+[2])
+        self.assertEqual(week["totals"]["cost"], 12)
+        self.assertEqual(week["pools"][0]["burst"], 5)
+        self.assertIn("75%", dashboard.week_pattern(week))
+
+    def test_overview_missing_or_incomplete_history(self):
+        summary = insights.analyze([], {}, [], 0, tracker.agg, tracker.CAPS, 0, None, 85)
+        empty = dashboard.overview_cards(summary, tracker.agg([]), 0, None, 85, "")
+        self.assertIn("No recorded calls", empty)
+        self.assertNotIn("0.0×", empty)
+        calls = [self.call(1), dict(self.call(2), timed=False), dict(self.call(3), known_price=False)]
+        week = insights.overview_week(calls, [], calls, 4, tracker.CAPS, tracker.agg)
+        self.assertEqual(week["excluded"], 2)
+        self.assertEqual(week["pools"][0]["cost"], calls[0]["cost"])
+        self.assertNotIn("vs prior", dashboard.week_pattern(week))
+        self.assertFalse(week["days"])
+        self.assertNotIn("below", dashboard.week_limits(week))
+
+    def test_overview_pool_and_chat_comparisons(self):
+        prior = [dict(self.call(insights.WEEK, "unchanged"), cost=10)]
+        recent = [dict(self.call(insights.WEEK+1, "unchanged"), cost=7),
+                  dict(self.call(insights.WEEK+2, "secret-chat"), cost=10),
+                  dict(self.call(insights.WEEK+3, "helper"), pool="3p", cost=2, is_sub=True)]
+        week = insights.overview_week([self.call(0)]+prior+recent, prior, recent,
+                                      2*insights.WEEK, tracker.CAPS, tracker.agg)
+        self.assertEqual([p["cost"] for p in week["pools"]], [2, 17])
+        self.assertIn("Claude &amp; GPT was $0.22 below", dashboard.week_limits(week))
+        text = dashboard.week_pattern(week)
+        self.assertIn("One chat drove the rise", text)
+        self.assertIn("$10.00 to $9.00", text)
+        self.assertNotIn("secret-chat", text)
+
+    def test_overview_model_and_plan(self):
+        a = dict(self.call(1), model="<top>", ttft_s=2, gen_s=1)
+        b = dict(a, ts=insights.WEEK+1, ttft_s=1, total=a["total"]*2)
+        group = [self.call(0)] + [a]*10 + [b]*10
+        stats = tracker.agg(group)
+        analysis = insights.analyze(group, {}, [("<top>", dict(tracker.agg(group[1:]), pool="gemini", known_price=True))], 2*insights.WEEK,
+                                    tracker.agg, tracker.CAPS, 20, 500, 85)
+        text = dashboard.overview_cards(analysis, stats, 20, 500, 85, "")
+        self.assertIn("&lt;top&gt;", text)
+        self.assertIn("100% more tokens", text)
+        self.assertIn("1.00s", text)
+        self.assertIn("3.4× your ₹500", text)
+
+    def test_overview_warning_is_visible_when_collapsed(self):
+        view = dashboard.overview("banner-warn", "Offline", "Missing readings", "<li>Note</li>")
+        self.assertIn("Missing readings", view.split("</details>")[1])
+        self.assertEqual(view.count("<details"), 1)
+
     def test_peak_boundaries_and_unknown_times(self):
         calls = [dict(self.call(t), cost=cost) for t, cost in
                  [(1, 10), (18000, 3), (18001, 5), (insights.WEEK+1, 7)]]

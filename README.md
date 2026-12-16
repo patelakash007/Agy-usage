@@ -48,7 +48,7 @@ Optional refresh flags:
 
 ## What the Dashboard Shows (7 Tabs + `All` View)
 
-1. **Overview** shows API-equivalent value, 30-day pace, reference limits, cache savings and when cumulative value reached the $20 comparison price. Peak bars compare your highest rolling five hours and seven days with each pool's reference limits. They use dated calls with known prices. Rolling windows can cross resets, so these percentages can differ from the live meter.
+1. **Overview** explains what drove the last seven days of API value. Paired bars compare seven 24-hour periods ending at the refresh time with the previous week. The report highlights concentrated usage, the effect of a single chat, and changes in your most-used model. Compare your busiest five hours within the week and your seven-day total with each pool's reference limits. Rolling periods can cross resets, so live quota can differ. The 30-day pace and lifetime cache savings are estimates at API prices. Expand the history panels for all-time peaks and cumulative value.
 2. **Week** compares the last seven days with the previous seven. A yellow segment highlights a main chat that contributed at least a quarter of a meaningful change (at least 3% and one cent). The comparison removes that same chat from both weeks and leaves helper activity in the remaining totals. Compare each model's speed, wait, tool use, cost and tokens alongside your daily and hourly patterns.
 3. **Models** shows where your API value went, thinking versus visible output, and how your pace might fit each model. The anonymous top five show elapsed time including breaks, total value and the most expensive rolling five hours in each chat's main pool.
 4. **Cache** shows when fresh input appeared and how much caching might change API value. After switches and zero-cache follow-ups, the reuse estimate counts at most the previous input size minus existing cache hits, capped at the current fresh input. Token counts can't prove the text matched. The 96%, 98% and 99% scenarios are hypothetical. Daily charts compare spending, cache hits and cost per million tokens.
@@ -75,7 +75,7 @@ Run `agy-watch status` for the last saved quota or `agy usage` for the live read
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`47` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`52` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

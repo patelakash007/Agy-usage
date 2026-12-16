@@ -125,6 +125,42 @@ def usage_peaks(calls, caps):
     return rows
 
 
+def overview_week(calls, prior, recent, now, caps, agg):
+    """Use equal rolling periods, including quiet days, even just after midnight."""
+    dated = [c for c in recent if c.get("timed") and c.get("known_price")]
+    first = next((c["ts"] for c in calls if c.get("timed")), now)
+    full_week = first <= now - WEEK
+    reliable = all(c.get("timed") and c.get("known_price") for c in prior + recent)
+    before = agg(prior) if reliable and first <= now - 2 * WEEK else None
+    totals = agg(recent)
+    impact = chat_contribution(prior, recent, before["cost"], totals["cost"]) if before else None
+    # Each pair ends at the same hour, seven days apart. Never use a file
+    # modification time to infer a day's activity or a five-hour peak.
+    days = []
+    if full_week and len(dated) == len(recent):
+        for i in range(7):
+            end = now - (6 - i) * DAY
+            current = sum(c["cost"] for c in recent if end-DAY < c["ts"] <= end)
+            previous = (sum(c["cost"] for c in prior if end-DAY-WEEK < c["ts"] <= end-WEEK)
+                        if before else None)
+            days.append((datetime.fromtimestamp(end).strftime("%a"), current, previous))
+    pools = []
+    for pool, name in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+        group = [c for c in dated if c["pool"] == pool]
+        if not group:
+            continue
+        burst, _ = peak_value(group, 5 * 3600)
+        pools.append(dict(pool=pool, name=name, cost=sum(c["cost"] for c in group),
+                          weekly=caps[pool + "_weekly"], burst=burst, short=caps[pool + "_5h"]))
+    pools.sort(key=lambda p: max(p["cost"]/p["weekly"], p["burst"]/p["short"]), reverse=True)
+    counts = defaultdict(int)
+    for c in recent:
+        counts[c["model"]] += 1
+    top = max(counts, key=counts.get, default=None)
+    return dict(pools=pools, full_week=full_week, excluded=len(recent)-len(dated),
+                totals=totals, before=before, days=days, impact=impact, top=top, count=counts.get(top, 0))
+
+
 def max_count(calls, seconds):
     left = peak = 0
     for right, call in enumerate(calls):
@@ -834,6 +870,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
 
     return dict(
         score=score,
+        overview=overview_week(calls, prior, recent, now, caps, agg),
         model_changes=model_changes,
         peaks=usage_peaks(calls, caps),
         week_viz=week_viz,
