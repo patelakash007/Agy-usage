@@ -228,7 +228,7 @@ th:first-child {z-index:2}
 .cache-bars {min-width:0}
 .up-row {margin-top:4px}
 .up-now strong {color:var(--ink)}
-.neo-svg {display:block;width:100%;height:auto;margin-top:10px;background:var(--wash);border:var(--edge);border-radius:6px;font-family:var(--mono)}
+.neo-svg {display:block;width:100%;max-width:680px;height:auto;margin:10px auto 0;background:var(--wash);border:var(--edge);border-radius:6px;font-family:var(--mono)}
 #limits>p {background:var(--paper);padding:10px 14px;border:var(--edge);border-radius:7px}
 
 code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);border-radius:4px;padding:2px 6px}
@@ -259,9 +259,10 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
   .wday-chart {gap:5px;padding:8px 6px 5px}
 }
 @media(max-width:355px){
-  nav.tabs {gap:4px}
-  nav.tabs label {font-size:10px;padding:4px 2px;gap:3px}
-  nav.tabs svg {width:12px;height:12px}
+  nav.tabs {gap:3px}
+  nav.tabs label {font-size:9.2px;padding:4px 2px;gap:2px}
+  nav.tabs label:first-child {flex:1.18 1 25%}
+  nav.tabs svg {width:11px;height:11px}
   .kpi-val {font-size:18px}
   .kpi-lbl {font-size:10px}
 }

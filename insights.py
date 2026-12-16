@@ -401,8 +401,11 @@ def speed_stats(calls):
             med_tps=statistics.median(c["out"] / c["gen_s"] for c in cs),
             med_turn=statistics.median(c["ttft_s"] + c["gen_s"] for c in cs),
         ))
-    models.sort(key=lambda r: (-r["med_tps"], -r["calls"]))
+    # Pick top 8 most-used models first, then rank those 8 fastest-to-slowest.
+    fastest = max(models, key=lambda r: (r["med_tps"], r["calls"])) if models else None
+    models.sort(key=lambda r: (-r["calls"], -r["med_tps"]))
     models = models[:8]
+    models.sort(key=lambda r: (-r["med_tps"], -r["calls"]))
 
     # Pick top model (most timed speed calls) so daily speed & context curves are apples-to-apples.
     top_model = max(by_m.items(), key=lambda kv: len(kv[1]))[0] if by_m else None
@@ -451,8 +454,10 @@ def speed_stats(calls):
             med_tps=statistics.median(c["out"] / c["gen_s"] for c in grp_sp) if grp_sp else 0.0,
         ))
 
-    warm = [c["ttft_s"] for c in ctx_src if (c["fresh_in"] + c["cache_read"]) > 0 and c["cache_read"] / (c["fresh_in"] + c["cache_read"]) >= 0.80]
-    cold = [c["ttft_s"] for c in ctx_src if (c["fresh_in"] + c["cache_read"]) > 0 and c["cache_read"] / (c["fresh_in"] + c["cache_read"]) < 0.20]
+    # Compare warm vs cold TTFT only on comparable larger turns (>=50K context) so tiny first turns don't skew it.
+    big_src = [c for c in ctx_src if (c["fresh_in"] + c["cache_read"]) >= 50_000]
+    warm = [c["ttft_s"] for c in big_src if c["cache_read"] / (c["fresh_in"] + c["cache_read"]) >= 0.80]
+    cold = [c["ttft_s"] for c in big_src if c["cache_read"] / (c["fresh_in"] + c["cache_read"]) < 0.20]
     cache_ttft = (
         dict(warm=statistics.median(warm), cold=statistics.median(cold), warm_n=len(warm), cold_n=len(cold))
         if len(warm) >= 5 and len(cold) >= 5 else None
@@ -464,8 +469,8 @@ def speed_stats(calls):
         med_ttft=statistics.median(ttfts),
         p90_ttft=_pct(ttfts, 0.90),
         med_tps=statistics.median(tps_vals) if tps_vals else 0.0,
-        fastest_tps=models[0]["med_tps"] if models else 0.0,
-        fastest_model=models[0]["model"] if models else "",
+        fastest_tps=fastest["med_tps"] if fastest else 0.0,
+        fastest_model=fastest["model"] if fastest else "",
         med_turn=statistics.median(turn_vals) if turn_vals else 0.0,
         ctx_ceilings=ctx_ceilings,
         models=models,

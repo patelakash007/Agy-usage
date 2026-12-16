@@ -920,7 +920,7 @@ def speed_section_visual(speed):
         ct = speed.get("cache_ttft")
         if ct:
             cache_note = (
-                f'<p class="kpi-sub" style="margin-top:8px"><strong>Cached vs. fresh start wait:</strong> '
+                f'<p class="kpi-sub" style="margin-top:8px"><strong>Cached vs. fresh start wait (≥50K context):</strong> '
                 f'Warm cached turns (≥80% hit) started in <strong>{ct["warm"]:.2f}s</strong> ({ct["warm_n"]:,} calls) vs. '
                 f'<strong>{ct["cold"]:.2f}s</strong> on cold uncached turns ({ct["cold_n"]:,} calls).</p>'
             )

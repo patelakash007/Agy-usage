@@ -776,3 +776,20 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIsNone(insights.tools_stats(None))
         self.assertIn("No timing data", dashboard.speed_section_visual(None))
         self.assertIn("No step or tool history", dashboard.tools_section_visual(None))
+
+        # Top-8 speed race prioritizes most-used models (a rare fast model must not evict top daily model).
+        many = []
+        for i in range(10):
+            # 10 distinct models: model 0 has 50 calls (slower), models 1..9 have 6 calls each (faster)
+            n_calls = 50 if i == 0 else 6
+            out_tok = 200 if i == 0 else 400 + i * 20
+            for j in range(n_calls):
+                rec = tracker._build_call_record(
+                    base_ts + j * 10, f"m{i}", False, f"Model {i}", f"model-{i}",
+                    {2: 1000, 5: 10000, 3: out_tok}, ttft_s=2.0, gen_s=1.0,
+                )
+                rec["timed"] = True
+                many.append(rec)
+        sp_many = insights.speed_stats(many)
+        self.assertIn("Model 0", [m["model"] for m in sp_many["models"]])
+        self.assertEqual(len(sp_many["models"]), 8)
