@@ -218,23 +218,46 @@ def repeated_shifts(points, caps, rate_id=None):
         samples = [p for p in points if p["pool"] == pool and (not rate_id or p["rate_id"] == rate_id)]
         if len(samples) < 2:
             continue
-        last_dir = _point_direction(samples[-1], caps)
+        dirs = [_point_direction(p, caps) for p in samples]
+        last_dir = dirs[-1]
         if last_dir in ("normal", "mixed"):
             continue
-        streak = 0
-        for p in reversed(samples):
-            if _point_direction(p, caps) == last_dir:
-                streak += 1
-            else:
-                break
-        if streak >= 2:
-            repeated[pool] = (last_dir, streak, samples[-1])
+        # Count consecutive checks matching either the exact direction OR the same side
+        # on 5h or weekly (e.g., 'lower' followed by 'lower_wk' still confirms a weekly cut).
+        best = None
+        candidates = (
+            ("lower", ("lower",)),
+            ("higher", ("higher",)),
+            ("lower_5h", ("lower", "lower_5h")),
+            ("lower_wk", ("lower", "lower_wk")),
+            ("higher_5h", ("higher", "higher_5h")),
+            ("higher_wk", ("higher", "higher_wk")),
+        )
+        for label, group in candidates:
+            if last_dir not in group:
+                continue
+            streak = 0
+            for d in reversed(dirs):
+                if d in group:
+                    streak += 1
+                else:
+                    break
+            if streak >= 2 and (best is None or streak > best[1]):
+                best = (label, streak, samples[-1])
+        if best:
+            repeated[pool] = best
     return repeated
 
 
 def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True, changes=()):
     """Return a calm plain-English (level, headline, detail) tuple for top-level summaries."""
     if not quota.get("ok"):
+        if quota.get("reason") == "schema":
+            return (
+                "warn",
+                "Live quota format changed",
+                "`agy usage --json` returned unexpected bucket names. Local stats still updated; update check_usage.py.",
+            )
         return (
             "warn",
             "Live quota unavailable",
@@ -261,11 +284,15 @@ def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True
         )
     if has_alert:
         joined = " ".join(changes).lower()
-        if any(k in joined for k in ("cli version", "models changed", "unpriced", "new quota pool", "reference rates changed")):
+        if any(k in joined for k in (
+            "cli version", "models changed", "unpriced", "new quota pool",
+            "reference rates changed", "cache hit", "cache rate",
+            "new model identifiers", "quota format",
+        )):
             return (
                 "info",
                 "Something changed — review the note below",
-                "CLI version, available models, or pricing setup updated since the previous check.",
+                "CLI version, available models, caching, or pricing setup updated since the previous check.",
             )
         return (
             "info",
@@ -297,12 +324,12 @@ def notice_summary(history):
     if not rows:
         return ""
     topics = {
-        "CLI or model updates": ("cli version", "models changed", "new model", "unpriced"),
+        "CLI or model updates": ("cli version", "models changed", "new model", "unpriced", "new quota pool", "quota format"),
         "Changes to reference rates": ("reference rates changed",),
         "Cache changes": ("cache hit", "cache rate", "cache drift"),
-        "Missing records": ("missing", "partial", "scan error"),
+        "Missing records": ("missing", "partial", "failed to open/read", "failed to decode"),
         "Resets or adjustments": ("early reset", "adjustment"),
-        "Limit or meter differences": ("drifted", "implied", "usually ", "quota dropped"),
+        "Limit or meter differences": ("implied", "usually ", "quota dropped", "stayed flat", "live meter dropped", "local cost fell"),
     }
     groups = {}
     for row in rows:
@@ -320,7 +347,8 @@ def notice_summary(history):
 def trend_html(points, caps, rate_id=None):
     out = ['<div class="grid-2">']
     for pool, name in (("gemini", "Gemini"), ("3p", "Claude &amp; GPT")):
-        samples = [p for p in points if p["pool"] == pool][-30:]
+        all_pool = [p for p in points if p["pool"] == pool]
+        samples = all_pool[-30:]
         out.append(f'<div class="card"><strong>{name}</strong>')
         if not samples:
             out.append('<p class="kpi-sub">Waiting for two checks with enough phone usage before either reset.</p></div>')
@@ -337,8 +365,10 @@ def trend_html(points, caps, rate_id=None):
                 status = "Latest check matches the reference."
             else:
                 status = "Latest check differs. No consistent shift yet."
+            med_5h = statistics.median(p["cap_5h"] for p in recent)
+            med_wk = statistics.median(p["cap_weekly"] for p in recent)
             out.append(f'<div class="impact"><strong>{normal} of {len(recent)} checks matched</strong>'
-                       f'<div>{status}</div><div class="kpi-sub">Current price set · median estimates below</div></div>')
+                       f'<div>{status}</div><div class="kpi-sub">Median ~${med_5h:.2f}/5h · ~${med_wk:.2f}/wk · brief meter lag explains most non-matches</div></div>')
         else:
             out.append('<p class="kpi-sub">Too few checks at current prices to establish a pattern.</p>')
         # Start a separate line for each contiguous pricing period.
@@ -411,7 +441,8 @@ def trend_html(points, caps, rate_id=None):
                 out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.8" fill="var(--paper)" stroke="var(--{color})" stroke-width="2.2">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
             out.append(f'{x_ticks}</svg>')
-        out.append(f'<div class="kpi-sub">{len(samples)} checks shown · last saved {escape(samples[-1]["end"][:16])}</div>'
+        shown_lbl = f"latest {len(samples)} of {len(all_pool)} checks" if len(all_pool) > len(samples) else f"{len(samples)} checks shown"
+        out.append(f'<div class="kpi-sub">{shown_lbl} · last saved {escape(samples[-1]["end"][:16])}</div>'
                    '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
                    '<thead><tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr></thead><tbody>')
         for s in reversed(samples):
@@ -522,7 +553,7 @@ def findings(stamp, version, quota, stats, rolling, start, history, changes, poi
         lines.append(f'| {label} | {stats[key]:,} | ${stats["cost_"+cost]:.2f} |')
     lines += [
         "",
-        f'Estimated cache savings: **${stats["cache_saved"]:.2f}**. '
+        f'Estimated cache savings: **${stats["cache_saved"]:,.2f}**. '
         f'Reference rates: [{rate}.json](archive/rates/{rate}.json). '
         "Open [the dashboard](report.html) for charts or [the guide](README.md) for commands.",
         "",

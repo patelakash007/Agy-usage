@@ -48,15 +48,15 @@ Optional refresh flags:
 
 ## What the Dashboard Shows (7 Tabs + `All` View)
 
-1. **Overview** explains what drove the last seven days of API value. Paired bars compare seven 24-hour periods ending at the refresh time with the previous week. The report highlights concentrated usage, the effect of a single chat, and changes in your most-used model. Compare your busiest five hours within the week and your seven-day total with each pool's reference limits. Rolling periods can cross resets, so live quota can differ. The 30-day pace and lifetime cache savings are estimates at API prices. Expand the history panels for all-time peaks and cumulative value.
-2. **Week** compares the last seven days with the previous seven. A yellow segment highlights a main chat that contributed at least a quarter of a meaningful change (at least 3% and one cent). The comparison removes that same chat from both weeks and leaves helper activity in the remaining totals. Compare each model's speed, wait, tool use, cost and tokens alongside your daily and hourly patterns.
-3. **Models** shows where your API value went, thinking versus visible output, and how your pace might fit each model. The anonymous top five show elapsed time including breaks, total value and the most expensive rolling five hours in each chat's main pool.
-4. **Cache** shows when fresh input appeared and how much caching might change API value. After switches and zero-cache follow-ups, the reuse estimate counts at most the previous input size minus existing cache hits, capped at the current fresh input. Token counts can't prove the text matched. The 96%, 98% and 99% scenarios are hypothetical. Daily charts compare spending, cache hits and cost per million tokens.
-5. **Speed** compares median wait before the first token, output tokens per second and full turn time. Speed and full turn time require a valid generation duration and at least 20 output tokens. The race ranks up to eight frequently used models. The trend and context charts focus on one model when enough data is available.
-6. **Tools** shows actions per turn, work per message, recorded step errors and tool duration. Task complexity affects these numbers. The Week tab compares timing and tool use only when each week has at least ten qualifying samples for that metric.
-7. **Limits** shows what your plan gives in observed API-equivalent value across 5-hour, weekly and 30-day allowances (`~$533/mo` combined), compares plan price against your 30-day pace and monthly ceiling (including subsidisation and allowance headroom), and verifies each pool's saved estimates against reference limits with match counts, typical medians and grouped notices.
+1. **Overview** — One-screen health check: live status banner, last 7 days API value + daily paired bars, **live quota left** (`%` remaining + reset timers), **all-time tokens processed** (cached / fresh / thinking / reply mix), 30-day pace & cache savings, recent peak pace vs. limits, most-used model snapshot, plus expandable peaks and cumulative value charts.
+2. **Week** — Prior 7 days vs. last 7 days side-by-side (highlighting single-chat spikes in yellow), same-model week-over-week metrics, plus all-time 24-hour rhythm, Mon–Sun rhythm, and main chats vs. subagents split.
+3. **Models** — How many typical, heavy, and marathon chats fit in your 5h & weekly limits, anonymous top-5 biggest chats, model spend donut, thinking vs. visible output split, single-model workload simulation, and full per-model table.
+4. **Cache** — Cache hit donut, higher-cache what-if scenarios, where fresh input came from, chat context depth, token volume vs. real cost split, daily spend + cache trend chart, and cost per 1M tokens over time.
+5. **Speed** — Median start wait (TTFT), output speed (`tok/s`), full turn time, model speed race, daily speed/TTFT trend, and how chat context size affects start wait.
+6. **Tools** — Tools per AI turn, turns & tools per message, step reliability, step breakdown bar, tool intensity by model, and daily tools/turn trend.
+7. **Limits** — What your plan gives in observed API-equivalent allowance (5h, weekly, 30-day), subsidisation & monthly headroom, pool verification charts with typical medians, and grouped saved notices.
 
-Run `agy-watch status` for the last saved quota or `agy usage` for the live reading.
+Run `agy-watch status` for your latest saved summary or `agy usage` for a live check.
 
 ## Cloud Agents, Resets & Single Glitches
 
@@ -73,9 +73,9 @@ Run `agy-watch status` for the last saved quota or `agy usage` for the live read
 - `check_usage.py` — Local Antigravity SQLite scanner, `agy usage --json` reader, and report orchestrator.
 - `records.py` — Atomic file/CSV persistence, daily-total preservation, comparable interval math, Cloud Agent guard, verdict engine, and `FINDINGS.md` generator.
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
-- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Refined Neobrutalism HTML, CSS, and inline SVG chart renderers.
+- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Sketchbook Neobrutalism Bento HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`53` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite.
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

@@ -1,5 +1,6 @@
 """Aggregate-only analysis for the local CLI report."""
 import json
+import re
 import statistics
 from collections import defaultdict
 from datetime import datetime
@@ -217,7 +218,7 @@ def workload(calls, days, caps, by_model, recent, now):
     body = table(["Model", "If used alone", "Last 7d", "Peak 5h", "Peak 7d", "Avg week", "Typical active day",
                   "Busiest day", "Calls / 5h", "Calls / week", "Avg call"], rows)
     body += ('<p class="kpi-sub">Simulates running every recorded call on one model at its average observed cost. '
-             'Above 100% exceeds that pool’s reference limit. Different models may take more or fewer calls for the same task.</p>')
+             'Above 100% exceeds that pool’s reference limit. Different models can carry different chat sizes and take more or fewer calls for the same task.</p>')
     chart = ""
     if top_strips:
         chart = ('<div class="row-between"><span class="kpi-sub">Your most-used models — if you ran all of last week’s calls on just one model:</span>'
@@ -308,47 +309,60 @@ def weekly_summary(calls, now, agg, prior=None, recent=None, complete=None):
 
 def chat_fit_stats(calls, caps):
     """Estimate how many typical, heavy, and biggest Gemini chats fit in 5h & weekly caps."""
-    by_cid = {}
+    by_cid = defaultdict(list)
     for c in calls:
         if c.get("is_sub") or c.get("pool") != "gemini":
             continue
-        cid = c["cid"]
-        cur = by_cid.get(cid)
-        if cur is None:
-            cur = {"gem_calls": 0, "gem_cost": 0.0}
-            by_cid[cid] = cur
-        cur["gem_calls"] += 1
-        cur["gem_cost"] += c["cost"]
-    costs = sorted(v["gem_cost"] for v in by_cid.values() if v["gem_calls"] >= 2 and v["gem_cost"] > 0)
-    if not costs:
+        by_cid[c["cid"]].append(c)
+    chats = []
+    for grp in by_cid.values():
+        if len(grp) < 2:
+            continue
+        tot = sum(c["cost"] for c in grp)
+        if tot <= 0:
+            continue
+        dated = sorted((c for c in grp if c.get("timed")), key=lambda c: c["ts"])
+        peak_5h = peak_value(dated, 5 * 3600)[0] if dated else tot
+        if peak_5h <= 0:
+            peak_5h = tot
+        chats.append((tot, peak_5h))
+    chats.sort(key=lambda item: item[0])
+    if not chats:
         return None
     g5, gw = caps["gemini_5h"], caps["gemini_weekly"]
-    if len(costs) == 1:
+    if len(chats) == 1:
+        tot, p5 = chats[0]
         tiers = [
-            dict(label="Your Gemini chat", sub="recorded", cost=costs[0],
-                 fit_5h=g5 / costs[0], fit_wk=gw / costs[0]),
+            dict(label="Your Gemini chat", sub="recorded", cost=tot,
+                 fit_5h=g5 / p5, fit_wk=gw / tot),
         ]
-    elif len(costs) == 2:
+    elif len(chats) == 2:
+        (t0, p0), (t1, p1) = chats[0], chats[1]
         tiers = [
-            dict(label="Smaller chat", sub="smaller", cost=costs[0],
-                 fit_5h=g5 / costs[0], fit_wk=gw / costs[0]),
-            dict(label="Biggest chat", sub="biggest ever", cost=costs[1],
-                 fit_5h=g5 / costs[1], fit_wk=gw / costs[1]),
+            dict(label="Smaller chat", sub="smaller", cost=t0,
+                 fit_5h=g5 / p0, fit_wk=gw / t0),
+            dict(label="Biggest chat", sub="biggest ever", cost=t1,
+                 fit_5h=g5 / p1, fit_wk=gw / t1),
         ]
     else:
-        median_c = statistics.median(costs)
-        heavy_idx = min(len(costs) - 2, max(1, int((len(costs) - 1) * 0.9)))
-        heavy_c = costs[heavy_idx]
-        marathon_c = costs[-1]
+        mid = len(chats) // 2
+        if len(chats) % 2 == 1:
+            med_t, med_p5 = chats[mid]
+        else:
+            med_t = (chats[mid - 1][0] + chats[mid][0]) / 2.0
+            med_p5 = (chats[mid - 1][1] + chats[mid][1]) / 2.0
+        heavy_idx = min(len(chats) - 2, max(1, int((len(chats) - 1) * 0.9)))
+        heavy_t, heavy_p5 = chats[heavy_idx]
+        mar_t, mar_p5 = chats[-1]
         tiers = [
-            dict(label="Typical chat", sub="median", cost=median_c,
-                 fit_5h=g5 / median_c, fit_wk=gw / median_c),
-            dict(label="Heavy chat", sub="top 10%", cost=heavy_c,
-                 fit_5h=g5 / heavy_c, fit_wk=gw / heavy_c),
-            dict(label="Marathon chat", sub="biggest ever", cost=marathon_c,
-                 fit_5h=g5 / marathon_c, fit_wk=gw / marathon_c),
+            dict(label="Typical chat", sub="median", cost=med_t,
+                 fit_5h=g5 / med_p5, fit_wk=gw / med_t),
+            dict(label="Heavy chat", sub="top 10%", cost=heavy_t,
+                 fit_5h=g5 / heavy_p5, fit_wk=gw / heavy_t),
+            dict(label="Marathon chat", sub="biggest ever", cost=mar_t,
+                 fit_5h=g5 / mar_p5, fit_wk=gw / mar_t),
         ]
-    return dict(chat_count=len(costs), g5=g5, gw=gw, tiers=tiers)
+    return dict(chat_count=len(chats), g5=g5, gw=gw, tiers=tiers)
 
 
 def top_chats_data(calls, caps, limit=5):
@@ -502,7 +516,6 @@ def speed_stats(calls):
             med_turn=statistics.median(c["ttft_s"] + c["gen_s"] for c in cs),
         ))
     # Pick top 8 most-used models first, then rank those 8 fastest-to-slowest.
-    fastest = max(models, key=lambda r: (r["med_tps"], r["calls"])) if models else None
     models.sort(key=lambda r: (-r["calls"], -r["med_tps"]))
     models = models[:8]
     models.sort(key=lambda r: (-r["med_tps"], -r["calls"]))
@@ -513,7 +526,7 @@ def speed_stats(calls):
     trend_label = top_model if (top_model and len(by_m[top_model]) >= 5) else "All models"
     by_day = defaultdict(list)
     for c in trend_src:
-        if c.get("ts"):
+        if c.get("timed", True) and c.get("ts"):
             ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
             day = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
             by_day[day].append(c)
@@ -545,7 +558,7 @@ def speed_stats(calls):
         grp = [c for c in ctx_src if lo <= (c["fresh_in"] + c["cache_read"]) < hi]
         if not grp:
             continue
-        grp_sp = [c for c in grp if c.get("gen_s") and 0.05 <= c["gen_s"] < 600.0 and c["out"] >= 20]
+        grp_sp = [c for c in grp if _has_speed(c)]
         by_context.append(dict(
             key=key,
             label=label,
@@ -569,8 +582,6 @@ def speed_stats(calls):
         med_ttft=statistics.median(ttfts),
         p90_ttft=_pct(ttfts, 0.90),
         med_tps=statistics.median(tps_vals) if tps_vals else 0.0,
-        fastest_tps=fastest["med_tps"] if fastest else 0.0,
-        fastest_model=fastest["model"] if fastest else "",
         med_turn=statistics.median(turn_vals) if turn_vals else 0.0,
         ctx_ceilings=ctx_ceilings,
         models=models,
@@ -807,9 +818,9 @@ def cache_panel(calls, stats, agg):
     return detail, facts
 
 
-def value_panel(days, stats, pace, caps, paid, fx):
-    lines = [f'Your 30-day pace is ${pace:.2f} at API rates ({pace/20:.1f}× the $20/mo reference plan).']
-    lines.append(f'Retained local usage (${stats["cost"]:.2f}) equals {stats["cost"]/20:.1f} months of a $20 plan at API rates.')
+def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0):
+    lines = [f'Your 30-day pace is ${pace:.2f} at API rates ({pace/plan_cost:.1f}× the ${plan_cost:g}/mo reference plan).']
+    lines.append(f'Retained local usage (${stats["cost"]:.2f}) equals {stats["cost"]/plan_cost:.1f} months of a ${plan_cost:g} plan at API rates.')
     if paid:
         lines.append(f'Against your ₹{paid:g} bill (at ₹{fx:g}/USD), that pace is {pace*fx/paid:.1f}× what you pay.')
     if stats["total"] and stats["cost"]:
@@ -823,6 +834,13 @@ def value_panel(days, stats, pace, caps, paid, fx):
     return text, lines
 
 
+def _match_pattern(pat, key):
+    return bool(re.search(
+        r"(?<![a-z0-9.])" + re.escape(pat) + r"(?![a-z0-9.]|-[0-9]|\s+[0-9]|-(?:pro|turbo|ultra|max|mini|lite)\b)",
+        key,
+    ))
+
+
 def repricing(calls, previous, rate, root):
     if not previous or previous == rate or not all(ch in "0123456789abcdef" for ch in previous):
         return ""
@@ -833,7 +851,7 @@ def repricing(calls, previous, rate, root):
     changes = defaultdict(float)
     for c in calls:
         key = (c["model"]+" "+c["slug"]).lower()
-        before = next((r for pat, r, _ in old["patterns"] if pat in key), None)
+        before = next((r for pat, r, _ in old["patterns"] if _match_pattern(pat, key)), None)
         if not before:
             before = old["exact"].get(c["slug"].lower(), [None])[0]
         if not before or not c["known_price"]:
@@ -847,7 +865,7 @@ def repricing(calls, previous, rate, root):
             f"across {len(changes)} models.")
 
 
-def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None):
+def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None, plan_cost=20.0):
     stats = agg(calls)
     prior, recent, complete, summary, _ = weekly(calls, now, agg)
     week_viz = weekly_summary(calls, now, agg, prior=prior, recent=recent, complete=complete)
@@ -861,7 +879,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     score, simulations = workload(calls, days, caps, by_model, recent, now)
     model_changes, shifts = model_tables(agg, prior, recent, complete, by_model, step_stats)
     cache, reuse = cache_panel(calls, stats, agg)
-    value, worth = value_panel(days, stats, pace, caps, paid, fx)
+    value, worth = value_panel(days, stats, pace, caps, paid, fx, plan_cost=plan_cost)
     facts = summary + worth + reuse + simulations + shifts[:3]
 
     recent_by_model = defaultdict(float)

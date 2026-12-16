@@ -40,7 +40,9 @@ HISTORY_CSV = os.path.join(OUT_DIR, "history.csv")
 REPORT_HTML = os.path.join(OUT_DIR, "report.html")
 AGY_DIR = os.path.expanduser("~/.gemini/antigravity-cli")
 
-# Reference caps from earlier local calibrations
+# Plan defaults & reference caps from earlier local calibrations
+PLAN_NAME = "Google AI Pro"
+PLAN_USD = 20.0
 CAPS = {
     "gemini_5h": 30.00,
     "gemini_weekly": 120.00,
@@ -107,19 +109,27 @@ MODEL_ENUM_FALLBACK = {
 }
 
 
+def _match_model_pattern(pat, key):
+    return bool(re.search(
+        r"(?<![a-z0-9.])" + re.escape(pat) + r"(?![a-z0-9.]|-[0-9]|\s+[0-9]|-(?:pro|turbo|ultra|max|mini|lite)\b)",
+        key,
+    ))
+
+
 def get_model_price_and_pool(label, slug):
     key = f"{label} {slug}".lower()
     for pat, rates, pool in MODEL_PRICES:
-        if pat.startswith("claude"):
-            if not re.search(r"\b" + re.escape(pat) + r"(?![\w.]|-[0-9])", key):
-                continue
-        if pat in key:
+        if _match_model_pattern(pat, key):
             return rates, pool, True
     slug_l = (slug or "").strip().lower()
     if slug_l in EXACT_SLUG_PRICES:
         rates, pool = EXACT_SLUG_PRICES[slug_l]
         return rates, pool, True
-    pool = "3p" if any(k in key for k in ("claude", "gpt", "opus", "sonnet", "haiku")) else "gemini"
+    is_3p = (
+        any(k in key for k in ("claude", "gpt", "opus", "sonnet", "haiku", "deepseek", "qwen", "llama", "mistral", "grok"))
+        or bool(re.search(r"\bo[134]\b", key))
+    )
+    pool = "3p" if is_3p else "gemini"
     return (3.00, 0.15, 15.00), pool, False
 
 
@@ -224,6 +234,8 @@ def get_live_quota():
         "gemini_models_desc": "",
         "3p_models_desc": "",
         "extra_groups": [],
+        "extra_pools": [],
+        "reason": "offline",
         "ok": False,
     }
     try:
@@ -239,32 +251,58 @@ def get_live_quota():
         payload = json.loads(raw[idx:])
         groups = payload.get("command", {}).get("data", {}).get("groups", [])
         readings = {}
+        tp_descs = []
         for g in groups:
             gname = g.get("name", "")
             gdesc = g.get("description", "")
             gname_l = gname.lower()
+            is_extra = False
             if "gemini" in gname_l:
                 data["gemini_models_desc"] = gdesc
             elif "claude" in gname_l or "gpt" in gname_l or "3p" in gname_l:
-                data["3p_models_desc"] = gdesc
+                if gdesc:
+                    tp_descs.append(gdesc)
             else:
+                is_extra = True
                 data["extra_groups"].append(gname)
+            extra_entry = {"name": gname, "rem_5h": None, "reset_5h": "", "rem_weekly": None, "reset_weekly": ""}
             for b in g.get("buckets", []):
                 bid = b.get("id", "")
                 key = bid.replace("-", "_")
-                if key not in CAPS:
-                    continue
                 raw_frac = b.get("remaining_fraction")
+                if key not in CAPS:
+                    if is_extra and not isinstance(raw_frac, bool) and raw_frac is not None:
+                        try:
+                            ef = float(raw_frac)
+                            if 0 <= ef <= 1:
+                                if "5h" in key or "short" in key:
+                                    extra_entry["rem_5h"], extra_entry["reset_5h"] = ef, b.get("reset_time") or ""
+                                elif "week" in key or "wk" in key:
+                                    extra_entry["rem_weekly"], extra_entry["reset_weekly"] = ef, b.get("reset_time") or ""
+                                elif extra_entry["rem_5h"] is None:
+                                    extra_entry["rem_5h"], extra_entry["reset_5h"] = ef, b.get("reset_time") or ""
+                        except (TypeError, ValueError):
+                            pass
+                    continue
                 if key in readings or isinstance(raw_frac, bool):
+                    data["reason"] = "schema"
                     return data
                 frac = float(raw_frac)
                 if not 0 <= frac <= 1:
+                    data["reason"] = "schema"
                     return data
                 readings[key] = frac
                 readings[key + "_reset"] = b.get("reset_time") or ""
+            if is_extra and (extra_entry["rem_5h"] is not None or extra_entry["rem_weekly"] is not None):
+                data["extra_pools"].append(extra_entry)
+        if tp_descs:
+            data["3p_models_desc"] = " · ".join(tp_descs)
         if CAPS.keys() <= readings.keys():
             data.update(readings)
+            data["reason"] = ""
             data["ok"] = True
+        elif groups:
+            data["reason"] = "schema"
     except Exception:
         pass
     return data
@@ -663,7 +701,7 @@ def fmt_reset(iso_str, now_ts, rem_frac=None):
     ts = parse_iso_utc(iso_str)
     if not ts:
         if rem_frac is not None and rem_frac >= 0.9999:
-            return "Full (idle)"
+            return "Full · idle"
         return "—"
     dt = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone()
     rem = max(0, int(ts - now_ts))
@@ -676,7 +714,7 @@ def fmt_reset(iso_str, now_ts, rem_frac=None):
         rel = f"in {hrs}h {mins}m"
     else:
         rel = f"in {mins}m"
-    return f"{dt.strftime('%b %d, %H:%M')} ({rel})"
+    return f"{dt.strftime('%b %d, %H:%M')} · {rel}"
 
 
 # --- History CSV Logging & Diff ---
@@ -947,13 +985,17 @@ def detect_changes(
     history=None,
     scan_diag=None,
     meta_error=None,
+    unknown_pools=None,
 ):
     notes = []
     has_alert = False
     quota_ok = bool(quota and quota.get("ok"))
 
     if not quota_ok:
-        notes.append("Live quota missing or incomplete (`agy usage --json` unavailable) — could not verify live caps.")
+        if quota and quota.get("reason") == "schema":
+            notes.append("Live quota format changed (`agy usage --json` returned unexpected bucket names) — update check_usage.py.")
+        else:
+            notes.append("Live quota missing or incomplete (`agy usage --json` unavailable) — could not verify live caps.")
         has_alert = True
     elif quota.get("extra_groups"):
         notes.append("New quota pool detected: " + ", ".join(quota["extra_groups"]))
@@ -1002,16 +1044,16 @@ def detect_changes(
             notes.append(f"{label} models changed ({'; '.join(parts) or 'description updated'})")
             has_alert = True
 
-    # Cache regression checks: rolling 7d (fast detection) + baseline drift (prevents boiling-frog dilution)
+    # Cache regression checks: alert only on drops (never false-alarm on improvements!)
     cur_7d_cache = _safe_float(cur.get("last_7d_cache_hit_pct"))
     prev_7d_cache = _safe_float(prev.get("last_7d_cache_hit_pct"))
     cur_life_cache = _safe_float(cur.get("lifetime_cache_hit_pct"))
     cur_7d_tok = _safe_float(cur.get("last_7d_tokens")) or 0.0
 
     if cur_7d_cache is not None and cur_7d_tok >= 1_000_000:
-        if prev_7d_cache is not None and abs(cur_7d_cache - prev_7d_cache) >= 5.0:
+        if prev_7d_cache is not None and (cur_7d_cache - prev_7d_cache) <= -5.0:
             notes.append(
-                f"Rolling 7d cache hit rate shifted by {cur_7d_cache - prev_7d_cache:+.2f} pts (now {cur_7d_cache:.1f}%)"
+                f"Rolling 7d cache hit rate dropped {cur_7d_cache - prev_7d_cache:+.2f} pts (now {cur_7d_cache:.1f}%)"
             )
             has_alert = True
         elif cur_life_cache is not None and (cur_life_cache - cur_7d_cache) >= 6.0:
@@ -1024,9 +1066,9 @@ def detect_changes(
     base_life_cache = _safe_float(baseline.get("lifetime_cache_hit_pct"))
     if cur_life_cache is not None and base_life_cache is not None:
         d_base = cur_life_cache - base_life_cache
-        if abs(d_base) >= 3.0:
+        if d_base <= -3.0:
             notes.append(
-                f"Lifetime cache hit rate drifted {d_base:+.2f} pts since baseline ({base_life_cache:.1f}% -> {cur_life_cache:.1f}%)"
+                f"Lifetime cache hit rate dropped {d_base:+.2f} pts since baseline ({base_life_cache:.1f}% -> {cur_life_cache:.1f}%)"
             )
             has_alert = True
 
@@ -1036,10 +1078,14 @@ def detect_changes(
         has_alert = True
         quota_ok = False
     if "partial" in (prev.get("quality"), cur.get("quality")):
-        notes.append("Skipping limit estimates because one scan was incomplete or used unknown prices.")
+        notes.append("Skipping limit estimates because one scan was incomplete or missing records.")
         quota_ok = False
     if quota_ok:
+        bad_pools = set(unknown_pools or ())
         for pool, label, display in (("gemini", "Gemini", "Gemini"), ("3p", "3P", "Claude & GPT")):
+            if pool in bad_pools:
+                notes.append(f"Skipping {display} limit estimates because an unpriced model was used in that pool.")
+                continue
             short, week = pool + "_5h", pool + "_weekly"
             def assess(start):
                 details = []
@@ -1114,8 +1160,9 @@ def render_html(
         if c.get("timed", True) and c.get("ts"):
             ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
             hour_counts[datetime.fromtimestamp(ts).astimezone().hour] += 1
+    wd_entries = all_day_items[:-1] if (daily_stats.get("today_excluded") and len(all_day_items) > 1) else all_day_items
     wd_costs, wd_calls, wd_days = [0.0] * 7, [0] * 7, [0] * 7
-    for day, d in all_day_items:
+    for day, d in wd_entries:
         wd = datetime.strptime(day, "%Y-%m-%d").weekday()
         wd_costs[wd] += d["cost"]
         wd_calls[wd] += d["calls"]
@@ -1130,7 +1177,7 @@ def render_html(
     speed_html = dashboard.speed_section_visual(analysis.get("speed") if analysis else None)
     tools_html = dashboard.tools_section_visual(analysis.get("tools") if analysis else None)
     plan_value_html = dashboard.plan_value_visual(
-        CAPS, monthly_pace_usd, monthly_pace_pools=monthly_pace_pools, paid_inr=paid_inr, fx=fx
+        CAPS, monthly_pace_usd, monthly_pace_pools=monthly_pace_pools, paid_inr=paid_inr, fx=fx, plan_cost=PLAN_USD
     )
     model_mix_items = [
         (mname, ms["cost"], ms["calls"], ms["thinking"], ms["visible"])
@@ -1144,7 +1191,7 @@ def render_html(
         analysis.get("cache_upside") if analysis else None, switch_note=switch_note
     )
     cum_chart_html = dashboard.cumulative_value_chart(
-        [(day, d["cost"]) for day, d in all_day_items], plan_cost=20.0
+        [(day, d["cost"]) for day, d in all_day_items], plan_cost=PLAN_USD
     )
 
     # Full Per-Model table rows (ALL models ever used, with 7-day spend included)
@@ -1217,36 +1264,46 @@ def render_html(
 </details>"""
 
     now_ts = now_dt.timestamp()
+    live_pools = [
+        {
+            "name": "Gemini",
+            "rem_5h": quota.get("gemini_5h"),
+            "reset_5h": fmt_reset(quota.get("gemini_5h_reset", ""), now_ts, quota.get("gemini_5h")),
+            "rem_weekly": quota.get("gemini_weekly"),
+            "reset_weekly": fmt_reset(quota.get("gemini_weekly_reset", ""), now_ts, quota.get("gemini_weekly")),
+        },
+        {
+            "name": "Claude & GPT",
+            "rem_5h": quota.get("3p_5h"),
+            "reset_5h": fmt_reset(quota.get("3p_5h_reset", ""), now_ts, quota.get("3p_5h")),
+            "rem_weekly": quota.get("3p_weekly"),
+            "reset_weekly": fmt_reset(quota.get("3p_weekly_reset", ""), now_ts, quota.get("3p_weekly")),
+        },
+    ]
+    for ep in quota.get("extra_pools") or ():
+        live_pools.append({
+            "name": ep["name"],
+            "rem_5h": ep.get("rem_5h"),
+            "reset_5h": fmt_reset(ep.get("reset_5h", ""), now_ts, ep.get("rem_5h")),
+            "rem_weekly": ep.get("rem_weekly"),
+            "reset_weekly": fmt_reset(ep.get("reset_weekly", ""), now_ts, ep.get("rem_weekly")),
+        })
     live_quota = {
         "ok": bool(quota.get("ok")),
-        "pools": [
-            {
-                "name": "Gemini",
-                "rem_5h": quota.get("gemini_5h"),
-                "reset_5h": fmt_reset(quota.get("gemini_5h_reset", ""), now_ts, quota.get("gemini_5h")),
-                "rem_weekly": quota.get("gemini_weekly"),
-                "reset_weekly": fmt_reset(quota.get("gemini_weekly_reset", ""), now_ts, quota.get("gemini_weekly")),
-            },
-            {
-                "name": "Claude & GPT",
-                "rem_5h": quota.get("3p_5h"),
-                "reset_5h": fmt_reset(quota.get("3p_5h_reset", ""), now_ts, quota.get("3p_5h")),
-                "rem_weekly": quota.get("3p_weekly"),
-                "reset_weekly": fmt_reset(quota.get("3p_weekly_reset", ""), now_ts, quota.get("3p_weekly")),
-            },
-        ],
+        "reason": quota.get("reason", ""),
+        "pools": live_pools,
     }
 
-    metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} helpers"
+    metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} subagents"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Antigravity — Usage Report</title>
-{dashboard.header("Google AI Pro", now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
+{dashboard.header(PLAN_NAME, now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
 {dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-{dashboard.overview_cards(analysis or {}, stats_all, monthly_pace_usd, paid_inr, fx, cum_chart_html, live_quota=live_quota)}
+{dashboard.overview_cards(analysis or {}, stats_all, monthly_pace_usd, paid_inr, fx, cum_chart_html, live_quota=live_quota, plan_cost=PLAN_USD)}
 </section>
 {dashboard.heading("changes", "This week & rhythm")}
 <div class="card">
@@ -1429,9 +1486,6 @@ def refresh():
 
     act_entries = [(ds, st) for ds, st in stats_cal_entries if st["calls"] > 0]
     cal_costs = [st["cost"] for _, st in stats_cal_entries] or [0.0]
-    cal_gem_costs = [st["gemini_cost"] for _, st in stats_cal_entries] or [0.0]
-    cal_toks = [st["total"] for _, st in stats_cal_entries] or [0]
-    cal_calls = [st["calls"] for _, st in stats_cal_entries] or [0]
     # Peak always checks all_cal_entries so a record-breaking day shows immediately
     peak_entry = max(all_cal_entries, key=lambda x: x[1]["cost"]) if all_cal_entries else (today_str, agg([]))
 
@@ -1440,13 +1494,9 @@ def refresh():
         "rest_days": len(stats_cal_entries) - len(act_entries),
         "today_excluded": today_excluded,
         "mean_cal_usd": statistics.mean(cal_costs),
-        "mean_cal_gem_usd": statistics.mean(cal_gem_costs),
         "med_cal_usd": statistics.median(cal_costs),
-        "med_cal_tok": statistics.median(cal_toks),
-        "med_cal_calls": statistics.median(cal_calls),
         "peak_day": peak_entry[0][5:],
         "peak_usd": peak_entry[1]["cost"],
-        "peak_tok": peak_entry[1]["total"],
     }
 
     row = {
@@ -1487,8 +1537,9 @@ def refresh():
     prev = history[-1] if history else None
     scan_ok = bool(db_count and calls and not scan_diag["row_errors"] and not scan_diag["db_errors"])
     dropped = bool(prev and len(calls) < (_safe_float(prev.get("lifetime_calls")) or 0))
+    unknown_pools = {c["pool"] for c in calls if not c.get("known_price")}
     row.update(rate_id=rate, source="manual",
-               quality="complete" if scan_ok and not dropped and not unknown_models else "partial")
+               quality="complete" if scan_ok and not dropped else "partial")
     ids = sorted({c["slug"] for c in calls if c["slug"]})
     row["model_ids"] = "|".join(ids)
     for pool in ("gemini","3p"):
@@ -1496,7 +1547,8 @@ def refresh():
         row[pool+"_cache_usd"] = f'{poolstats["cost_cache"]:.8f}'
         row[pool+"_discount_usd"] = f'{poolstats["cache_saved"]:.8f}'
     analysis = insights.analyze(calls,by_day,by_model,now_ts,agg,CAPS,monthly_pace_usd,
-                                args.paid_inr,args.inr_per_usd,step_stats=scan_diag.get("step_stats"))
+                                args.paid_inr,args.inr_per_usd,step_stats=scan_diag.get("step_stats"),
+                                plan_cost=PLAN_USD)
     will_log = (not args.no_log) and quota["ok"]
     changes, has_alert, verified = detect_changes(
         prev,
@@ -1507,6 +1559,7 @@ def refresh():
         history=history,
         scan_diag=scan_diag,
         meta_error=meta_error,
+        unknown_pools=unknown_pools,
     )
 
     if prev and prev.get("model_ids") and scan_ok:
@@ -1552,9 +1605,9 @@ def refresh():
         quota_glance = "**Quota left:** Unavailable (offline or CLI login issue)."
 
     cache_mult = (stats_all["cost_uncached"] / stats_all["cost"]) if stats_all["cost"] else 1.0
-    value_glance = (f"**Value & cache:** {fmt_num(stats_all['total'])} tokens · ${stats_all['cost']:.2f} API value "
-                    f"(${monthly_pace_usd:.0f}/mo pace = {monthly_pace_usd/20:.1f}× $20 plan) · "
-                    f"{stats_all['cache_hit_pct']:.1f}% cache saved ${stats_all['cache_saved']:.2f} ({cache_mult:.1f}× budget stretch)")
+    value_glance = (f"**Value & cache:** {fmt_num(stats_all['total'])} tokens · ${stats_all['cost']:,.2f} API value "
+                    f"(${monthly_pace_usd:,.0f}/mo pace = {monthly_pace_usd/PLAN_USD:.1f}× ${PLAN_USD:g} plan) · "
+                    f"{stats_all['cache_hit_pct']:.1f}% cache saved ${stats_all['cache_saved']:,.2f} ({cache_mult:.1f}× budget stretch)")
     if args.paid_inr and args.paid_inr > 0:
         value_glance += f" · {monthly_pace_usd * args.inr_per_usd / args.paid_inr:.1f}× ₹{args.paid_inr:g}"
 
@@ -1620,13 +1673,13 @@ def refresh():
     print(f"Status: {v_title}")
     print(f"  {v_detail}")
     if quota["ok"]:
-        print(f"Gemini (${g5_cap:g}/5h · ${gw_cap:g}/wk): {quota['gemini_5h']*100:.1f}% 5h ({fmt_reset(quota['gemini_5h_reset'], now_ts, quota['gemini_5h'])}) | {quota['gemini_weekly']*100:.1f}% wk ({fmt_reset(quota['gemini_weekly_reset'], now_ts, quota['gemini_weekly'])})")
-        print(f"3P    (~${p5_cap:.2f}/5h · ~${pw_cap:.2f}/wk): {quota['3p_5h']*100:.1f}% 5h ({fmt_reset(quota['3p_5h_reset'], now_ts, quota['3p_5h'])}) | {quota['3p_weekly']*100:.1f}% wk ({fmt_reset(quota['3p_weekly_reset'], now_ts, quota['3p_weekly'])})")
+        print(f"Gemini       (${g5_cap:g}/5h · ${gw_cap:g}/wk): {quota['gemini_5h']*100:.1f}% 5h ({fmt_reset(quota['gemini_5h_reset'], now_ts, quota['gemini_5h'])}) | {quota['gemini_weekly']*100:.1f}% wk ({fmt_reset(quota['gemini_weekly_reset'], now_ts, quota['gemini_weekly'])})")
+        print(f"Claude & GPT (~${p5_cap:.2f}/5h · ~${pw_cap:.2f}/wk): {quota['3p_5h']*100:.1f}% 5h ({fmt_reset(quota['3p_5h_reset'], now_ts, quota['3p_5h'])}) | {quota['3p_weekly']*100:.1f}% wk ({fmt_reset(quota['3p_weekly_reset'], now_ts, quota['3p_weekly'])})")
     else:
         print("Live quota: unavailable (skipped appending to history.csv)")
 
-    print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:.2f} API value · {stats_all['cache_hit_pct']:.1f}% cache (saved ${stats_all['cache_saved']:.2f}, {cache_mult:.1f}× stretch)")
-    print(f"Recent: 5h ${stats_5h['cost']:.2f} ({stats_5h['calls']} calls) | 7d ${stats_7d['cost']:.2f} ({stats_7d['calls']} calls) | 30d pace ${monthly_pace_usd:.0f}/mo ({monthly_pace_usd/20:.1f}× $20)")
+    print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% cache (saved ${stats_all['cache_saved']:,.2f}, {cache_mult:.1f}× stretch)")
+    print(f"Recent: 5h ${stats_5h['cost']:.2f} ({stats_5h['calls']} calls) | 7d ${stats_7d['cost']:.2f} ({stats_7d['calls']} calls) | 30d pace ${monthly_pace_usd:,.0f}/mo ({monthly_pace_usd/PLAN_USD:.1f}× ${PLAN_USD:g})")
 
     if analysis["summary"]:
         print("\nWhat changed:")

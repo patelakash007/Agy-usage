@@ -78,15 +78,33 @@ case "${1:-status}" in
   status)
     echo "Antigravity · Manual only"
     if [ -f "$root/FINDINGS.md" ]; then
-      if grep -q '<!-- end quick status -->' "$root/FINDINGS.md"; then
-        sed '/<!-- end quick status -->/,$d' "$root/FINDINGS.md"
-      else
-        sed '/^### What stands out/,$d' "$root/FINDINGS.md"
-      fi
+      python3 -B -c '
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+head = text.split("<!-- end quick status -->", 1)[0]
+in_glance = False
+for raw in head.splitlines():
+    ln = raw.strip()
+    if not ln or ln.startswith("# "):
+        continue
+    if ln.startswith("Updated "):
+        print(ln)
+        continue
+    if ln == "## At a glance":
+        in_glance = True
+        continue
+    if ln.startswith("## "):
+        in_glance = False
+        continue
+    if in_glance and ln.startswith("- "):
+        print("• " + re.sub(r"\*\*(.+?)\*\*", r"\1", ln[2:]))
+    elif ln.startswith("Reference limits:"):
+        print(ln)
+' "$root/FINDINGS.md"
     else
       echo "No saved summary yet. Run: agy-watch refresh"
     fi
-    echo "Update with agy-watch refresh · View charts with agy-watch open"
+    echo "Update: agy-watch refresh · Charts: agy-watch open"
     ;;
   help|--help|-h)
     echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] | publish | open]"

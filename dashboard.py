@@ -182,9 +182,14 @@ def week_limits(week):
     short = top["burst"]/top["short"] >= top["cost"]/top["weekly"]
     amount, limit = (top["burst"], top["short"]) if short else (top["cost"], top["weekly"])
     gap = limit - amount
-    distance = f'${abs(gap):.2f} {"below" if gap > 0 else "above"}' if abs(gap) >= 0.005 else 'right at'
-    headline = (f'{escape(top["name"])} was {distance} the {"5‑hour" if short else "weekly"} reference.'
-                if week["full_week"] and not week["excluded"] else 'Based on the available timed, priced calls.')
+    if gap < -0.005:
+        headline = (f'{escape(top["name"])} rolling {"5‑hour" if short else "7-day"} total was '
+                    f'${abs(gap):.2f} above the reference (crossed a reset).'
+                    if week["full_week"] and not week["excluded"] else 'Based on the available timed, priced calls.')
+    else:
+        distance = f'${gap:.2f} below' if gap >= 0.005 else 'right at'
+        headline = (f'{escape(top["name"])} was {distance} the {"5‑hour" if short else "weekly"} reference.'
+                    if week["full_week"] and not week["excluded"] else 'Based on the available timed, priced calls.')
     caveat = f' Excluded {week["excluded"]:,} calls missing times or prices.' if week["excluded"] else ''
     return ('<div class="card pace"><div class="kpi-lbl">Recent pace · up to 7 days</div>'
             f'<h3>{headline}</h3>{"".join(groups)}'
@@ -225,6 +230,14 @@ def live_quota_card(live_quota):
     if not live_quota:
         return ''
     if not live_quota.get("ok"):
+        if live_quota.get("reason") == "schema":
+            return (
+                '<div class="card live-quota">'
+                '<div class="row-between"><span class="kpi-lbl">Live quota left</span>'
+                '<span class="pill pill-primary">Format changed</span></div>'
+                '<h3>Live quota bucket names changed</h3>'
+                '<p class="kpi-sub"><code>agy usage --json</code> succeeded with a new format — update <code>check_usage.py</code>.</p></div>'
+            )
         return (
             '<div class="card live-quota">'
             '<div class="row-between"><span class="kpi-lbl">Live quota left</span>'
@@ -266,7 +279,7 @@ def live_quota_card(live_quota):
         low_pct = lowest[0] * 100.0
         headline = f'{escape(lowest[1])} is lowest: {low_pct:.1f}% left ({lowest[2]}).'
         pill_cls = 'pill-mint' if low_pct >= 50 else ('pill-sun' if low_pct >= 20 else 'pill-primary')
-        pill_txt = f'{low_pct:.0f}% lowest'
+        pill_txt = f'{low_pct:.1f}% lowest'
     else:
         headline = 'Live quota snapshot.'
         pill_cls, pill_txt = 'pill-blue', 'Live'
@@ -325,7 +338,7 @@ def tokens_card(stats, week=None):
     )
 
 
-def overview_cards(analysis, stats, pace, paid, fx, chart, live_quota=None):
+def overview_cards(analysis, stats, pace, paid, fx, chart, live_quota=None, plan_cost=20.0):
     week = analysis.get("overview")
     cards = []
     if week:
@@ -336,17 +349,17 @@ def overview_cards(analysis, stats, pace, paid, fx, chart, live_quota=None):
     tk = tokens_card(stats, week)
     if tk:
         cards.append(tk)
-    plan = f'{pace/20:.1f}× the $20 plan'
+    plan = f'{pace/plan_cost:.1f}× the ${plan_cost:g} plan'
     if paid:
         plan += f' · {pace*fx/paid:.1f}× your ₹{paid:g} bill at ₹{fx:g}/USD'
     cost = stats["cost"]
     stretch = stats["cost_uncached"]/cost if cost else 0
     value = (f'<div class="card plan-value"><div class="kpi-lbl">30-day pace · API value</div>'
              f'<div class="row-between"><strong class="plan-amount">${pace:,.0f}<span class="unit-sm">/mo</span></strong><span class="pill pill-mint">{plan}</span></div>'
-             f'<p class="kpi-sub"><strong>{stats["calls"]:,} calls</strong> · <strong>{_fmt_tok(stats["total"])}</strong> tokens · <strong>${cost:,.2f}</strong> total</p>'
-             f'<div class="quick-stats"><div><span>Input cached</span><b>{stats["cache_hit_pct"]:.1f}%</b></div>'
-             f'<div><span>Saved by cache</span><b>${stats["cache_saved"]:,.0f}</b></div></div>'
-             f'<p class="kpi-sub">Caching stretched your budget by <strong>{stretch:.1f}×</strong> vs. all-fresh input.</p></div>')
+             f'<p class="kpi-sub"><strong>${cost:,.2f}</strong> API-equivalent value across retained chats.</p>'
+             f'<div class="quick-stats"><div><span>Saved by cache</span><b>${stats["cache_saved"]:,.0f}</b></div>'
+             f'<div><span>Budget stretch</span><b>{stretch:.1f}×</b></div></div>'
+             f'<p class="kpi-sub">Prompt caching stretched your quota by <strong>{stretch:.1f}×</strong> vs. paying all-fresh rates.</p></div>')
     if not stats["calls"]:
         value = '<div class="card">Your 30-day pace and cache savings will appear after your first recorded calls.</div>'
     cards.append(value)
@@ -362,7 +375,7 @@ def overview_cards(analysis, stats, pace, paid, fx, chart, live_quota=None):
     if peaks:
         extras += f'<details><summary>All-time peaks by pool</summary>{peaks}</details>'
     if chart:
-        extras += f'<details><summary>Cumulative API value vs. $20</summary>{chart}</details>'
+        extras += f'<details><summary>Cumulative API value vs. ${plan_cost:g}</summary>{chart}</details>'
     return (f'<div class="summary-grid">{"".join(cards)}</div>'
             + (f'<div class="card overview-extra">{extras}</div>' if extras else ''))
 
@@ -404,7 +417,7 @@ def peak_visual(peaks):
             f'<strong>{ratio:.1%}</strong></div>'
             f'<div class="stack-bar stack-sm"><div style="width:{min(1,ratio):.2%};background:var(--{color})"></div></div>'
             f'<div class="kpi-sub">Ended {escape(p["end"])}</div></div>')
-    return ('<div class="card"><strong>How close did you come to the limits?</strong>'
+    return ('<div class="peak-box"><strong>How close did you come to the limits?</strong>'
             '<p class="kpi-sub">Highest API value in any rolling 5 hours or 7 days, compared with each reference limit. '
             'Only timed, priced calls on this device count. A peak can cross a reset, so the live meter may differ.</p>'
             f'<div class="peak-grid">{"".join(tiles)}</div></div>')
@@ -600,7 +613,7 @@ def subagent_split_visual(split):
         '<div class="viz-box">'
         '<div class="row-between"><strong>Main chats vs. subagents</strong>'
         f'<span class="pill pill-lav">{escape(pill)}</span></div>'
-        '<div class="kpi-sub">API-value share: your direct chats vs. helper subagents.</div>'
+        '<div class="kpi-sub">All-time API-value share: your direct chats vs. helper subagents.</div>'
         f'<div class="split-bar" style="margin-top:10px">{m_bar}{s_bar}</div>'
         '<div class="legend">'
         f'<span><span class="dot" style="background:var(--primary)"></span>Main chats: <strong>{mp:.1f}%</strong> · ${split["main_cost"]:.2f} ({split["main_calls"]:,} calls · {split["main_chats"]:,} chats)</span>'
@@ -698,11 +711,10 @@ def cache_upside_visual(upside, switch_note=''):
         if upside["overlap"]:
             extra += (
                 '<div class="impact"><strong>Could more input be reused?</strong>'
-                f'<div>After switches or follow-ups with no cache hits, up to {_fmt_tok(upside["overlap"])} fresh tokens '
-                'could fit within the previous input size, after allowing for cache hits.</div>'
-                f'<p>Reusing all of them would mean <strong>{upside["overlap_hit"]:.1f}%</strong> cache hits and '
-                f'<strong>${upside["overlap_value"]:.2f}</strong> less at API rates. New text needs a first read, '
-                'and counts alone can’t confirm what matched.</p></div>')
+                f'<div>After a model switch or cold start, up to {_fmt_tok(upside["overlap"])} fresh tokens '
+                'could have matched your earlier chat history.</div>'
+                f'<p>Reusing all of them would raise cache hits to <strong>{upside["overlap_hit"]:.1f}%</strong> and '
+                f'save up to <strong>${upside["overlap_value"]:.2f}</strong> at API rates (actual reuse depends on how much text stayed the same).</p></div>')
         miss_block = (
             '<div class="viz-sub">'
             f'<div class="row-between"><strong>When the {rem_pct:.1f}% fresh input appeared</strong></div>'
@@ -771,7 +783,7 @@ def hourly_rhythm(hours_counts, unit='calls'):
         '<div class="viz-box">'
         '<div class="row-between"><strong>When you use it (24-hour rhythm)</strong>'
         f'<span class="pill pill-primary">Peak {peak_h:02d}:00 ({peak_pct:.0f}%)</span></div>'
-        f'<div class="kpi-sub">Local clock · {total:,} {escape(unit)}</div>'
+        f'<div class="kpi-sub">All time · local clock · {total:,} {escape(unit)}</div>'
         f'<div class="hbar-chart" role="img" aria-label="Hourly activity across 24 hours">{"".join(bars)}</div>'
         '<div class="split-row">'
         f'<div class="split-bar">'
@@ -834,9 +846,9 @@ def weekday_rhythm(wd_costs, wd_calls, wd_days=None):
             f'<div class="wday-lbl">{nm}</div></div>'
         )
     sub = (
-        f'Average API value per day of week (adjusted for uneven weeks · {tot_calls:,} calls).'
+        f'All time · average API value per day of week (adjusted for uneven weeks · {tot_calls:,} calls).'
         if use_avg else
-        f'Total API value by weekday across your history ({tot_calls:,} calls).'
+        f'All time · total API value by weekday across your history ({tot_calls:,} calls).'
     )
     return (
         '<div class="viz-box">'
@@ -1205,7 +1217,7 @@ def speed_section_visual(speed):
         '<div class="fit-tile" style="--tile-top:var(--blue)">'
         '<div class="kpi-lbl">Wait to start (TTFT)</div>'
         f'<div class="kpi-val">{speed["med_ttft"]:.2f}s</div>'
-        f'<div class="kpi-sub">Median of {speed["n_calls"]:,} calls · p90 {speed["p90_ttft"]:.1f}s</div></div>'
+        f'<div class="kpi-sub">Median of {speed["n_calls"]:,} calls · 9 in 10 under {speed["p90_ttft"]:.1f}s</div></div>'
         '<div class="fit-tile" style="--tile-top:var(--mint)">'
         '<div class="kpi-lbl">Output speed</div>'
         f'<div class="kpi-val">{tps} <span class="unit-sm">tok/s</span></div>'
@@ -1213,7 +1225,7 @@ def speed_section_visual(speed):
         '<div class="fit-tile" style="--tile-top:var(--pink)">'
         '<div class="kpi-lbl">Full AI turn</div>'
         f'<div class="kpi-val">{duration}</div>'
-        f'<div class="kpi-sub">{speed["n_speed"]:,} measured calls{ceil_note}</div></div>'
+        f'<div class="kpi-sub">{speed["n_speed"]:,} measured calls</div></div>'
         '</div>'
     )
 
@@ -1295,8 +1307,15 @@ def speed_section_visual(speed):
             f'<rect x="{w-pr-76}" y="5.0" width="76" height="13" rx="3.5" fill="var(--mint)" stroke="#1a1815" stroke-width="1.3"/>'
             f'<text x="{w-pr-38}" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#1a1815">SPEED (TOK/S)</text>'
         )
-        first_d, last_d = tdays[0], tdays[-1]
-        pill = f'{first_d[2]:.0f} → {last_d[2]:.0f} tok/s · {first_d[1]:.1f}s → {last_d[1]:.1f}s TTFT'
+        if len(tdays) >= 6:
+            mid_lo_tps = sorted(x[2] for x in tdays[:3])[1]
+            mid_hi_tps = sorted(x[2] for x in tdays[-3:])[1]
+            mid_lo_tt = sorted(x[1] for x in tdays[:3])[1]
+            mid_hi_tt = sorted(x[1] for x in tdays[-3:])[1]
+            pill = f'3d med: {mid_lo_tps:.0f} → {mid_hi_tps:.0f} tok/s · {mid_lo_tt:.1f}s → {mid_hi_tt:.1f}s TTFT'
+        else:
+            first_d, last_d = tdays[0], tdays[-1]
+            pill = f'{first_d[2]:.0f} → {last_d[2]:.0f} tok/s · {first_d[1]:.1f}s → {last_d[1]:.1f}s TTFT'
         trend_card = (
             '<div class="card">'
             '<div class="row-between"><strong>Speed &amp; wait time over time</strong>'
@@ -1340,7 +1359,7 @@ def speed_section_visual(speed):
         ctx_card = (
             '<div class="card">'
             '<div class="row-between"><strong>Does bigger chat context slow down start time?</strong>'
-            f'<span class="pill pill-lav">{escape(speed["ctx_model"])}</span></div>'
+            f'<span class="pill pill-lav">{escape(speed["ctx_model"])}{ceil_note}</span></div>'
             '<div class="kpi-sub">Compares median wait before first token across small vs. huge chats on the same model.</div>'
             f'<div class="depth-list">{"".join(c_rows)}</div>{cache_note}</div>'
         )
@@ -1362,7 +1381,7 @@ def tools_section_visual(tools):
         '<div class="fit-tile" style="--tile-top:var(--lav)">'
         '<div class="kpi-lbl">Work per message</div>'
         f'<div class="kpi-val">{tools["turns_per_prompt"]:.1f}× <span class="unit-sm">turns</span></div>'
-        f'<div class="kpi-sub">{tools["tools_per_prompt"]:.1f} tools/prompt ({tools["user_prompts"]:,} messages)</div></div>'
+        f'<div class="kpi-sub">{tools["tools_per_prompt"]:.1f} tools/msg ({tools["user_prompts"]:,} messages)</div></div>'
         '<div class="fit-tile" style="--tile-top:var(--mint)">'
         '<div class="kpi-lbl">Step reliability</div>'
         f'<div class="kpi-val">{tools["success_pct"]:.1f}%</div>'
@@ -1387,7 +1406,7 @@ def tools_section_visual(tools):
         f'<span><span class="dot" style="background:{col}"></span>{lbl}: <strong>{cnt:,}</strong> ({cnt/tot*100:.0f}%)</span>'
         for lbl, cnt, col in parts if cnt > 0
     )
-    comp_pill = f'{tools["compactions"]:,} compactions · p90 tool {tools["p90_tool_s"]:.1f}s'
+    comp_pill = f'{tools["compactions"]:,} compactions · 9 in 10 tools under {tools["p90_tool_s"]:.1f}s'
     mix_block = (
         '<div class="viz-box">'
         '<div class="row-between"><strong>How every chat breaks down into steps</strong>'

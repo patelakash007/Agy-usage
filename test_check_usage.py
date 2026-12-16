@@ -31,6 +31,27 @@ class TrackerTests(unittest.TestCase):
             proc.returncode = 1
             self.assertFalse(read(buckets))
 
+            # Schema change vs offline + extra 3rd pool + split 3P group descriptions
+            proc.returncode = 0
+            proc.stdout = json.dumps({"command": {"data": {"groups": [
+                {"name": "Gemini", "description": "G1", "buckets": [{"id": "gemini-6h", "remaining_fraction": 0.5}]}
+            ]}}})
+            bad_schema = tracker.get_live_quota()
+            self.assertFalse(bad_schema["ok"])
+            self.assertEqual(bad_schema["reason"], "schema")
+
+            proc.stdout = json.dumps({"command": {"data": {"groups": [
+                {"name": "Gemini", "description": "Gem", "buckets": buckets[:2]},
+                {"name": "Claude", "description": "Opus", "buckets": buckets[2:3]},
+                {"name": "GPT", "description": "OSS", "buckets": buckets[3:4]},
+                {"name": "Video", "description": "Veo", "buckets": [{"id": "video-5h", "remaining_fraction": 0.75}]},
+            ]}}})
+            rich = tracker.get_live_quota()
+            self.assertTrue(rich["ok"])
+            self.assertEqual(rich["3p_models_desc"], "Opus · OSS")
+            self.assertEqual(rich["extra_groups"], ["Video"])
+            self.assertEqual(rich["extra_pools"][0]["rem_5h"], 0.75)
+
     def test_window_evidence(self):
         prev = dict(gemini_5h_reset="a", gemini_weekly_reset="b",
                     gemini_5h_rem=1, gemini_weekly_rem=1, lifetime_gemini_usd=0)
@@ -51,6 +72,10 @@ class TrackerTests(unittest.TestCase):
         for name, slug in tracker.MODEL_ENUM_FALLBACK.values():
             self.assertTrue(tracker.get_model_price_and_pool(name, slug)[2], name)
         for name in ("Claude Opus 6", "Claude Sonnet 5.50", "claude-opus-5-50"):
+            self.assertEqual(tracker.get_model_price_and_pool(name, "")[1:], ("3p", False))
+        for name in ("Gemini 4 Neon 2", "gemini-4-neon-pro", "gemini-3.8-flash-2"):
+            self.assertEqual(tracker.get_model_price_and_pool(name, "")[1:], ("gemini", False))
+        for name in ("gpt-oss-120b-turbo", "DeepSeek V4", "o3-mini"):
             self.assertEqual(tracker.get_model_price_and_pool(name, "")[1:], ("3p", False))
 
     def test_partial_split(self):

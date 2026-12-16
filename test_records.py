@@ -1013,3 +1013,86 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("8.50M", tk_html)
         self.assertIn("80%</strong> of output was thinking", tk_html)
         self.assertEqual(dashboard.tokens_card({"calls": 0, "total": 0}), "")
+
+    def test_v131_resilience_and_render_smoke(self):
+        from datetime import datetime
+        # 1. Cache improvement must NOT trigger false alert; cache drop MUST alert & get clean verdict
+        base = dict(gemini_5h_reset="a", gemini_weekly_reset="b", gemini_5h_rem=1.0, gemini_weekly_rem=1.0,
+                    lifetime_gemini_usd=0.0, lifetime_cache_hit_pct="90.00", last_7d_cache_hit_pct="90.00",
+                    last_7d_tokens=2_000_000)
+        better = dict(base, lifetime_cache_hit_pct="94.50", last_7d_cache_hit_pct="96.00")
+        notes_ok, alert_ok, _ = tracker.detect_changes(base, better, quota={"ok": True}, history=[base])
+        self.assertFalse(alert_ok)
+        self.assertNotIn("cache", " ".join(notes_ok).lower())
+
+        worse = dict(base, lifetime_cache_hit_pct="86.00", last_7d_cache_hit_pct="84.00")
+        notes_drop, alert_drop, _ = tracker.detect_changes(base, worse, quota={"ok": True}, history=[base])
+        self.assertTrue(alert_drop)
+        lvl, title, _ = records.verdict({"ok": True}, alert_drop, [], [], tracker.CAPS, changes=notes_drop)
+        self.assertEqual(lvl, "info")
+        self.assertIn("Something changed", title)
+
+        # 2. Unknown 3P model pauses only 3P; Gemini still verifies normally
+        prev = dict(gemini_5h_reset="a", gemini_weekly_reset="b", gemini_5h_rem=1.0, gemini_weekly_rem=1.0,
+                    lifetime_gemini_usd=0.0, quality="complete")
+        cur = dict(prev, gemini_5h_rem=0.9, gemini_weekly_rem=0.975, lifetime_gemini_usd=3.0)
+        notes_p, alert_p, ver_p = tracker.detect_changes(
+            prev, cur, unknown_models={"DeepSeek V4"}, quota={"ok": True}, unknown_pools={"3p"}
+        )
+        self.assertIn("Gemini", ver_p)
+        self.assertIn("Skipping Claude & GPT", " ".join(notes_p))
+
+        # 3. Compatible repeated_shifts streak (lower followed by lower_wk still triggers warning)
+        pts = [
+            dict(pool="gemini", rate_id="r1", cap_5h=27.0, cap_weekly=80.0, ratio=2.96, end="2026-12-16 01:00"),
+            dict(pool="gemini", rate_id="r1", cap_5h=29.0, cap_weekly=80.0, ratio=2.76, end="2026-12-16 05:00"),
+        ]
+        rep = records.repeated_shifts(pts, tracker.CAPS, "r1")
+        self.assertIn("gemini", rep)
+        self.assertEqual(rep["gemini"][1], 2)
+
+        # 4. Schema-change verdict is distinct from offline
+        lvl_s, title_s, _ = records.verdict({"ok": False, "reason": "schema"}, True, [], [], tracker.CAPS)
+        self.assertEqual(lvl_s, "warn")
+        self.assertIn("format changed", title_s)
+
+        # 5. notice_summary routes cache, missing DBs, and flat meters cleanly without double-filing cache as limit
+        ns = records.notice_summary([
+            {"timestamp_local": "2026-12-16 10:00", "alerts": "Lifetime cache hit rate dropped -3.50 pts"},
+            {"timestamp_local": "2026-12-16 11:00", "alerts": "Warning: 1 local conversation DB(s) failed to open/read."},
+            {"timestamp_local": "2026-12-16 12:00", "alerts": "Gemini meters stayed flat"},
+        ])
+        self.assertIn("Cache changes · 1 check", ns)
+        self.assertIn("Missing records · 1 check", ns)
+        self.assertIn("Limit or meter differences · 1 check", ns)
+        self.assertNotIn("Other notices", ns)
+
+        # 6. chat_fit_stats uses peak 5h burst for 5h fit on multi-day marathon chats
+        c_day1 = tracker._build_call_record(1_700_000_000, "m1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000000, 5: 0, 3: 500000})
+        c_day2 = tracker._build_call_record(1_700_000_000 + 86400, "m1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000000, 5: 0, 3: 500000})
+        c_day1["timed"] = c_day2["timed"] = True
+        fit = insights.chat_fit_stats([c_day1, c_day2], tracker.CAPS)
+        self.assertAlmostEqual(fit["tiers"][0]["fit_5h"], tracker.CAPS["gemini_5h"] / c_day1["cost"], places=2)
+        self.assertAlmostEqual(fit["tiers"][0]["fit_wk"], tracker.CAPS["gemini_weekly"] / (c_day1["cost"] + c_day2["cost"]), places=2)
+
+        # 7. End-to-end render_html smoke test
+        calls = [c_day1, c_day2]
+        stats = tracker.agg(calls)
+        by_day = {"2026-12-16": stats}
+        by_model = [("Gemini 4 Neon (High)", dict(stats, pool="gemini", known_price=True))]
+        quota = dict(ok=True, reason="", gemini_5h=0.5, gemini_5h_reset="", gemini_weekly=0.75, gemini_weekly_reset="",
+                     **{"3p_5h": 1.0, "3p_5h_reset": "", "3p_weekly": 0.8, "3p_weekly_reset": ""},
+                     extra_pools=[{"name": "Video", "rem_5h": 0.9, "reset_5h": "", "rem_weekly": None, "reset_weekly": ""}])
+        daily_stats = dict(active_days=1, rest_days=0, today_excluded=False, mean_cal_usd=stats["cost"],
+                           med_cal_usd=stats["cost"], peak_day="12-16", peak_usd=stats["cost"])
+        analysis = insights.analyze(calls, by_day, by_model, 1_700_090_000, tracker.agg, tracker.CAPS, 200.0, None, 85)
+        doc = tracker.render_html(
+            datetime(2026, 12, 16, 12, 0), "1.5.32", quota, stats, 200.0, 1, 0, by_model, by_day,
+            daily_stats, [], [], False, verified=["Gemini"], trends="", analysis=analysis, all_calls=calls,
+        )
+        self.assertNotIn("<script", doc.lower())
+        for sec in ("quota", "changes", "models", "value", "speed", "tools", "limits"):
+            self.assertIn(f'id="{sec}"', doc)
+        self.assertIn("Live quota left", doc)
+        self.assertIn("Tokens processed", doc)
+        self.assertIn("Video", doc)
