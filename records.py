@@ -310,8 +310,8 @@ def trend_html(points, caps):
             ref = caps[pool+"_"+key]
             values = [s["cap_"+key] for s in samples]
             high = max(ref*1.3, max(values)*1.12, 1.0)
-            w, h = 320, 110
-            pl, pr, pt, pb = 38, 12, 12, 14
+            w, h = 320, 124
+            pl, pr, pt, pb = 42, 12, 12, 22
             pw, ph = w - pl - pr, h - pt - pb
             y = lambda v: pt + ph * (1.0 - v / high)
             xs = [pl + pw / 2.0] if len(values) == 1 else [pl + pw * i / (len(values) - 1) for i in range(len(values))]
@@ -319,13 +319,30 @@ def trend_html(points, caps):
             band_bot = min(pt + ph, y(ref * 0.85))
             ref_y = y(ref)
             ref_lbl = f"${ref:g}"
+            high_lbl = f"${high:.0f}" if high >= 10 else f"${high:.2f}"
+            top_tick = (
+                f'<text x="{pl-5}" y="{pt+3:.1f}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">{high_lbl}</text>'
+                if abs(pt - ref_y) >= 12 else ''
+            )
+            bot_tick = (
+                f'<text x="{pl-5}" y="{pt+ph+3:.1f}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">$0</text>'
+                if abs((pt + ph) - ref_y) >= 12 else ''
+            )
+            if len(samples) == 1:
+                x_ticks = f'<text x="{xs[0]:.1f}" y="{h-6}" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--muted)">{escape(samples[0]["end"][5:10])}</text>'
+            else:
+                x_ticks = (
+                    f'<text x="{xs[0]:.1f}" y="{h-6}" text-anchor="start" font-size="8.5" font-weight="700" fill="var(--muted)">{escape(samples[0]["end"][5:10])}</text>'
+                    f'<text x="{xs[-1]:.1f}" y="{h-6}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">{escape(samples[-1]["end"][5:10])}</text>'
+                )
 
             out.append(f'<div class="row-between" style="margin-top:10px"><strong>{title} · ${values[-1]:.2f}</strong>'
                        f'<span class="pill pill-sun">Ref {ref_lbl}</span></div>'
                        f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{title} estimated caps">'
                        f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".24"/>'
+                       f'<line x1="{pl}" y1="{pt:.1f}" x2="{w-pr}" y2="{pt:.1f}" stroke="var(--muted)" stroke-opacity=".25" stroke-dasharray="3 3"/>'
                        f'<line x1="{pl}" y1="{pt+ph:.1f}" x2="{w-pr}" y2="{pt+ph:.1f}" stroke="var(--muted)" stroke-opacity=".35"/>'
-                       f'<text x="{pl-5}" y="{pt+ph+3:.1f}" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--muted)">$0</text>'
+                       f'{top_tick}{bot_tick}'
                        f'<text x="{pl-5}" y="{ref_y+3:.1f}" text-anchor="end" font-size="8.5" font-weight="800" fill="var(--ink)">{ref_lbl}</text>'
                        f'<path d="M{pl} {ref_y:.1f} H{w-pr}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/>')
             for run in runs:
@@ -339,7 +356,7 @@ def trend_html(points, caps):
             for x,v,s in zip(xs, values, samples):
                 out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.8" fill="var(--paper)" stroke="var(--{color})" stroke-width="2.2">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
-            out.append('</svg>')
+            out.append(f'{x_ticks}</svg>')
         out.append(f'<div class="kpi-sub">{len(samples)} comparable checks · latest {escape(samples[-1]["end"][:16])}</div>'
                    '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
                    '<tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr>')

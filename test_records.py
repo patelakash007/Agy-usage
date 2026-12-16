@@ -540,3 +540,50 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("Best $0.50", eff_html)
         self.assertEqual(dashboard.daily_spend_cache_chart([]), "")
         self.assertEqual(dashboard.cost_efficiency_chart(days[:1]), "")
+
+    def test_v041_chart_polish_and_edge_cases(self):
+        import dashboard
+        # 1. Cumulative chart honors plan_cost in title and paints PLAN pill after polyline.
+        cum_html = dashboard.cumulative_value_chart([("2026-12-01", 30.0), ("2026-12-02", 80.0)], plan_cost=40.0)
+        self.assertIn("vs. $40/mo plan", cum_html)
+        self.assertGreater(cum_html.index("$40 PLAN"), cum_html.index("<polyline"))
+
+        # 2. 14-day spend/cache chart avoids adjacent last-2 X labels and paints CAP pill on top.
+        days14 = [
+            (f"2026-12-{d:02d}", {"cost": 12.0 + (d % 4), "total": 20_000_000, "calls": 100, "cache_hit_pct": 90.0 + (d % 5)})
+            for d in range(1, 15)
+        ]
+        dsc14 = dashboard.daily_spend_cache_chart(days14, daily_budget=17.14)
+        self.assertIn(">12-14</text>", dsc14)
+        self.assertNotIn(">12-13</text>", dsc14)
+        self.assertGreater(dsc14.index("$17/D CAP"), dsc14.rindex("<polyline"))
+
+        # 3. Cost efficiency chart paints AVG pill after polyline.
+        eff = dashboard.cost_efficiency_chart(days14)
+        self.assertGreater(eff.index("AVG $"), eff.index("<polyline"))
+
+        # 4. Weekday chart distinguishes tiny sub-$1 spend from $0.
+        wd = dashboard.weekday_rhythm([0.0, 0.30, 12.0, 0.0, 5.0, 0.0, 0.0], [0, 3, 120, 0, 50, 0, 0])
+        self.assertIn(">&lt;$1</div>", wd)
+        self.assertIn(">$0</div>", wd)
+
+        # 5. Model mix: 5 models shown directly (no "Other (1)"); singular wording; zero-thinking omits empty bar.
+        five = [(f"M{i}", 10.0 - i, 10, 0, 100) for i in range(5)]
+        mix5 = dashboard.model_mix_visual(five, sum(x[1] for x in five), 50)
+        self.assertIn("M4", mix5)
+        self.assertNotIn("Other (1)", mix5)
+        mix1 = dashboard.model_mix_visual([("Solo", 5.0, 1, 0, 100)], 5.0, 1)
+        self.assertIn("1 model · 1 call", mix1)
+        self.assertNotIn("width:0.0%;background:var(--purple)", mix1)
+
+        # 6. trend_html outlier suppresses colliding $0 tick, shows date ticks, preserves polyline count.
+        p1 = dict(pool="gemini", end="2026-12-01 10:00", rate_id="r1", cap_5h=500.0, cap_weekly=120.0, ratio=4.0)
+        p2 = dict(pool="gemini", end="2026-12-15 10:00", rate_id="r1", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
+        th = records.trend_html([p1, p2], tracker.CAPS)
+        self.assertEqual(th.count("<polyline"), 2)
+        self.assertIn(">12-01</text>", th)
+        self.assertIn(">12-15</text>", th)
+        # In the 5h chart (first svg), $0 is suppressed because ref ($30) sits near bottom of $560 scale.
+        first_svg = th.split("</svg>")[0]
+        self.assertNotIn(">$0</text>", first_svg)
+        self.assertIn(">$30</text>", first_svg)

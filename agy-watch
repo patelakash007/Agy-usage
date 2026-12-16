@@ -42,7 +42,9 @@ case "${1:-status}" in
       fi
     done
     if [ -f "$root/examples/FINDINGS.md" ]; then
-      sed 's|(README\.md)|(../README.md)|g' "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
+      sed -e 's|(README\.md)|(../README.md)|g' \
+          -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
+          "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
       mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"
     fi
     cd "$root"

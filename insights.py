@@ -83,7 +83,7 @@ def weekly(calls, now, agg):
     recent = [c for c in calls if now-WEEK < c["ts"] <= now]
     prior = [c for c in calls if now-2*WEEK < c["ts"] <= now-WEEK]
     complete = bool(calls and calls[0]["ts"] <= now-2*WEEK)
-    rows, facts = [], []
+    facts = []
     for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
         a, b = [agg([c for c in group if c["pool"] == pool]) for group in (prior, recent)]
         if not complete:
@@ -92,13 +92,8 @@ def weekly(calls, now, agg):
         if not a["calls"] or not b["calls"]:
             facts.append(f'{label} local usage went from ${a["cost"]:.2f} to ${b["cost"]:.2f} (one week had no recorded calls).')
             continue
-        parts = drivers(a, b)
         facts.append(_describe_shift(a, b, label))
-        rows.extend([label, name, f"{v:+.2f}"] for name, v in parts)
-    detail = table(["Pool", "Source of change", "USD change"], rows)
-    detail += ('<p class="kpi-sub">Compares the last 7 days with the preceding 7 days. '
-               'A change in local spend comes from your call count, task size, model mix, or thinking length — it does not mean your limits changed.</p>')
-    return prior, recent, complete, facts, detail
+    return prior, recent, complete, facts, ""
 
 
 def max_count(calls, seconds):

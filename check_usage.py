@@ -280,16 +280,10 @@ def load_conversation_meta():
         return meta, meta_error
     try:
         with closing(sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)) as conn:
-            for cid, title, pid, depth, aname, lmt in conn.execute(
-                "SELECT conversation_id, title, parent_conversation_id, nesting_depth, agent_name, last_modified_time FROM conversation_summaries"
+            for cid, pid in conn.execute(
+                "SELECT conversation_id, parent_conversation_id FROM conversation_summaries"
             ):
-                meta[cid] = {
-                    "title": title or "",
-                    "parent_id": pid or "",
-                    "nesting_depth": int(depth or 0),
-                    "agent_name": aname or "",
-                    "last_modified": lmt or "",
-                }
+                meta[cid] = {"parent_id": pid or ""}
     except Exception as e:
         meta_error = str(e)
     return meta, meta_error

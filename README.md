@@ -9,13 +9,7 @@ A zero-dependency, offline-first usage, quota, cache, and API-value tracker for 
 
 ---
 
-## Preview (Mobile Light & Dark Mode)
-
-<p align="center">
-  <img src="examples/preview-light.png" alt="Antigravity Neobrutalism Dashboard — Light Mode" width="320" />
-  &nbsp;&nbsp;
-  <img src="examples/preview-dark.png" alt="Antigravity Neobrutalism Dashboard — Dark Mode" width="320" />
-</p>
+## Live Demo & Public Samples
 
 > **Live interactive demo:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/)
 >
@@ -79,9 +73,9 @@ Optional refresh flags:
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
 - `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`35` tests).
+- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite (`36` tests).
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
-- `index.html`, `examples/` — Real public sample dashboard, findings, CSVs, and phone screenshots (hosted on GitHub Pages).
+- `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 
 ---
 

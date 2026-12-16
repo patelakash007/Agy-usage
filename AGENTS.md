@@ -7,13 +7,13 @@ Read this before working on `Agy-usage`.
 - **How to work with the user:** Explain things plainly, directly, and simply (avoid technical jargon). If a requirement is genuinely ambiguous, **ask the user** rather than guessing or over-engineering.
 
 ## What shouldn't change
-- **Manual-only & lightweight:** Built for a phone running Termux — no background processes, no cron jobs, no heavy tools/frameworks, pure Python standard library, and offline HTML.
+- **Manual-only & lightweight:** Built for a phone running Termux — no background processes, no cron jobs, no heavy tools/frameworks, pure Python standard library, zero JavaScript, and offline HTML.
 - **Honest & neutral:** Measure with public API list prices (don't hardcode hidden multipliers or favorite models). Never store chat prompts, replies, or conversation text.
 - **Safe data & calm math:** Keep `history.csv`, `daily_history.csv`, `cap_history.csv`, `archive/`, and personal notes in `FINDINGS.md` intact. Keep Cloud Agent, reset, and repeated-shift quota logic calm and accurate.
 - **Keep tests passing:** Run `python3 -B -m unittest -v` before committing or pushing.
 
 ## Current setup (can change when asked)
-- **Dashboard:** Mobile-first Neobrutalism HTML (`check_usage.py:render_html`, `dashboard.py`, `style.css`, `mascot.svg`) with 5 sections, inline SVG/CSS visuals, automatic light + dark mode, and flat `<details>` (no nesting).
+- **Dashboard:** Mobile-first Neobrutalism Bento HTML (`check_usage.py:render_html`, `dashboard.py`, `style.css`, `mascot.svg`) with 5 pure-CSS tabs + `All` view (zero JavaScript), inline SVG/CSS visuals, automatic light + dark mode, and flat `<details>` (no nesting).
 - **Commands:** `agy-watch` (`status`, `refresh`, `publish`, `open`). Local runtime CSVs/HTML stay gitignored; use `agy-watch refresh --no-log` when previewing UI tweaks locally so you don't pollute saved history, and only run `agy-watch publish` (which commits only `examples/` and pushes to update GitHub Pages) when asked.
 - **CLI & models:** Pricing lives in `MODEL_PRICES` (`check_usage.py`); unknown models flag calmly without crashing. If asked to live-check caps, a single tiny `"OK"` prompt per model sequentially is enough (`agy usage --json` has float precision).
 
