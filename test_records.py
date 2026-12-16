@@ -587,3 +587,57 @@ class QuotaRegressionTests(unittest.TestCase):
         first_svg = th.split("</svg>")[0]
         self.assertNotIn(">$0</text>", first_svg)
         self.assertIn(">$30</text>", first_svg)
+
+    def test_v05_insights_and_trim(self):
+        import dashboard
+        c_q = tracker._build_call_record(1700000000, "secret-cid-1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 10000, 5: 10000, 3: 500})
+        c_m = tracker._build_call_record(1700000100, "secret-cid-2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 10000, 5: 60000, 3: 1000})
+        c_d = tracker._build_call_record(1700000200, "secret-cid-2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 10000, 5: 130000, 3: 2000})
+        c_x = tracker._build_call_record(1700000300, "secret-cid-3", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 20000, 5: 250000, 3: 5000})
+        c_sub = tracker._build_call_record(1700000400, "secret-sub-1", True, "Gemini 4 Hydrogen (High)", "gemini-4-hydrogen", {2: 5000, 5: 20000, 3: 1000})
+        calls = [c_q, c_m, c_d, c_x, c_sub]
+        for c in calls:
+            c["timed"] = True
+
+        # Top chats: excludes subagents, never leaks conversation IDs.
+        tc = insights.top_chats_data(calls, tracker.CAPS)
+        self.assertEqual(tc["total_chats"], 3)
+        self.assertEqual(len(tc["rows"]), 3)
+        tc_html = dashboard.top_chats_visual(tc)
+        self.assertIn("Your biggest chats (anonymous)", tc_html)
+        self.assertNotIn("secret-cid", tc_html)
+        self.assertNotIn("secret-sub", tc_html)
+
+        # Subagent split: main + subagent counts & clean 0-subagent handling.
+        sp = insights.subagent_split_data(calls)
+        self.assertEqual((sp["main_calls"], sp["sub_calls"]), (4, 1))
+        sp_html = dashboard.subagent_split_visual(sp)
+        self.assertIn("Main chats vs. subagents", sp_html)
+        sp_main_only = dashboard.subagent_split_visual(insights.subagent_split_data([c_q]))
+        self.assertIn("Main chats only", sp_main_only)
+        self.assertNotIn("background:var(--lav)\"></div>", sp_main_only)
+
+        # Context depth: all 4 buckets populated, peak >= 270k.
+        cd = insights.context_depth_data(calls)
+        self.assertEqual([t["calls"] for t in cd["tiers"]], [2, 1, 1, 1])
+        self.assertEqual(cd["peak_ctx"], 270000)
+        cd_html = dashboard.context_depth_visual(cd)
+        self.assertIn("How deep your chats get", cd_html)
+        self.assertIn("Peak 270.0K", cd_html)
+
+        # Tab 4 trimming: duplicate cache table & extra month/week dropdowns removed.
+        cache_html, _ = insights.cache_panel(calls, tracker.agg(calls), tracker.agg)
+        self.assertNotIn("What if my cache hit rate changed?", cache_html)
+        self.assertIn("Cache reuse after breaks", cache_html)
+        val_html, _ = insights.value_panel({"2026-12-16": tracker.agg(calls)}, tracker.agg(calls), 100.0, tracker.CAPS, None, 85)
+        self.assertIn("Daily totals", val_html)
+        self.assertNotIn("Totals by month", val_html)
+        self.assertNotIn("Totals by week", val_html)
+
+        # Empty-input safety
+        self.assertIsNone(insights.top_chats_data([], tracker.CAPS))
+        self.assertIsNone(insights.subagent_split_data([]))
+        self.assertIsNone(insights.context_depth_data([]))
+        self.assertEqual(dashboard.top_chats_visual(None), "")
+        self.assertEqual(dashboard.subagent_split_visual(None), "")
+        self.assertEqual(dashboard.context_depth_visual(None), "")

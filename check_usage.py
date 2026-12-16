@@ -1060,6 +1060,9 @@ def render_html(
     weekday_html = dashboard.weekday_rhythm(wd_costs, wd_calls)
     weekly_viz_html = dashboard.weekly_visual(analysis.get("week_viz") if analysis else None)
     chat_fit_html = dashboard.chat_fit_visual(analysis.get("chat_fit") if analysis else None)
+    top_chats_html = dashboard.top_chats_visual(analysis.get("top_chats") if analysis else None)
+    sub_split_html = dashboard.subagent_split_visual(analysis.get("sub_split") if analysis else None)
+    ctx_depth_html = dashboard.context_depth_visual(analysis.get("ctx_depth") if analysis else None)
     model_mix_items = [
         (mname, ms["cost"], ms["calls"], ms["thinking"], ms["visible"])
         for mname, ms in by_model
@@ -1123,7 +1126,7 @@ def render_html(
     wc_think = stats_all["cost_thinking"] / c_tot * 100.0
     wc_vis = stats_all["cost_visible"] / c_tot * 100.0
 
-    s7_pool_note = f"${stats_7d['gemini_cost']:.2f} Gemini + ${stats_7d['3p_cost']:.2f} Claude &amp; GPT" if stats_7d["3p_cost"] >= 0.01 else f"${stats_7d['gemini_cost']:.2f} Gemini"
+    cache_stretch = stats_all["cost_uncached"] / stats_all["cost"] if stats_all["cost"] > 0 else 1.0
     partial_sub = " · averages exclude partial today" if daily_stats.get("today_excluded") else ""
 
     shift_fold = analysis.get("shift_fold", "") if analysis else ""
@@ -1178,10 +1181,10 @@ def render_html(
     <div class="kpi-val">{fmt_cap(g5_cap)} / {fmt_cap(gw_cap)}</div>
     <div class="kpi-sub">Gemini 5h / wk · Claude &amp; GPT {fmt_cap(p5_cap)} / {fmt_cap(pw_cap)}</div>
   </div>
-  <div class="card b-span-3 b-week">
-    <div class="kpi-lbl">Last 7 Days</div>
-    <div class="kpi-val">${stats_7d['cost']:.2f}</div>
-    <div class="kpi-sub">{s7_pool_note} · Peak 7d: ${peak_7d['cost']:.2f} ({peak_7d['cost']/gw_cap*100:.0f}%)</div>
+  <div class="card b-span-3 b-cache">
+    <div class="row-between"><div class="kpi-lbl">Input Cache</div><span class="pill pill-sun">{cache_stretch:.1f}× stretch</span></div>
+    <div class="kpi-val">{stats_all['cache_hit_pct']:.1f}%</div>
+    <div class="kpi-sub">Saved ${stats_all['cache_saved']:,.0f} vs uncached · {fmt_num(stats_all['cache_read'])} cached tok</div>
   </div>
 </div>
 {f'<div class="card">{cum_chart_html}</div>' if cum_chart_html else ''}
@@ -1194,10 +1197,12 @@ def render_html(
 </div>
 {f'<div class="card">{hourly_html}</div>' if hourly_html else ''}
 {f'<div class="card">{weekday_html}</div>' if weekday_html else ''}
+{f'<div class="card">{sub_split_html}</div>' if sub_split_html else ''}
 
 </section>
 {dashboard.heading("models", "Models & pace fit")}
 {f'<div class="card">{chat_fit_html}</div>' if chat_fit_html else ''}
+{f'<div class="card">{top_chats_html}</div>' if top_chats_html else ''}
 {f'<div class="card">{model_mix_html}</div>' if model_mix_html else ''}
 <div class="card">
   {score_html}
@@ -1210,6 +1215,7 @@ def render_html(
   {cache_upside_html}
   {cache_details_html}
 </div>
+{f'<div class="card">{ctx_depth_html}</div>' if ctx_depth_html else ''}
 
 <div class="card">
   <div class="row-between"><strong>Token Volume % vs. Real Cost %</strong><span class="kpi-sub">New input + thinking &amp; replies drive {wc_fresh+wc_think+wc_vis:.1f}% of cost</span></div>
@@ -1236,12 +1242,8 @@ def render_html(
 </div>
 
 <div class="card">
-  <div class="row-between"><strong>Daily Pace</strong><span class="kpi-sub">Chart shows {chart_label.lower()}{partial_sub} · Gemini budget ≈ ${gem_daily_budget:.2f}/day</span></div>
-  <div class="grid-3">
-    <div class="card"><div class="kpi-lbl">Avg / Day</div><div class="kpi-val">${daily_stats['mean_cal_usd']:.2f}</div><div class="kpi-sub">${daily_stats['mean_cal_gem_usd']:.2f} Gemini ({daily_stats['mean_cal_gem_usd']/gem_daily_budget*100:.0f}% of budget) · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest</div></div>
-    <div class="card"><div class="kpi-lbl">Typical Day</div><div class="kpi-val">${daily_stats['med_cal_usd']:.2f}</div><div class="kpi-sub">{fmt_num(daily_stats['med_cal_tok'])} tok · {daily_stats['med_cal_calls']:.0f} calls</div></div>
-    <div class="card"><div class="kpi-lbl">Busiest Day</div><div class="kpi-val">${daily_stats['peak_usd']:.2f}</div><div class="kpi-sub">{daily_stats['peak_day']} ({fmt_num(daily_stats['peak_tok'])})</div></div>
-  </div>
+  <div class="row-between"><strong>Daily Pace</strong><span class="pill pill-sun">Avg ${daily_stats['mean_cal_usd']:.2f}/d · Typical ${daily_stats['med_cal_usd']:.2f}/d · Peak ${daily_stats['peak_usd']:.2f}</span></div>
+  <div class="kpi-sub">Chart shows {chart_label.lower()}{partial_sub} · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest days · Gemini budget ≈ ${gem_daily_budget:.2f}/day (peak {daily_stats['peak_day']})</div>
   {daily_svg_html}
   {value_details_html}
 </div>

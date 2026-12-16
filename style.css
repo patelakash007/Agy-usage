@@ -98,14 +98,9 @@ section>.card+.card,.bento+.card,section>.bento,section>.banner,.grid-2+.card {m
 .b-hero .pill {background:#fffdf7}
 .b-pace {border-top:6px solid var(--mint)}
 .b-lim {border-top:6px solid var(--blue)}
-.b-week {border-top:6px solid var(--sun)}
+.b-cache {border-top:6px solid var(--sun)}
 .grid-2 {display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.grid-2>*,.grid-3>* {min-width:0}
-.grid-3 {display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0}
-.card .grid-3 .card {box-shadow:var(--shadow-sm);background:var(--wash);border:var(--edge);border-radius:7px;padding:12px 13px}
-.card .grid-3 .card:first-child {border-top:5px solid var(--primary)}
-.card .grid-3 .card:nth-child(2) {border-top:5px solid var(--blue)}
-.card .grid-3 .card:nth-child(3) {border-top:5px solid var(--sun)}
+.grid-2>* {min-width:0}
 
 /* Banner */
 .banner {display:flex;align-items:flex-start;gap:11px;box-shadow:var(--shadow-sm);padding:12px 15px;font-size:14px}
@@ -212,6 +207,10 @@ th:first-child {z-index:2}
 .fit-nums {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 6px}
 .fit-nums strong {display:block;font-size:clamp(21px,3.2vw,28px);font-weight:950;letter-spacing:-.04em;line-height:1.05}
 .fit-nums span {font:700 10.5px/1.2 var(--mono);color:var(--muted);text-transform:uppercase}
+.chat-list,.depth-list {margin-top:10px}
+.chat-row {margin-top:6px}
+.chat-row:first-child {margin-top:0}
+.rank-badge {display:inline-block;padding:0 5px;margin-right:6px;border:1.5px solid #141412;border-radius:4px;font:900 10.5px/1.35 var(--mono);color:#141412}
 .tbar-item {margin-top:8px}
 
 /* Cache Hero & Daily/SVG Charts */
@@ -230,7 +229,7 @@ code {white-space:nowrap;background:var(--paper);border:1.5px solid var(--line);
   .bento {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .b-span-3 {grid-column:span 1}
   .b-hero,.b-pace {grid-column:span 2}
-  .grid-2,.wk-grid,.grid-3 {grid-template-columns:minmax(0,1fr)}
+  .grid-2,.wk-grid {grid-template-columns:minmax(0,1fr)}
   nav.tabs {gap:5px}
   nav.tabs label {flex-direction:column;gap:2px;font-size:11px;min-height:48px;padding:5px 2px}
   nav.tabs svg {width:16px;height:16px}

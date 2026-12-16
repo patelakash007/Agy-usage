@@ -2,7 +2,7 @@
 import json
 import statistics
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 
 DAY = 86400
@@ -252,6 +252,113 @@ def chat_fit_stats(calls, caps):
     return dict(chat_count=len(costs), g5=g5, gw=gw, tiers=tiers)
 
 
+def top_chats_data(calls, caps, limit=5):
+    """Anonymous leaderboard of heaviest main chats (zero titles or IDs stored)."""
+    by_cid = defaultdict(list)
+    for c in calls:
+        if not c.get("is_sub"):
+            by_cid[c["cid"]].append(c)
+    rows = []
+    for cs in by_cid.values():
+        cost = sum(c["cost"] for c in cs)
+        if cost <= 0:
+            continue
+        cr = sum(c["cache_read"] for c in cs)
+        fi = sum(c["fresh_in"] for c in cs)
+        hit = cr / (cr + fi) * 100.0 if (cr + fi) > 0 else 0.0
+        peak_ctx = max((c["fresh_in"] + c["cache_read"]) for c in cs)
+        gem_c = sum(c["cost"] for c in cs if c["pool"] == "gemini")
+        pool = "gemini" if gem_c >= (cost - gem_c) else "3p"
+        cap_5h = caps[pool + "_5h"]
+        ts_raw = max((c["ts"] for c in cs if c.get("ts")), default=0)
+        if ts_raw:
+            ts = ts_raw / 1000.0 if ts_raw > 1e12 else float(ts_raw)
+            day_lbl = datetime.fromtimestamp(ts).astimezone().strftime("%b %d")
+        else:
+            day_lbl = "—"
+        rows.append(dict(
+            day=day_lbl,
+            calls=len(cs),
+            cost=cost,
+            cache_hit_pct=hit,
+            peak_ctx=peak_ctx,
+            pool=pool,
+            pct_5h=cost / cap_5h * 100.0 if cap_5h > 0 else 0.0,
+        ))
+    if not rows:
+        return None
+    rows.sort(key=lambda r: (-r["cost"], -r["calls"]))
+    return dict(total_chats=len(rows), rows=rows[:limit])
+
+
+def subagent_split_data(calls):
+    """Split spend and call counts between main chats and helper subagents."""
+    if not calls:
+        return None
+    main_c = [c for c in calls if not c.get("is_sub")]
+    sub_c = [c for c in calls if c.get("is_sub")]
+    main_cost = sum(c["cost"] for c in main_c)
+    sub_cost = sum(c["cost"] for c in sub_c)
+    tot_cost = main_cost + sub_cost
+    if tot_cost > 0:
+        main_pct = main_cost / tot_cost * 100.0
+        sub_pct = 100.0 - main_pct
+    else:
+        tot_n = max(1, len(calls))
+        main_pct = len(main_c) / tot_n * 100.0
+        sub_pct = 100.0 - main_pct
+    return dict(
+        main_calls=len(main_c),
+        sub_calls=len(sub_c),
+        main_cost=main_cost,
+        sub_cost=sub_cost,
+        main_pct=main_pct,
+        sub_pct=sub_pct,
+        main_chats=len({c["cid"] for c in main_c}),
+        sub_runs=len({c["cid"] for c in sub_c}),
+    )
+
+
+def context_depth_data(calls):
+    """Distribution of how deep chats grow (input context size per call)."""
+    valid = [c for c in calls if (c["fresh_in"] + c["cache_read"]) > 0]
+    if not valid:
+        return None
+    specs = (
+        ("quick", "Quick (<50K)", 0, 50_000),
+        ("medium", "Medium (50K–100K)", 50_000, 100_000),
+        ("deep", "Deep (100K–200K)", 100_000, 200_000),
+        ("marathon", "Marathon (200K+)", 200_000, float("inf")),
+    )
+    tot_n = len(valid)
+    tot_cost = sum(c["cost"] for c in valid)
+    peak_ctx = max(c["fresh_in"] + c["cache_read"] for c in valid)
+    main_cids = defaultdict(int)
+    for c in valid:
+        if not c.get("is_sub"):
+            main_cids[c["cid"]] += 1
+    avg_turns = (sum(main_cids.values()) / len(main_cids)) if main_cids else 0.0
+
+    tiers = []
+    for key, label, lo, hi in specs:
+        grp = [c for c in valid if lo <= (c["fresh_in"] + c["cache_read"]) < hi]
+        n = len(grp)
+        cost = sum(c["cost"] for c in grp)
+        cr = sum(c["cache_read"] for c in grp)
+        fi = sum(c["fresh_in"] for c in grp)
+        hit = cr / (cr + fi) * 100.0 if (cr + fi) > 0 else 0.0
+        tiers.append(dict(
+            key=key,
+            label=label,
+            calls=n,
+            call_pct=n / tot_n * 100.0,
+            cost=cost,
+            cost_pct=cost / tot_cost * 100.0 if tot_cost > 0 else 0.0,
+            cache_hit_pct=hit,
+        ))
+    return dict(total_calls=tot_n, peak_ctx=peak_ctx, avg_turns=avg_turns, tiers=tiers)
+
+
 def _cache_cost_components(calls):
     fresh_c = sum(c["cost_uncached"] - c["cost_visible"] - c["cost_thinking"] for c in calls)
     cached_c = sum((c["cache_read"] + c["fresh_in"]) * c["rates"][1] / 1e6 for c in calls)
@@ -385,18 +492,7 @@ def cache_panel(calls, stats, agg, comps=None):
                      f'{s["cache_hit_pct"]:.1f}%', f'{per(s,"fresh_in"):,.0f}'])
         if name in ("15–30 min", "30–60 min", "After a model or effort switch") and len(subset) >= 3:
             facts.append(f"{name}: {reused} of {len(subset)} follow-ups reused cached input.")
-    fresh_c, cached_c, out_c = comps or _cache_cost_components(calls)
-    uncached_total = out_c + fresh_c
-    realistic = [(p, out_c + fresh_c * (1 - p / 100) + cached_c * (p / 100)) for p in (90, 95, 96, 98, 99, 100)]
-    cur_cost = stats["cost"]
-    options = [[f"{p}%", f"${cost:,.2f}", f"{cost-cur_cost:+,.2f}",
-                f"{cur_cost/cost:.2f}×" if (cost and cur_cost) else "—"] for p, cost in realistic]
-    uncached_note = (f' (For reference, 0% uncached would have been ${uncached_total:,.2f}.)'
-                     if uncached_total > 0 else '')
-    detail = fold("What if my cache hit rate changed?", table(
-        ["Hit rate", "Estimated cost", "USD vs now", "Quota stretch vs now"], options)
-        + f'<p class="kpi-sub">Holds your prompts, model mix, and output fixed. 100% is a theoretical ceiling.{uncached_note}</p>', False)
-    detail += fold("Cache reuse after breaks & model switches", table(
+    detail = fold("Cache reuse after breaks & model switches", table(
         ["Follow-ups or context", "Calls", "Any reuse", "Input reused", "New input / call"], rows)
         + '<p class="kpi-sub">Compares consecutive calls in the same chat. Gaps include processing time.</p>', False)
     if stats["cost"]:
@@ -418,20 +514,11 @@ def value_panel(days, stats, pace, caps, paid, fx):
     if stats["total"] and stats["cost"]:
         output = stats["cost_thinking"]+stats["cost_visible"]
         lines.append(f'Output + thinking is just {stats["out"]/stats["total"]:.2%} of your tokens, but {output/stats["cost"]:.1%} of estimated cost.')
-    folds = []
-    for kind in ("Month", "Week", "Day"):
-        sums = defaultdict(lambda: defaultdict(float))
-        for ds, s in sorted(days.items()):
-            d = date.fromisoformat(ds)
-            key = {"Day": ds, "Week": (d-timedelta(days=d.weekday())).isoformat(), "Month": ds[:7]}[kind]
-            for field in ("cost", "cost_uncached", "cache_saved", "gemini_cost", "3p_cost", "calls"):
-                sums[key][field] += s[field]
-        head = ["Monday" if kind == "Week" else kind, "Calls", "Gemini", "Claude & GPT", "Combined", "No cache", "Saved"]
-        rows = [[k, f'{s["calls"]:,.0f}', *[f"${s[f]:,.2f}" for f in
-                 ("gemini_cost", "3p_cost", "cost", "cost_uncached", "cache_saved")]]
-                for k, s in reversed(sums.items())]
-        folds.append(fold("Totals by "+kind.lower(), table(head, rows), False))
-    text = "".join(folds)
+    head = ["Day", "Calls", "Gemini", "Claude & GPT", "Combined", "Saved"]
+    rows = [[ds, f'{s["calls"]:,.0f}', *[f"${s[f]:,.2f}" for f in
+             ("gemini_cost", "3p_cost", "cost", "cache_saved")]]
+            for ds, s in sorted(days.items(), reverse=True)]
+    text = fold("Daily totals", table(head, rows), False)
     return text, lines
 
 
@@ -464,6 +551,9 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
     prior, recent, complete, summary, _ = weekly(calls, now, agg)
     week_viz = weekly_summary(calls, now, agg, prior=prior, recent=recent, complete=complete)
     chat_fit = chat_fit_stats(calls, caps)
+    top_chats = top_chats_data(calls, caps)
+    sub_split = subagent_split_data(calls)
+    ctx_depth = context_depth_data(calls)
     comps = _cache_cost_components(calls)
     cache_upside = cache_upside_data(calls, stats, caps, comps=comps)
     score, simulations = workload(calls, days, caps, by_model, recent, now)
@@ -481,6 +571,9 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx):
         shift_fold=shift_fold,
         week_viz=week_viz,
         chat_fit=chat_fit,
+        top_chats=top_chats,
+        sub_split=sub_split,
+        ctx_depth=ctx_depth,
         cache_upside=cache_upside,
         cache_details=cache,
         value_details=value,

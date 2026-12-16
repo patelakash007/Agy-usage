@@ -169,6 +169,90 @@ def chat_fit_visual(chat_fit):
     )
 
 
+def top_chats_visual(top_chats):
+    """Anonymous leaderboard of heaviest main chats (zero titles or IDs)."""
+    if not top_chats or not top_chats.get("rows"):
+        return ''
+    rows = top_chats["rows"]
+    max_c = max(r["cost"] for r in rows) or 1.0
+    cols = ('var(--primary)', 'var(--sun)', 'var(--blue)', 'var(--lav)', 'var(--mint)')
+    items = []
+    for idx, r in enumerate(rows):
+        bw = max(6.0, r["cost"] / max_c * 100.0)
+        col = cols[idx % len(cols)]
+        c_word = 'call' if r["calls"] == 1 else 'calls'
+        items.append(
+            '<div class="chat-row">'
+            '<div class="row-between kpi-sub">'
+            f'<span><span class="rank-badge" style="background:{col}">#{idx+1}</span>'
+            f'<strong>{escape(r["day"])}</strong> · {r["calls"]:,} {c_word} · {_fmt_tok(r["peak_ctx"])} peak · {r["cache_hit_pct"]:.0f}% cache</span>'
+            f'<span><strong>${r["cost"]:.2f}</strong> ({r["pct_5h"]:.0f}% of 5h)</span></div>'
+            f'<div class="stack-bar stack-sm"><div style="width:{bw:.1f}%;background:{col}"></div></div>'
+            '</div>'
+        )
+    tot = top_chats["total_chats"]
+    pill = f'Top {len(rows)} of {tot:,} chats' if tot > len(rows) else f'{tot:,} {"chat" if tot == 1 else "chats"}'
+    return (
+        '<div class="viz-box">'
+        '<div class="row-between"><strong>Your biggest chats (anonymous)</strong>'
+        f'<span class="pill pill-sun">{escape(pill)}</span></div>'
+        '<div class="kpi-sub">Ranked by API-equivalent value — pure numbers, zero chat titles saved.</div>'
+        f'<div class="chat-list">{"".join(items)}</div></div>'
+    )
+
+
+def subagent_split_visual(split):
+    """Clean visual split between direct main chats and helper subagents."""
+    if not split or (split["main_calls"] + split["sub_calls"]) <= 0:
+        return ''
+    mp, sp = split["main_pct"], split["sub_pct"]
+    pill = f'Subagents: {sp:.1f}%' if split["sub_calls"] > 0 else 'Main chats only'
+    m_bar = f'<div style="width:{mp:.1f}%;background:var(--primary)"></div>' if mp > 0 else ''
+    s_bar = f'<div style="width:{sp:.1f}%;background:var(--lav)"></div>' if sp > 0 else ''
+    return (
+        '<div class="viz-box">'
+        '<div class="row-between"><strong>Main chats vs. subagents</strong>'
+        f'<span class="pill pill-lav">{escape(pill)}</span></div>'
+        '<div class="kpi-sub">Share of API-equivalent spend from your direct chats versus helper subagent runs.</div>'
+        f'<div class="split-bar" style="margin-top:10px">{m_bar}{s_bar}</div>'
+        '<div class="legend">'
+        f'<span><span class="dot" style="background:var(--primary)"></span>Main chats: <strong>{mp:.1f}%</strong> · ${split["main_cost"]:.2f} ({split["main_calls"]:,} calls · {split["main_chats"]:,} chats)</span>'
+        f'<span><span class="dot" style="background:var(--lav)"></span>Subagents: <strong>{sp:.1f}%</strong> · ${split["sub_cost"]:.2f} ({split["sub_calls"]:,} calls · {split["sub_runs"]:,} runs)</span>'
+        '</div></div>'
+    )
+
+
+def context_depth_visual(depth):
+    """4-tier breakdown of how deep chats grow (input context size per call)."""
+    if not depth or not depth.get("tiers"):
+        return ''
+    tiers = depth["tiers"]
+    max_pct = max((t["call_pct"] for t in tiers), default=1.0) or 1.0
+    cols = {'quick': 'var(--blue)', 'medium': 'var(--sun)', 'deep': 'var(--lav)', 'marathon': 'var(--primary)'}
+    rows = []
+    for t in tiers:
+        bw = 0.0 if t["calls"] == 0 else max(4.0, t["call_pct"] / max_pct * 100.0)
+        col = cols.get(t["key"], 'var(--wash)')
+        bar = f'<div style="width:{bw:.1f}%;background:{col}"></div>' if t["calls"] > 0 else ''
+        meta = f'<strong>{t["cache_hit_pct"]:.0f}% cache</strong> · {t["cost_pct"]:.0f}% of $' if t["calls"] > 0 else '—'
+        rows.append(
+            '<div class="mrank-row">'
+            f'<div class="row-between kpi-sub"><span><span class="dot" style="background:{col}"></span>'
+            f'<strong>{escape(t["label"])}</strong> ({t["call_pct"]:.0f}% · {t["calls"]:,})</span>'
+            f'<span>{meta}</span></div>'
+            f'<div class="stack-bar stack-sm">{bar}</div></div>'
+        )
+    avg_part = f' · Avg {depth["avg_turns"]:.0f} calls/chat' if depth.get("avg_turns", 0) >= 1 else ''
+    pill = f'Peak {_fmt_tok(depth["peak_ctx"])}{avg_part}'
+    return (
+        '<div class="viz-box">'
+        '<div class="row-between"><strong>How deep your chats get (context size)</strong>'
+        f'<span class="pill pill-sun">{escape(pill)}</span></div>'
+        '<div class="kpi-sub">Total input carried per call — longer chats hold more context and achieve higher prompt caching.</div>'
+        f'<div class="depth-list">{"".join(rows)}</div></div>'
+    )
+
+
 def cache_upside_visual(upside, switch_note=''):
     """Cache hit donut + realistic upside ladder + uncached input breakdown."""
     if not upside or not upside.get("rows"):
