@@ -126,8 +126,9 @@ class AnalysisTests(unittest.TestCase):
 
     def test_overview_warning_is_visible_when_collapsed(self):
         view = dashboard.overview("banner-warn", "Offline", "Missing readings", "<li>Note</li>")
-        self.assertIn("Missing readings", view.split("</details>")[1])
-        self.assertEqual(view.count("<details"), 1)
+        self.assertIn("Missing readings", view)
+        self.assertIn("<li>Note</li>", view)
+        self.assertEqual(view.count("<details"), 0)
 
     def test_peak_boundaries_and_unknown_times(self):
         calls = [dict(self.call(t), cost=cost) for t, cost in
@@ -722,8 +723,8 @@ class QuotaRegressionTests(unittest.TestCase):
 
         # 4. Weekday chart distinguishes tiny sub-$1 spend from $0.
         wd = dashboard.weekday_rhythm([0.0, 0.30, 12.0, 0.0, 5.0, 0.0, 0.0], [0, 3, 120, 0, 50, 0, 0])
-        self.assertIn(">&lt;$1</div>", wd)
-        self.assertIn(">$0</div>", wd)
+        self.assertIn(">&lt;$1</text>", wd)
+        self.assertIn(">$0</text>", wd)
 
         # 5. Model mix: 5 models shown directly (no "Other (1)"); singular wording; zero-thinking omits empty bar.
         five = [(f"M{i}", 10.0 - i, 10, 0, 100) for i in range(5)]
@@ -848,9 +849,10 @@ class QuotaRegressionTests(unittest.TestCase):
         p_new = dict(pool="gemini", end="2026-12-15 10:00", rate_id="9c0ba90f3b53f93d", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
         th_leg = records.trend_html([p_leg, p_new], tracker.CAPS)
         self.assertNotIn("Reference rates changed.", th_leg)
-        self.assertIn("<thead>", th_leg)
-        self.assertIn(">Legacy</td>", th_leg)
-        self.assertIn(">Set 1</td>", th_leg)
+        self.assertNotIn("<table", th_leg)
+        self.assertIn("Recent readings", th_leg)
+        self.assertIn(">Legacy</span>", th_leg)
+        self.assertIn(">Set 1</span>", th_leg)
         self.assertIn("latest $30.00", th_leg)
 
     def test_v06_speed_and_tools(self):
@@ -1096,6 +1098,8 @@ class QuotaRegressionTests(unittest.TestCase):
         )
         self.assertNotIn("<script", doc.lower())
         self.assertNotIn("feTurbulence", doc)
+        for forbidden in ("<table", "<details", "<summary", "<select"):
+            self.assertNotIn(forbidden, doc.lower())
         self.assertIn('id="theme-flip"', doc)
         self.assertIn('class="tabs-rail"', doc)
         self.assertIn('class="kpi-strip"', doc)

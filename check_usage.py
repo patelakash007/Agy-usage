@@ -1194,31 +1194,42 @@ def render_html(
         [(day, d["cost"]) for day, d in all_day_items], plan_cost=PLAN_USD
     )
 
-    # Full Per-Model table rows (ALL models ever used, with 7-day spend included)
+    # Open Model Trading-Card Deck (ALL models ever used — zero tables, zero collapsibles)
     tot_cost_all = max(1e-9, stats_all["cost"])
     recent_by_model = analysis.get("recent_by_model", {}) if analysis else {}
-    model_rows_html = []
+    max_model_cost = max((ms["cost"] for _, ms in by_model), default=0.0) or 1.0
+    model_cards_html = []
     for mname, ms in by_model:
         avg_cost = ms["cost"] / ms["calls"] if ms["calls"] else 0.0
         spend_pct = ms["cost"] / tot_cost_all * 100.0
-        pool_badge = '<span class="tag tag-g">Gemini</span>' if ms["pool"] == "gemini" else '<span class="tag tag-p">Claude/GPT</span>'
-        est_badge = '' if ms.get("known_price", True) else ' <span class="tag tag-est">Est. rate</span>'
-        think_cell = f"{fmt_num(ms['thinking'])} <span class='muted-sm'>({ms['thinking_pct']:.0f}%)</span>" if ms["thinking"] > 0 else "—"
+        bar_w = max(4.0, ms["cost"] / max_model_cost * 100.0) if ms["cost"] > 0 else 0.0
+        is_gem = ms["pool"] == "gemini"
+        pool_cls = "pool-g" if is_gem else "pool-p"
+        bar_col = "var(--mint)" if is_gem else "var(--lav)"
+        pool_badge = '<span class="tag tag-g">Gemini</span>' if is_gem else '<span class="tag tag-p">Claude/GPT</span>'
+        est_badge = '' if ms.get("known_price", True) else '<span class="tag tag-est">Est. rate</span>'
         c7 = recent_by_model.get(mname, 0.0)
-        c7_cell = f"${c7:.2f}" if c7 >= 0.005 else "—"
-        model_rows_html.append(
-            f"""<tr>
-              <td><strong>{html.escape(mname)}</strong> {pool_badge}{est_badge}</td>
-              <td class="num">{ms['calls']:,d}</td>
-              <td class="num">{fmt_num(ms['fresh_in'])}</td>
-              <td class="num">{fmt_num(ms['cache_read'])}</td>
-              <td class="num">{ms['cache_hit_pct']:.1f}%</td>
-              <td class="num">{think_cell}</td>
-              <td class="num">{fmt_num(ms['visible'])}</td>
-              <td class="num">${avg_cost:.4f}</td>
-              <td class="num">{c7_cell}</td>
-              <td class="num"><strong>${ms['cost']:.2f}</strong> <span class="muted-sm">({spend_pct:.1f}%)</span></td>
-            </tr>"""
+        c7_badge = f'<span class="tag">7d ${c7:.2f}</span>' if c7 >= 0.005 else ''
+        out_lbl, out_val = (
+            ("Think/Rep", f"{fmt_num(ms['thinking'])}/{fmt_num(ms['visible'])}")
+            if ms["thinking"] > 0 else ("Reply", fmt_num(ms["visible"]))
+        )
+        model_cards_html.append(
+            f'<div class="model-card {pool_cls}">'
+            '<div class="mc-head">'
+            f'<div><div class="mc-title">{html.escape(mname)}</div>'
+            f'<div class="mc-badges">{pool_badge}{est_badge}{c7_badge}</div></div>'
+            f'<div class="mc-cost"><strong>${ms["cost"]:.2f}</strong><span>{spend_pct:.1f}% share</span></div>'
+            '</div>'
+            f'<div class="stack-bar stack-xs">{f"<div style=\"width:{bar_w:.1f}%;background:{bar_col}\"></div>" if bar_w > 0 else ""}</div>'
+            '<div class="mc-stats">'
+            f'<div><span>Calls</span><b>{ms["calls"]:,d}</b></div>'
+            f'<div><span>Cache</span><b>{ms["cache_hit_pct"]:.1f}%</b></div>'
+            f'<div><span>Avg/Call</span><b>${avg_cost:.4f}</b></div>'
+            f'<div><span>New in</span><b>{fmt_num(ms["fresh_in"])}</b></div>'
+            f'<div><span>Cached</span><b>{fmt_num(ms["cache_read"])}</b></div>'
+            f'<div><span>{out_lbl}</span><b>{out_val}</b></div>'
+            '</div></div>'
         )
 
     # Composition bar widths — TOKENS vs DOLLAR COST
@@ -1241,27 +1252,13 @@ def render_html(
     cache_details_html = analysis.get("cache_details", "") if analysis else ""
     value_details_html = analysis.get("value_details", "") if analysis else ""
 
-    all_models_table = f"""<details class="insight"><summary>All models used ({len(by_model)} models · lifetime &amp; last 7 days)</summary>
-  <div class="tbl-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Model</th>
-          <th class="num">Calls</th>
-          <th class="num">New input</th>
-          <th class="num">Cached</th>
-          <th class="num">Cache %</th>
-          <th class="num">Thinking</th>
-          <th class="num">Reply</th>
-          <th class="num">Avg/Call</th>
-          <th class="num">Last 7d</th>
-          <th class="num">API $ (% Share)</th>
-        </tr>
-      </thead>
-      <tbody>{''.join(model_rows_html)}</tbody>
-    </table>
-  </div>
-</details>"""
+    all_models_deck = (
+        '<div class="viz-sub">'
+        f'<div class="row-between"><strong>All models used</strong>'
+        f'<span class="pill pill-sun">{len(by_model)} {"model" if len(by_model) == 1 else "models"} · lifetime &amp; 7d</span></div>'
+        '<div class="kpi-sub">Sorted by lifetime API-equivalent value (share bar scaled to top model).</div>'
+        f'<div class="model-deck">{"".join(model_cards_html)}</div></div>'
+    )
 
     now_ts = now_dt.timestamp()
     live_pools = [
@@ -1321,7 +1318,7 @@ def render_html(
 {f'<div class="card">{model_mix_html}</div>' if model_mix_html else ''}
 <div class="card">
   {score_html}
-  {all_models_table}
+  {all_models_deck}
 </div>
 
 </section>
@@ -1348,11 +1345,11 @@ def render_html(
     <div class="seg-think" style="width:{wc_think:.2f}%" title="Hidden Thinking Cost"></div>
     <div class="seg-vis" style="width:{wc_vis:.2f}%" title="Visible Reply Cost"></div>
   </div>
-  <div class="legend">
-    <span><span class="dot" style="background:var(--mint)"></span>Cached: <strong>{fmt_num(stats_all['cache_read'])}</strong> ({w_cache:.1f}% tok · <strong>${stats_all['cost_cache']:.2f}</strong> / {wc_cache:.1f}% $)</span>
-    <span><span class="dot" style="background:var(--blue)"></span>New input: <strong>{fmt_num(stats_all['fresh_in'])}</strong> ({w_fresh:.1f}% tok · <strong>${stats_all['cost_fresh']:.2f}</strong> / {wc_fresh:.1f}% $)</span>
-    <span><span class="dot" style="background:var(--purple)"></span>Thinking: <strong>{fmt_num(stats_all['thinking'])}</strong> ({w_think:.1f}% tok · <strong>${stats_all['cost_thinking']:.2f}</strong> / {wc_think:.1f}% $)</span>
-    <span><span class="dot" style="background:var(--amber)"></span>Visible reply: <strong>{fmt_num(stats_all['visible'])}</strong> ({w_vis:.1f}% tok · <strong>${stats_all['cost_visible']:.2f}</strong> / {wc_vis:.1f}% $)</span>
+  <div class="vc-grid">
+    <div class="vc-chip"><div class="vc-name">Cached</div><b>${stats_all['cost_cache']:.2f}</b><span>{wc_cache:.1f}% $ · {fmt_num(stats_all['cache_read'])} ({w_cache:.1f}%)</span></div>
+    <div class="vc-chip"><div class="vc-name">New input</div><b>${stats_all['cost_fresh']:.2f}</b><span>{wc_fresh:.1f}% $ · {fmt_num(stats_all['fresh_in'])} ({w_fresh:.1f}%)</span></div>
+    <div class="vc-chip"><div class="vc-name">Thinking</div><b>${stats_all['cost_thinking']:.2f}</b><span>{wc_think:.1f}% $ · {fmt_num(stats_all['thinking'])} ({w_think:.1f}%)</span></div>
+    <div class="vc-chip"><div class="vc-name">Reply</div><b>${stats_all['cost_visible']:.2f}</b><span>{wc_vis:.1f}% $ · {fmt_num(stats_all['visible'])} ({w_vis:.1f}%)</span></div>
   </div>
 </div>
 
@@ -1378,14 +1375,15 @@ def render_html(
 {trends}
 <div class="card">
   {saved_notices_html}
-  <details class="insight"><summary>How to read this report</summary>
-    <ul class="tips">
-      <li>Run <code>agy-watch status</code> for your saved check or <code>agy usage</code> for live % remaining.</li>
-      <li>Dollar values use public API list prices so you can compare across models and weeks.</li>
-      <li>Cloud Agents and other devices use live quota without phone logs, which can cause a one-off mismatch.</li>
-      <li>Ignore single odd readings — look for 2+ shifts in the same direction.</li>
-    </ul>
-  </details>
+  <div class="viz-box">
+    <div class="row-between"><strong>How to read this report</strong><span class="pill pill-blue">Field guide</span></div>
+    <div class="guide-grid">
+      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Check")}</span><div>Run <code>agy-watch status</code> for your saved check or <code>agy usage</code> for live % remaining.</div></div>
+      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Book")}</span><div>Dollar values use public API list prices so you can compare across models and weeks.</div></div>
+      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Shield")}</span><div>Cloud Agents and other devices use live quota without phone logs, which can cause a one-off mismatch.</div></div>
+      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Clock")}</span><div>Ignore single odd readings — look for 2+ shifts in the same direction.</div></div>
+    </div>
+  </div>
 </div>
 
 </section>

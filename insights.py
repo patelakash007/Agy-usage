@@ -179,7 +179,15 @@ def workload(calls, days, caps, by_model, recent, now):
     typical = statistics.mean(counts)*7 if counts else 0
     busy = max((s["calls"] for s in days.values()), default=0)
     full_week = bool(calls and calls[0]["ts"] <= now-WEEK)
-    rows, notes, strips = [], [], []
+    sim_cards, notes, strips = [], [], []
+    verdict_pills = {
+        "Fits comfortably": "pill-mint",
+        "Fits with little room": "pill-sun",
+        "Heavy sessions can exceed limits": "pill-primary",
+        "Weekly pace exceeds limit": "pill-primary",
+        "Limited sample": "pill-blue",
+        "Estimated rate": "pill-pink",
+    }
     for name, s in by_model:
         price = per(s, "cost")
         if price <= 0:
@@ -199,9 +207,31 @@ def workload(calls, days, caps, by_model, recent, now):
             verdict = "Fits with little room"
         else:
             verdict = "Fits comfortably"
-        rows.append([name, verdict, f"{last:.0%}" if full_week else "—", f"{burst:.0%}", f"{peak:.0%}",
-                     f"{usual:.0%}" if counts else "—", f"${normal*price:.2f}" if active else "—",
-                     f"${busy*price:.2f}", f"{int(short/price):,}", f"{int(week/price):,}", f"${price:.4f}"])
+        last_lbl = f"{last:.0%}" if full_week else "—"
+        usual_lbl = f"{usual:.0%}" if counts else "—"
+        norm_lbl = f"${normal*price:.2f}" if active else "—"
+        v_pill = verdict_pills.get(verdict, "")
+        c_last = "red" if (full_week and last > 1) else ("amber" if (full_week and last >= .85) else "mint")
+        c_burst = "red" if burst > 1 else ("amber" if burst >= .85 else "blue")
+        w_last = min(last / 1.2, 1.0) * 100.0 if full_week else 0.0
+        w_burst = min(burst / 1.2, 1.0) * 100.0
+        sim_cards.append(
+            '<div class="sim-card">'
+            f'<div class="row-between"><strong>{escape(name)}</strong>'
+            f'<span class="pill {v_pill}">{escape(verdict)}</span></div>'
+            '<div class="sim-bars">'
+            f'<div class="sim-bar-row"><span>Last 7d</span><div class="bar-wrap bar-cap"><div class="bar-fill" style="width:{w_last:.1f}%;background:var(--{c_last})"></div><span class="cap-mark"></span></div><strong>{last_lbl}</strong></div>'
+            f'<div class="sim-bar-row"><span>Peak 5h</span><div class="bar-wrap bar-cap"><div class="bar-fill" style="width:{w_burst:.1f}%;background:var(--{c_burst})"></div><span class="cap-mark"></span></div><strong>{burst:.0%}</strong></div>'
+            '</div>'
+            '<div class="sim-chips">'
+            f'<div><span>Peak 7d</span><b>{peak:.0%}</b></div>'
+            f'<div><span>Avg wk</span><b>{usual_lbl}</b></div>'
+            f'<div><span>Avg/call</span><b>${price:.4f}</b></div>'
+            f'<div><span>Calls/5h</span><b>{int(short/price):,}</b></div>'
+            f'<div><span>Calls/wk</span><b>{int(week/price):,}</b></div>'
+            f'<div><span>Typ/Busy</span><b>{norm_lbl} / ${busy*price:.2f}</b></div>'
+            '</div></div>'
+        )
         if s["known_price"] and s["calls"] >= 10 and full_week:
             color = "red" if last > 1 else "amber" if last >= .85 else "green"
             # 0% -> 120% scale so the 100% limit line sits cleanly at 83.3%
@@ -213,18 +243,27 @@ def workload(calls, days, caps, by_model, recent, now):
                            f'{name} alone would use {last:.0%} of a week at your recent pace and {burst:.0%} of five hours at your busiest burst ({verdict.lower()}).'))
     top_strips = sorted(strips, key=lambda item: (-item[0], -item[1]))[:4]
     notes = [item[3] for item in top_strips]
-    intro = (f'<p>Your busiest bursts were <strong>{five:,} calls in 5 hours</strong> and '
-             f'<strong>{seven:,} calls in 7 days</strong> (busiest day: {busy:,} calls).</p>')
-    body = table(["Model", "If used alone", "Last 7d", "Peak 5h", "Peak 7d", "Avg week", "Typical active day",
-                  "Busiest day", "Calls / 5h", "Calls / week", "Avg call"], rows)
-    body += ('<p class="kpi-sub">Simulates running every recorded call on one model at its average observed cost. '
-             'Above 100% exceeds that pool’s reference limit. Different models can carry different chat sizes and take more or fewer calls for the same task.</p>')
+    burst_strip = (
+        '<div class="burst-strip">'
+        f'<div class="burst-chip"><span>Busiest 5h</span><strong>{five:,} calls</strong></div>'
+        f'<div class="burst-chip"><span>Busiest 7d</span><strong>{seven:,} calls</strong></div>'
+        f'<div class="burst-chip"><span>Busiest day</span><strong>{busy:,} calls</strong></div>'
+        '</div>'
+    )
+    sim_block = (
+        '<div class="viz-sub">'
+        '<div class="row-between"><strong>Compare every model against your limits</strong>'
+        f'<span class="pill pill-lav">{len(sim_cards)} {"model" if len(sim_cards) == 1 else "models"}</span></div>'
+        '<p class="kpi-sub">Simulates running every recorded call on one model at its average observed cost. '
+        'Dashed mark = 100% limit. Different models can carry different chat sizes and take more or fewer calls for the same task.</p>'
+        f'<div class="sim-grid">{"".join(sim_cards)}</div></div>'
+    ) if sim_cards else '<p class="kpi-sub">No observations yet.</p>'
     chart = ""
     if top_strips:
         chart = ('<div class="row-between"><span class="kpi-sub">Your most-used models — if you ran all of last week’s calls on just one model:</span>'
                  '<span class="kpi-sub"><strong>┆ 100% weekly limit</strong></span></div>' +
                  "".join(item[2] for item in top_strips))
-    return intro+chart+fold("Compare every model against your limits", body, not top_strips), notes
+    return burst_strip + chart + sim_block, notes
 
 
 def _has_wait(c):
@@ -845,27 +884,95 @@ def reuse_groups(calls):
 
 def cache_panel(calls, stats, agg):
     groups = reuse_groups(calls)
-    rows, facts = [], []
-    for name in ["Under 5 min", "5–15 min", "15–30 min", "30–60 min", "60+ min",
-                 "Unchanged model and effort", "After a model or effort switch"]:
+    facts = []
+    gap_specs = (
+        ("Under 5 min", "<5m"),
+        ("5–15 min", "5–15m"),
+        ("15–30 min", "15–30m"),
+        ("30–60 min", "30–60m"),
+        ("60+ min", "60m+"),
+    )
+    w, h = 420, 148
+    pl, pr, pt, pb = 18, 18, 22, 34
+    pw, ph = w - pl - pr, h - pt - pb
+    step = pw / len(gap_specs)
+    bar_w = min(44.0, step * 0.62)
+    grid = [
+        f'<line x1="{pl}" y1="{pt + ph * (1 - f):.1f}" x2="{w-pr}" y2="{pt + ph * (1 - f):.1f}" '
+        'stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/>'
+        for f in (0.5, 1.0)
+    ]
+    bars = []
+    has_gap = False
+    for idx, (name, short_lbl) in enumerate(gap_specs):
         subset = groups[name]
+        cx = pl + step * (idx + 0.5)
+        if subset:
+            has_gap = True
+            s = agg(subset)
+            reused = sum(c["cache_read"] > 0 for c in subset)
+            hit_pct = max(0.0, min(100.0, s["cache_hit_pct"]))
+            any_pct = reused / len(subset) * 100.0
+            bh = max(4.0, hit_pct / 100.0 * ph) if hit_pct > 0 else 0.0
+            by = pt + ph - bh
+            fill = "url(#hatch-mint)" if hit_pct >= 75 else ("url(#hatch-amber)" if hit_pct >= 40 else "url(#hatch-coral)")
+            if bh > 0:
+                bars.append(f'<rect x="{cx - bar_w/2 + 2:.1f}" y="{by + 2:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="4" fill="var(--shadow-ink)" opacity=".16"/>')
+                bars.append(
+                    f'<rect x="{cx - bar_w/2:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="4" '
+                    f'fill="{fill}" stroke="var(--border-ink)" stroke-width="1.6">'
+                    f'<title>{escape(name)}: {hit_pct:.1f}% input reused · {any_pct:.0f}% any reuse · {len(subset):,} calls · {per(s,"fresh_in"):,.0f} fresh/call</title></rect>'
+                )
+            bars.append(f'<text x="{cx:.1f}" y="{max(12.0, by - 5.0):.1f}" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">{hit_pct:.0f}%</text>')
+            cnt_lbl = f'{len(subset):,} · {any_pct:.0f}% hit'
+            if name in ("15–30 min", "30–60 min") and len(subset) >= 3:
+                facts.append(f"{name}: {reused} of {len(subset)} follow-ups reused cached input.")
+        else:
+            bars.append(f'<text x="{cx:.1f}" y="{pt + ph - 5.0:.1f}" text-anchor="middle" font-size="9" font-weight="750" fill="var(--muted)">—</text>')
+            cnt_lbl = '0 calls'
+        bars.append(
+            f'<text x="{cx:.1f}" y="{h-19}" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">{escape(short_lbl)}</text>'
+            f'<text x="{cx:.1f}" y="{h-7}" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">{escape(cnt_lbl)}</text>'
+        )
+    base = f'<path d="M{pl-2} {pt+ph:.1f} H{w-pr+2}" stroke="var(--border-ink)" stroke-width="2.2" stroke-linecap="round"/>'
+    gap_chart = (
+        f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Cache input reused by break duration">'
+        f'{"".join(grid)}{"".join(bars)}{base}</svg>'
+    ) if has_gap else '<p class="kpi-sub">No follow-up gap timings recorded yet.</p>'
+
+    def _reuse_card(label, subset, is_switch=False):
+        cls = "reuse-card is-switch" if is_switch else "reuse-card"
         if not subset:
-            rows.append([name, 0, "—", "—", "—"])
-            continue
+            return (f'<div class="{cls}"><span class="kpi-lbl">{escape(label)}</span>'
+                    '<div class="rc-big">—</div><div class="rc-meta">No calls recorded yet</div></div>')
         s = agg(subset)
         reused = sum(c["cache_read"] > 0 for c in subset)
-        rows.append([name, f'{len(subset):,}', f"{reused/len(subset):.1%}",
-                     f'{s["cache_hit_pct"]:.1f}%', f'{per(s,"fresh_in"):,.0f}'])
-        if name in ("15–30 min", "30–60 min", "After a model or effort switch") and len(subset) >= 3:
-            facts.append(f"{name}: {reused} of {len(subset)} follow-ups reused cached input.")
-    detail = fold("Cache reuse after breaks & model switches", table(
-        ["Follow-ups after", "Calls", "Any reuse", "Input reused", "New input / call"], rows)
-        + '<p class="kpi-sub">Compares consecutive calls in the same chat. Gaps include processing time.</p>', False)
+        return (
+            f'<div class="{cls}"><span class="kpi-lbl">{escape(label)}</span>'
+            f'<div class="rc-big">{s["cache_hit_pct"]:.1f}%</div>'
+            f'<div class="rc-meta">{reused/len(subset):.0%} any reuse · {len(subset):,} calls<br>'
+            f'{per(s,"fresh_in"):,.0f} new input / call</div></div>'
+        )
+
+    same = groups["Unchanged model and effort"]
+    switched = groups["After a model or effort switch"]
+    if len(switched) >= 3:
+        reused_sw = sum(c["cache_read"] > 0 for c in switched)
+        facts.append(f"After a model or effort switch: {reused_sw} of {len(switched)} follow-ups reused cached input.")
+    detail = (
+        '<div class="viz-sub">'
+        '<div class="row-between"><strong>Cache reuse after breaks &amp; model switches</strong>'
+        '<span class="pill pill-blue">% input reused</span></div>'
+        '<div class="kpi-sub">Compares consecutive calls in the same chat. Gaps include processing time.</div>'
+        f'{gap_chart}'
+        '<div class="reuse-pair">'
+        f'{_reuse_card("Same model & effort", same, False)}'
+        f'{_reuse_card("After model switch", switched, True)}'
+        '</div></div>'
+    )
     if stats["cost"]:
         facts.insert(0, f'Caching stretched your budget by about {stats["cost_uncached"]/stats["cost"]:.2f}× '
                      f'(estimated cost fell from ${stats["cost_uncached"]:,.2f} to ${stats["cost"]:,.2f}, saving ${stats["cache_saved"]:,.2f}).')
-    same = groups["Unchanged model and effort"]
-    switched = groups["After a model or effort switch"]
     if len(same) >= 3 and len(switched) >= 3:
         facts.append(f'Staying on the same model reused {agg(same)["cache_hit_pct"]:.1f}% of input vs. '
                      f'{agg(switched)["cache_hit_pct"]:.1f}% after switching models or effort.')
@@ -880,11 +987,42 @@ def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0):
     if stats["total"] and stats["cost"]:
         output = stats["cost_thinking"]+stats["cost_visible"]
         lines.append(f'Output + thinking is just {stats["out"]/stats["total"]:.2%} of your tokens, but {output/stats["cost"]:.1%} of estimated cost.')
-    head = ["Day", "Calls", "Gemini", "Claude & GPT", "Combined", "Saved"]
-    rows = [[ds, f'{s["calls"]:,.0f}', *[f"${s[f]:,.2f}" for f in
-             ("gemini_cost", "3p_cost", "cost", "cache_saved")]]
-            for ds, s in sorted(days.items(), reverse=True)]
-    text = fold("Daily totals", table(head, rows), False)
+    ordered = sorted(days.items(), reverse=True)
+    max_day = max((s["cost"] for _, s in ordered), default=0.0) or 1.0
+    rows = []
+    for ds, s in ordered:
+        gc, pc, tot, sav = s["gemini_cost"], s["3p_cost"], s["cost"], s["cache_saved"]
+        gw = (gc / max_day * 100.0) if gc > 0 else 0.0
+        pw = (pc / max_day * 100.0) if pc > 0 else 0.0
+        if gc > 0 and gw < 2.0:
+            gw = 2.0
+        if pc > 0 and pw < 2.0:
+            pw = 2.0
+        bar_segs = (
+            (f'<div style="width:{gw:.1f}%;background:var(--mint)" title="Gemini ${gc:.2f}"></div>' if gc > 0 else '')
+            + (f'<div style="width:{pw:.1f}%;background:var(--lav)" title="Claude & GPT ${pc:.2f}"></div>' if pc > 0 else '')
+        )
+        split_txt = f'Gem ${gc:.2f} · C/G ${pc:.2f}' if (gc > 0 and pc > 0) else (f'Gemini ${gc:.2f}' if gc > 0 else (f'Claude/GPT ${pc:.2f}' if pc > 0 else 'Rest day'))
+        rows.append(
+            '<div class="ledger-row">'
+            f'<div class="ledger-day"><strong>{escape(ds)}</strong><span>{s["calls"]:,.0f} calls</span></div>'
+            f'<div class="ledger-mid"><div class="stack-bar">{bar_segs}</div>'
+            f'<div class="ledger-split">{escape(split_txt)}</div></div>'
+            f'<div class="ledger-amt"><strong>${tot:,.2f}</strong>'
+            f'<span class="saved-tag">saved ${sav:,.2f}</span></div>'
+            '</div>'
+        )
+    ledger = f'<div class="ledger-list">{"".join(rows)}</div>' if rows else '<p class="kpi-sub">No observations yet.</p>'
+    text = (
+        '<div class="viz-sub">'
+        '<div class="row-between"><strong>Daily totals</strong>'
+        f'<span class="pill pill-mint">{len(rows)} {"day" if len(rows) == 1 else "days"}</span></div>'
+        '<div class="legend" style="margin-top:5px">'
+        '<span><span class="dot" style="background:var(--mint)"></span>Gemini</span>'
+        '<span><span class="dot" style="background:var(--lav)"></span>Claude &amp; GPT</span>'
+        '</div>'
+        f'{ledger}</div>'
+    )
     return text, lines
 
 

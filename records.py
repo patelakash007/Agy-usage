@@ -347,11 +347,13 @@ def notice_summary(history):
         matches = [topic for topic, words in topics.items() if any(w in text for w in words)]
         for topic in matches or ["Other notices"]:
             groups.setdefault(topic, []).append(row["timestamp_local"])
-    items = "".join(f'<li>{topic} · {len(dates)} {"checks" if len(dates)!=1 else "check"}'
-                    f' · latest {escape(dates[-1][5:16])}</li>' for topic, dates in groups.items())
-    return (f'<details><summary>Saved notices · last {len(rows)} flagged checks</summary>'
-            f'<ul>{items}</ul><p class="kpi-sub">One check can cover several topics. '
-            'Full notes remain in history.csv.</p></details>')
+    items = "".join(f'<span class="notice-chip">{topic} · {len(dates)} {"checks" if len(dates)!=1 else "check"}'
+                    f' · latest {escape(dates[-1][5:16])}</span>' for topic, dates in groups.items())
+    return (f'<div class="viz-box"><div class="row-between"><strong>Saved notices · last {len(rows)} flagged checks</strong>'
+            f'<span class="pill pill-sun">{len(groups)} {"topic" if len(groups) == 1 else "topics"}</span></div>'
+            f'<div class="notice-chips">{items}</div>'
+            '<p class="kpi-sub" style="margin-top:8px">One check can cover several topics. '
+            'Full notes remain in history.csv.</p></div>')
 
 
 def trend_html(points, caps, rate_id=None):
@@ -433,34 +435,46 @@ def trend_html(points, caps, rate_id=None):
                        f'<span class="pill pill-sun">Ref {ref_lbl}</span></div>'
                        f'{typical}'
                        f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{title} estimated caps">'
-                       f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".14"/>'
-                       f'<line x1="{pl}" y1="{pt:.1f}" x2="{w-pr}" y2="{pt:.1f}" stroke="var(--line-strong)" stroke-dasharray="3 3"/>'
-                       f'<path d="M{pl} {pt+ph:.1f} H{w-pr}" stroke="var(--line-strong)" stroke-width="1.2"/>'
+                       f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".22" stroke="var(--mint)" stroke-width="0.9" stroke-opacity=".5"/>'
+                       f'<line x1="{pl}" y1="{pt:.1f}" x2="{w-pr}" y2="{pt:.1f}" stroke="var(--line)" stroke-dasharray="4 4"/>'
+                       f'<path d="M{pl} {pt+ph:.1f} H{w-pr}" stroke="var(--border-ink)" stroke-width="2" stroke-linecap="round"/>'
                        f'{top_tick}{bot_tick}'
-                       f'<text x="{pl-5}" y="{ref_y+3:.1f}" text-anchor="end" font-size="8.5" font-weight="750" fill="var(--ink)">{ref_lbl}</text>'
-                       f'<path d="M{pl} {ref_y:.1f} H{w-pr}" stroke="var(--ink)" stroke-width="1.3" stroke-opacity=".65" stroke-dasharray="4 4"/>')
+                       f'<text x="{pl-5}" y="{ref_y+3:.1f}" text-anchor="end" font-size="8.5" font-weight="850" fill="var(--ink)">{ref_lbl}</text>'
+                       f'<path d="M{pl} {ref_y:.1f} H{w-pr}" stroke="var(--border-ink)" stroke-width="1.5" stroke-opacity=".7" stroke-dasharray="5 4"/>')
             for run in runs:
                 if run[0]:
                     boundary = (xs[run[0]-1] + xs[run[0]]) / 2
-                    out.append(f'<path d="M{boundary:.1f} {pt} V{pt+ph}" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="3 3">'
+                    out.append(f'<path d="M{boundary:.1f} {pt} V{pt+ph}" stroke="var(--primary)" stroke-width="1.8" stroke-dasharray="4 3">'
                                '<title>New reference rates</title></path>')
                 if len(run) > 1:
                     dots = " ".join(f"{xs[i]:.1f},{y(values[i]):.1f}" for i in run)
-                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>')
+                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" fill="none"/>')
             for x,v,s in zip(xs, values, samples):
-                out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.4" fill="var(--surface)" stroke="var(--{color})" stroke-width="2">'
+                out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.8" fill="var(--surface)" stroke="var(--border-ink)" stroke-width="1.8">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
             out.append(f'{x_ticks}</svg>')
         shown_lbl = f"latest {len(samples)} of {len(all_pool)} checks" if len(all_pool) > len(samples) else f"{len(samples)} checks shown"
-        out.append(f'<div class="kpi-sub">{shown_lbl} · last saved {escape(samples[-1]["end"][:16])}</div>'
-                   '<details class="insight"><summary>View readings</summary><div class="tbl-wrap"><table>'
-                   '<thead><tr><th>End</th><th>5h</th><th>Week</th><th>Ratio</th><th>Price set</th></tr></thead><tbody>')
-        for s in reversed(samples):
+        latest_rows = list(reversed(samples))[:8]
+        row_items = []
+        for s in latest_rows:
             rid_lbl = rate_labels.get(s["rate_id"], s["rate_id"])
-            out.append(f'<tr><td>{escape(s["end"][:16])}</td><td>${s["cap_5h"]:.2f}</td>'
-                       f'<td>${s["cap_weekly"]:.2f}</td><td>{s["ratio"]:.2f}</td>'
-                       f'<td title="{escape(s["rate_id"])}">{escape(rid_lbl)}</td></tr>')
-        out.append('</tbody></table></div></details></div>')
+            dir_cls = _point_direction(s, caps)
+            dot_cls = ("status-dot dot-low" if dir_cls.startswith("lower") else
+                       "status-dot dot-high" if dir_cls.startswith("higher") else
+                       "status-dot dot-mix" if dir_cls == "mixed" else "status-dot")
+            row_items.append(
+                '<div class="reading-row">'
+                f'<span class="{dot_cls}" title="{escape(dir_cls)}"></span>'
+                f'<div class="reading-main"><strong>{escape(s["end"][5:16])}</strong> '
+                f'<span>5h ${s["cap_5h"]:.2f} · wk ${s["cap_weekly"]:.2f} · {s["ratio"]:.2f}×</span></div>'
+                f'<span class="reading-set" title="{escape(s["rate_id"])}">{escape(rid_lbl)}</span>'
+                '</div>'
+            )
+        extra_note = (f'Latest {len(latest_rows)} of {len(samples)} shown · full log in cap_history.csv'
+                      if len(samples) > len(latest_rows) else f'{shown_lbl} · last saved {escape(samples[-1]["end"][:16])}')
+        out.append('<div class="readings-head"><span>Recent readings</span><span>Price set</span></div>'
+                   f'<div class="reading-list">{"".join(row_items)}</div>'
+                   f'<div class="kpi-sub" style="margin-top:6px">{extra_note}</div></div>')
     return "".join(out) + """</div><p class="kpi-sub">Each dot compares two saved checks in the same reset window.
     Dashed lines show reference limits. Shading marks ±15% for scale. A match needs both estimates within 8% and the ratio within 0.25 of its reference.
     One odd dot can reflect Cloud Agents or meter lag. Look for repeated shifts in the same direction.</p>"""
