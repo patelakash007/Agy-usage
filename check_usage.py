@@ -43,12 +43,7 @@ AGY_DIR = os.path.expanduser("~/.gemini/antigravity-cli")
 # Plan defaults & reference caps from earlier local calibrations
 PLAN_NAME = "Google AI Pro"
 PLAN_USD = 20.0
-CAPS = {
-    "gemini_5h": 30.00,
-    "gemini_weekly": 120.00,
-    "3p_5h": 2.22,
-    "3p_weekly": 4.45,
-}
+CAPS = dict(records.DEFAULT_CAPS)
 
 # Verified API list prices per 1M tokens: (fresh_in, cache_read, output_and_thinking)
 # Specific patterns come first; bare slug exact matches handled separately so new models flag cleanly.
@@ -114,17 +109,10 @@ MODEL_ENUM_FALLBACK = {
 }
 
 
-def _match_model_pattern(pat, key):
-    return bool(re.search(
-        r"(?<![a-z0-9.])" + re.escape(pat) + r"(?![a-z0-9.]|-[0-9]|\s+[0-9]|-(?:pro|turbo|ultra|max|mini|lite)\b)",
-        key,
-    ))
-
-
 def get_model_price_and_pool(label, slug):
     key = f"{label} {slug}".lower()
     for pat, rates, pool in MODEL_PRICES:
-        if _match_model_pattern(pat, key):
+        if insights.match_model_pattern(pat, key):
             return rates, pool, True
     slug_l = (slug or "").strip().lower()
     if slug_l in EXACT_SLUG_PRICES:
@@ -522,7 +510,7 @@ def scan_all_calls(conv_meta, now=None):
                     "SELECT idx, data FROM gen_metadata ORDER BY idx"
                 ).fetchall()
 
-            for gidx, data in gm_rows:
+            for pos, (_gidx, data) in enumerate(gm_rows):
                 try:
                     top = _decode_shallow(data)
                     f1 = [v for fn, wt, v in top if fn == 1 and wt == "b"]
@@ -587,8 +575,8 @@ def scan_all_calls(conv_meta, now=None):
                         seen_unkeyed[sig] += 1
 
                     ts = resp_ts.get(rid)
-                    if not ts and len(step_ts_list) == len(gm_rows) and gidx < len(step_ts_list):
-                        ts = step_ts_list[gidx]
+                    if not ts and len(step_ts_list) == len(gm_rows):
+                        ts = step_ts_list[pos]
                     if not ts:
                         ts = fallback_ts
 
@@ -921,7 +909,7 @@ def _check_pool_window(
         pool = k_5h.split("_")[0]
         off_dev = (
             p_loc is not None and c_loc is not None
-            and records._off_device((d5, dw, c_loc - p_loc), pool)
+            and records._off_device((d5, dw, c_loc - p_loc), pool, CAPS)
             and (d5 * cap_5h >= 0.05 or c_loc - p_loc < 1e-6)
         )
         if off_dev:
@@ -1102,7 +1090,7 @@ def detect_changes(
                 return alert, checked, details
 
             alert, checked, details = assess(prev)
-            start = records.comparison_start(history, prev, cur, pool)
+            start = records.comparison_start(history, prev, cur, pool, CAPS)
             if start is not prev:
                 cumulative, confirmed, combined = assess(start)
                 if (not alert and (cumulative or confirmed)) or (alert and not cumulative and confirmed):
@@ -1593,7 +1581,7 @@ def refresh():
         append_history(row)
         history.append(row)
 
-    points = list(records.comparisons(history))
+    points = list(records.comparisons(history, CAPS))
     status_verdict = records.verdict(
         quota, has_alert, verified, points, CAPS, rate_id=rate,
         scan_ok=(scan_ok and not dropped), changes=changes,
@@ -1681,6 +1669,8 @@ def refresh():
     if quota["ok"]:
         print(f"Gemini       (${g5_cap:g}/5h · ${gw_cap:g}/wk): {quota['gemini_5h']*100:.1f}% 5h ({fmt_reset(quota['gemini_5h_reset'], now_ts, quota['gemini_5h'])}) | {quota['gemini_weekly']*100:.1f}% wk ({fmt_reset(quota['gemini_weekly_reset'], now_ts, quota['gemini_weekly'])})")
         print(f"Claude & GPT (~${p5_cap:.2f}/5h · ~${pw_cap:.2f}/wk): {quota['3p_5h']*100:.1f}% 5h ({fmt_reset(quota['3p_5h_reset'], now_ts, quota['3p_5h'])}) | {quota['3p_weekly']*100:.1f}% wk ({fmt_reset(quota['3p_weekly_reset'], now_ts, quota['3p_weekly'])})")
+    elif quota.get("reason") == "schema":
+        print("Live quota: format changed (skipped appending to history.csv)")
     else:
         print("Live quota: unavailable (skipped appending to history.csv)")
 

@@ -1,208 +1,74 @@
 /* Embedded in the offline report. Mobile-first Precision Telemetry UI (zero JS, light + OLED dark). */
 :root {
   color-scheme: light dark;
-  --bg: #f4f6f9;
-  --surface: #ffffff;
-  --paper: #ffffff;
-  --well: #f8fafc;
-  --wash: #eef2f6;
-  --ink: #0f172a;
-  --muted: #526075;
-  --subtle: #748298;
-  --line: rgba(15, 23, 42, .11);
-  --line-strong: rgba(15, 23, 42, .18);
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, .05);
-  --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 6px 18px -4px rgba(15, 23, 42, .06);
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, .06);
+  --bg: light-dark(#f4f6f9, #0b0f17);
+  --surface: light-dark(#ffffff, #121826);
+  --paper: light-dark(#ffffff, #121826);
+  --well: light-dark(#f8fafc, #171f30);
+  --wash: light-dark(#eef2f6, #1e293b);
+  --ink: light-dark(#0f172a, #f1f5f9);
+  --muted: light-dark(#526075, #94a3b8);
+  --subtle: light-dark(#748298, #64748b);
+  --line: light-dark(rgba(15, 23, 42, .11), rgba(148, 163, 184, .14));
+  --line-strong: light-dark(rgba(15, 23, 42, .18), rgba(148, 163, 184, .24));
+  --shadow-xs: 0 1px 2px light-dark(rgba(15, 23, 42, .05), rgba(0, 0, 0, .35));
+  --shadow: 0 1px 2px light-dark(rgba(15, 23, 42, .04), rgba(0, 0, 0, .35)),
+            0 6px 18px -4px light-dark(rgba(15, 23, 42, .06), rgba(0, 0, 0, .35)),
+            inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, .04));
+  --shadow-sm: 0 1px 3px light-dark(rgba(15, 23, 42, .06), rgba(0, 0, 0, .32));
   --r-card: 16px;
   --r-sm: 11px;
   --r-pill: 999px;
   --gutter: clamp(12px, 3vw, 24px);
 
-  /* Disciplined Semantic Palette */
-  --primary: #e11d48;
-  --accent: #2563eb;
-  --blue: #3b82f6;
-  --mint: #10b981;
-  --green: #059669;
-  --amber: #f59e0b;
-  --sun: #d97706;
-  --lav: #7c3aed;
-  --purple: #8b5cf6;
-  --pink: #ec4899;
-  --red: #dc2626;
+  /* Disciplined Semantic Palette (light, dark) */
+  --primary: light-dark(#e11d48, #fb7185);
+  --accent: light-dark(#2563eb, #60a5fa);
+  --blue: light-dark(#3b82f6, #60a5fa);
+  --mint: light-dark(#10b981, #34d399);
+  --green: light-dark(#059669, #34d399);
+  --amber: light-dark(#f59e0b, #fbbf24);
+  --sun: light-dark(#d97706, #fbbf24);
+  --lav: light-dark(#7c3aed, #a78bfa);
+  --purple: light-dark(#8b5cf6, #a78bfa);
+  --pink: light-dark(#ec4899, #f472b6);
+  --red: light-dark(#dc2626, #f87171);
 
   /* Soft Semantic Tints */
-  --tint-blue: rgba(37, 99, 235, .08);
-  --tint-mint: rgba(16, 185, 129, .10);
-  --tint-sun: rgba(245, 158, 11, .12);
-  --tint-amber: rgba(245, 158, 11, .11);
-  --tint-lav: rgba(124, 58, 237, .09);
-  --tint-coral: rgba(225, 29, 72, .08);
-  --tint-pink: rgba(236, 72, 153, .08);
+  --tint-blue: light-dark(rgba(37, 99, 235, .08), rgba(96, 165, 250, .14));
+  --tint-mint: light-dark(rgba(16, 185, 129, .10), rgba(52, 211, 153, .14));
+  --tint-sun: light-dark(rgba(245, 158, 11, .12), rgba(251, 191, 36, .15));
+  --tint-amber: light-dark(rgba(245, 158, 11, .11), rgba(251, 191, 36, .14));
+  --tint-lav: light-dark(rgba(124, 58, 237, .09), rgba(167, 139, 250, .15));
+  --tint-coral: light-dark(rgba(225, 29, 72, .08), rgba(251, 113, 133, .14));
+  --tint-pink: light-dark(rgba(236, 72, 153, .08), rgba(244, 114, 182, .14));
 
   /* Semantic Text on Tints */
-  --txt-blue: #1d4ed8;
-  --txt-mint: #047857;
-  --txt-sun: #b45309;
-  --txt-lav: #6d28d9;
-  --txt-coral: #be123c;
+  --txt-blue: light-dark(#1d4ed8, #93c5fd);
+  --txt-mint: light-dark(#047857, #6ee7b7);
+  --txt-sun: light-dark(#b45309, #fcd34d);
+  --txt-lav: light-dark(#6d28d9, #c4b5fd);
+  --txt-coral: light-dark(#be123c, #fda4af);
 
-  --bar-prior: #cbd5e1;
-  --bar-cur: #2563eb;
-  --nav-bg: rgba(244, 246, 249, .86);
-  --rail-bg: rgba(226, 232, 240, .72);
-  --tab-active-bg: #0f172a;
-  --tab-active-ink: #ffffff;
+  --bar-prior: light-dark(#cbd5e1, #334155);
+  --bar-cur: light-dark(#2563eb, #60a5fa);
+  --nav-bg: light-dark(rgba(244, 246, 249, .86), rgba(11, 15, 23, .86));
+  --rail-bg: light-dark(rgba(226, 232, 240, .72), rgba(30, 41, 59, .75));
+  --tab-active-bg: light-dark(#0f172a, #f1f5f9);
+  --tab-active-ink: light-dark(#ffffff, #0b0f17);
   --mono: ui-monospace, "SFMono-Regular", "Roboto Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
-
-/* Automatic OLED-Ready Dark Mode */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b0f17;
-    --surface: #121826;
-    --paper: #121826;
-    --well: #171f30;
-    --wash: #1e293b;
-    --ink: #f1f5f9;
-    --muted: #94a3b8;
-    --subtle: #64748b;
-    --line: rgba(148, 163, 184, .14);
-    --line-strong: rgba(148, 163, 184, .24);
-    --shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
-    --shadow: 0 2px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04);
-    --shadow-sm: 0 1px 4px rgba(0, 0, 0, .32);
-
-    --primary: #fb7185;
-    --accent: #60a5fa;
-    --blue: #60a5fa;
-    --mint: #34d399;
-    --green: #34d399;
-    --amber: #fbbf24;
-    --sun: #fbbf24;
-    --lav: #a78bfa;
-    --purple: #a78bfa;
-    --pink: #f472b6;
-    --red: #f87171;
-
-    --tint-blue: rgba(96, 165, 250, .14);
-    --tint-mint: rgba(52, 211, 153, .14);
-    --tint-sun: rgba(251, 191, 36, .15);
-    --tint-amber: rgba(251, 191, 36, .14);
-    --tint-lav: rgba(167, 139, 250, .15);
-    --tint-coral: rgba(251, 113, 133, .14);
-    --tint-pink: rgba(244, 114, 182, .14);
-
-    --txt-blue: #93c5fd;
-    --txt-mint: #6ee7b7;
-    --txt-sun: #fcd34d;
-    --txt-lav: #c4b5fd;
-    --txt-coral: #fda4af;
-
-    --bar-prior: #334155;
-    --bar-cur: #60a5fa;
-    --nav-bg: rgba(11, 15, 23, .86);
-    --rail-bg: rgba(30, 41, 59, .75);
-    --tab-active-bg: #f1f5f9;
-    --tab-active-ink: #0b0f17;
-  }
 }
 
 /* Pure-CSS Manual Theme Flip (overrides OS preference with zero JS) */
 #theme-flip:checked ~ .page,
 body:has(#theme-flip:checked) {
   color-scheme: dark;
-  --bg: #0b0f17;
-  --surface: #121826;
-  --paper: #121826;
-  --well: #171f30;
-  --wash: #1e293b;
-  --ink: #f1f5f9;
-  --muted: #94a3b8;
-  --subtle: #64748b;
-  --line: rgba(148, 163, 184, .14);
-  --line-strong: rgba(148, 163, 184, .24);
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
-  --shadow: 0 2px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04);
-  --shadow-sm: 0 1px 4px rgba(0, 0, 0, .32);
-  --primary: #fb7185;
-  --accent: #60a5fa;
-  --blue: #60a5fa;
-  --mint: #34d399;
-  --green: #34d399;
-  --amber: #fbbf24;
-  --sun: #fbbf24;
-  --lav: #a78bfa;
-  --purple: #a78bfa;
-  --pink: #f472b6;
-  --red: #f87171;
-  --tint-blue: rgba(96, 165, 250, .14);
-  --tint-mint: rgba(52, 211, 153, .14);
-  --tint-sun: rgba(251, 191, 36, .15);
-  --tint-amber: rgba(251, 191, 36, .14);
-  --tint-lav: rgba(167, 139, 250, .15);
-  --tint-coral: rgba(251, 113, 133, .14);
-  --tint-pink: rgba(244, 114, 182, .14);
-  --txt-blue: #93c5fd;
-  --txt-mint: #6ee7b7;
-  --txt-sun: #fcd34d;
-  --txt-lav: #c4b5fd;
-  --txt-coral: #fda4af;
-  --bar-prior: #334155;
-  --bar-cur: #60a5fa;
-  --nav-bg: rgba(11, 15, 23, .86);
-  --rail-bg: rgba(30, 41, 59, .75);
-  --tab-active-bg: #f1f5f9;
-  --tab-active-ink: #0b0f17;
 }
 @media (prefers-color-scheme: dark) {
   #theme-flip:checked ~ .page,
   body:has(#theme-flip:checked) {
     color-scheme: light;
-    --bg: #f4f6f9;
-    --surface: #ffffff;
-    --paper: #ffffff;
-    --well: #f8fafc;
-    --wash: #eef2f6;
-    --ink: #0f172a;
-    --muted: #526075;
-    --subtle: #748298;
-    --line: rgba(15, 23, 42, .11);
-    --line-strong: rgba(15, 23, 42, .18);
-    --shadow-xs: 0 1px 2px rgba(15, 23, 42, .05);
-    --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 6px 18px -4px rgba(15, 23, 42, .06);
-    --shadow-sm: 0 1px 3px rgba(15, 23, 42, .06);
-    --primary: #e11d48;
-    --accent: #2563eb;
-    --blue: #3b82f6;
-    --mint: #10b981;
-    --green: #059669;
-    --amber: #f59e0b;
-    --sun: #d97706;
-    --lav: #7c3aed;
-    --purple: #8b5cf6;
-    --pink: #ec4899;
-    --red: #dc2626;
-    --tint-blue: rgba(37, 99, 235, .08);
-    --tint-mint: rgba(16, 185, 129, .10);
-    --tint-sun: rgba(245, 158, 11, .12);
-    --tint-amber: rgba(245, 158, 11, .11);
-    --tint-lav: rgba(124, 58, 237, .09);
-    --tint-coral: rgba(225, 29, 72, .08);
-    --tint-pink: rgba(236, 72, 153, .08);
-    --txt-blue: #1d4ed8;
-    --txt-mint: #047857;
-    --txt-sun: #b45309;
-    --txt-lav: #6d28d9;
-    --txt-coral: #be123c;
-    --bar-prior: #cbd5e1;
-    --bar-cur: #2563eb;
-    --nav-bg: rgba(244, 246, 249, .86);
-    --rail-bg: rgba(226, 232, 240, .72);
-    --tab-active-bg: #0f172a;
-    --tab-active-ink: #ffffff;
   }
 }
 

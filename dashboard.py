@@ -1647,8 +1647,10 @@ def plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=None, paid_inr=
     ]
     if monthly_pace_pools and len(monthly_pace_pools) == 2:
         g_pace, p_pace = max(0.0, float(monthly_pace_pools[0])), max(0.0, float(monthly_pace_pools[1]))
-        used_rows.append(("Gemini pool", g_pace, g_mo, "var(--mint)", f'<strong>{g_pace/g_mo*100:.0f}%</strong> (${g_pace:,.0f} / ~${g_mo:,.0f})'))
-        used_rows.append(("Claude & GPT pool", p_pace, p_mo, "var(--lav)", f'<strong>{p_pace/p_mo*100:.0f}%</strong> (${p_pace:,.0f} / ~${p_mo:,.0f})'))
+        if g_mo > 0:
+            used_rows.append(("Gemini pool", g_pace, g_mo, "var(--mint)", f'<strong>{g_pace/g_mo*100:.0f}%</strong> (${g_pace:,.0f} / ~${g_mo:,.0f})'))
+        if p_mo > 0:
+            used_rows.append(("Claude & GPT pool", p_pace, p_mo, "var(--lav)", f'<strong>{p_pace/p_mo*100:.0f}%</strong> (${p_pace:,.0f} / ~${p_mo:,.0f})'))
 
     used_html = ''.join(
         '<div class="mrank-row">'

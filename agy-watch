@@ -25,8 +25,8 @@ case "${1:-status}" in
       echo "Refresh did not produce report.html; skipping publish." >&2
       exit 1
     fi
-    if grep -q "Live quota unavailable" "$root/report.html"; then
-      echo "Live quota was unavailable (offline); skipping publish to protect the live demo." >&2
+    if grep -Eq "<span>Live quota (unavailable|format changed)</span>" "$root/report.html"; then
+      echo "Live quota was unavailable or its format changed; skipping publish to protect the live demo." >&2
       exit 1
     fi
     if [ ! -d "$root/.git" ]; then
@@ -107,7 +107,7 @@ for raw in head.splitlines():
     echo "Update: agy-watch refresh · Charts: agy-watch open"
     ;;
   help|--help|-h)
-    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] | publish | open]"
+    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] [--inr-per-usd N] | publish | open]"
     ;;
   *)
     echo "Use agy-watch --help." >&2

@@ -12,6 +12,12 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_CAPS = {
+    "gemini_5h": 30.00,
+    "gemini_weekly": 120.00,
+    "3p_5h": 2.22,
+    "3p_weekly": 4.45,
+}
 
 
 def save(path, text):
@@ -67,6 +73,7 @@ def daily(days, stamp, rate):
             if any(int(prev[k]) > int(row[k]) for k in ("calls", "total")):
                 preserved += 1
                 continue
+            # Keep earlier prices when counts are unchanged so past daily totals stay frozen.
             if all(prev[k] == row[k] for k in ("calls", "total", "thinking", "cache_read")):
                 continue
             # Retain earlier daily totals when late calls or rate changes revise a day.
@@ -114,20 +121,21 @@ def _interval(before, after, pool):
     return (*drops, delta)
 
 
-def _off_device(sample, pool):
+def _off_device(sample, pool, caps=None):
     """True when live quota dropped with zero or disproportionately tiny local phone spend."""
     short, week, delta = sample
     if (short > 1e-5 or week > 1e-5) and delta < 1e-6:
         return True
     if delta < 0.05 - 1e-9:
-        floor = 10.0 if pool == "gemini" else 0.75
-        wk_floor = floor * (4.0 if pool == "gemini" else 2.0)
+        ref = caps or DEFAULT_CAPS
+        floor = ref[pool + "_5h"] / 3.0
+        wk_floor = ref[pool + "_weekly"] / 3.0
         if (short > 1e-5 and delta / short < floor) or (week > 1e-5 and delta / week < wk_floor):
             return True
     return False
 
 
-def intervals(history, pool):
+def intervals(history, pool, caps=None):
     """Accumulate small samples without crossing a reset, bad scan, rate revision or off-device drop."""
     anchor = last = None
     for current in history:
@@ -147,10 +155,10 @@ def intervals(history, pool):
             lag_catchup = (
                 prev_span is not None
                 and prev_span[0] <= 1e-5 and prev_span[1] <= 1e-5 and prev_span[2] > 1e-6
-                and not _off_device(combined, pool)
+                and not _off_device(combined, pool, caps)
             )
-            pair_off = not lag_catchup and _off_device(pair, pool)
-            if pair_off or _off_device(combined, pool):
+            pair_off = not lag_catchup and _off_device(pair, pool, caps)
+            if pair_off or _off_device(combined, pool, caps):
                 yield last if pair_off else anchor, current, None
                 anchor = current
             else:
@@ -162,19 +170,19 @@ def intervals(history, pool):
         last = current
 
 
-def comparison_start(history, prev, cur, pool):
+def comparison_start(history, prev, cur, pool, caps=None):
     if not history or history[-1] != prev:
         return prev
     start = prev
-    for start, _, _ in intervals([*history, cur], pool):
+    for start, _, _ in intervals([*history, cur], pool, caps):
         pass
     return start
 
 
-def comparisons(history):
+def comparisons(history, caps=None):
     points = []
     for pool in ("gemini", "3p"):
-        for before, after, sample in intervals(history, pool):
+        for before, after, sample in intervals(history, pool, caps):
             if sample is None:
                 continue
             short, week, delta = sample

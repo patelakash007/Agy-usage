@@ -243,7 +243,7 @@ def model_tables(agg, prior, recent, complete, by_model, step_stats=None):
         result = {}
         for name, group in grouped.items():
             stats = agg(group)
-            timed = [c for c in group if c.get("timed") and _has_wait(c)]
+            timed = [c for c in group if _has_wait(c)]
             speeds = [c["out"]/c["gen_s"] for c in timed if _has_speed(c)]
             stats["wait"] = statistics.median(c["ttft_s"] for c in timed) if len(timed) >= 10 else None
             stats["speed"] = statistics.median(speeds) if len(speeds) >= 10 else None
@@ -834,7 +834,7 @@ def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0):
     return text, lines
 
 
-def _match_pattern(pat, key):
+def match_model_pattern(pat, key):
     return bool(re.search(
         r"(?<![a-z0-9.])" + re.escape(pat) + r"(?![a-z0-9.]|-[0-9]|\s+[0-9]|-(?:pro|turbo|ultra|max|mini|lite)\b)",
         key,
@@ -851,7 +851,7 @@ def repricing(calls, previous, rate, root):
     changes = defaultdict(float)
     for c in calls:
         key = (c["model"]+" "+c["slug"]).lower()
-        before = next((r for pat, r, _ in old["patterns"] if _match_pattern(pat, key)), None)
+        before = next((r for pat, r, _ in old["patterns"] if match_model_pattern(pat, key)), None)
         if not before:
             before = old["exact"].get(c["slug"].lower(), [None])[0]
         if not before or not c["known_price"]:

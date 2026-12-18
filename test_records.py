@@ -1114,3 +1114,84 @@ class QuotaRegressionTests(unittest.TestCase):
         _, pool, known = tracker.get_model_price_and_pool("Gemini Helium 2 (High)", "gemini-helium-2")
         self.assertEqual((pool, known), ("gemini", False))
         self.assertEqual(tracker.MODEL_ENUM_FALLBACK[1556], ("Gemini Helium (High)", "gemini-4-helium"))
+
+    def test_review_fixes_regressions(self):
+        import re
+        import sqlite3
+        import subprocess
+
+        # 1. agy-watch publish guard matches both offline and schema-change banners, and help mentions --inr-per-usd
+        script = (Path(__file__).resolve().parent / "agy-watch").read_text(encoding="utf-8")
+        m = re.search(r'grep -Eq "([^"]+)"', script)
+        self.assertIsNotNone(m)
+        pat = m.group(1)
+        for title in ("Live quota unavailable", "Live quota format changed"):
+            banner = dashboard.overview("banner-warn", title, "detail", "")
+            self.assertRegex(banner, pat)
+        ok_banner = dashboard.overview("banner-ok", "Everything looks normal", "Live quota format changed note", "")
+        self.assertNotRegex(ok_banner, pat)
+        help_out = subprocess.run(["sh", str(Path(__file__).resolve().parent / "agy-watch"), "--help"],
+                                  capture_output=True, text=True, check=True).stdout
+        self.assertIn("--inr-per-usd", help_out)
+
+        # 2. _off_device scales thresholds with custom caps instead of hardcoded defaults
+        custom_caps = dict(gemini_5h=60.0, gemini_weekly=240.0, **{"3p_5h": 4.0, "3p_weekly": 8.0})
+        self.assertTrue(records._off_device((0.002, 0.0005, 0.03), "gemini", custom_caps))
+        self.assertFalse(records._off_device((0.002, 0.0005, 0.03), "gemini", tracker.CAPS))
+
+        # 3. model_tables aligns with speed_stats when valid wait/speed exist on untimed calls
+        base = dict(tracker._build_call_record(100, "a", False, "Gemini 4 Neon (Medium)", "",
+                                               {2: 100, 5: 900, 3: 100, 9: 40, 10: 60}),
+                    timed=False, ttft_s=1.5, gen_s=2.0)
+        changes, _ = insights.model_tables(tracker.agg, [base] * 10, [dict(base, gen_s=1.0)] * 10,
+                                           True, [(base["model"], {})])
+        self.assertEqual(changes[0][1]["wait"], 1.5)
+        self.assertEqual(changes[0][1]["speed"], 50.0)
+        self.assertEqual(changes[0][2]["speed"], 100.0)
+
+        # 4. plan_value_visual handles a zero pool cap without dividing by zero
+        zero_caps = dict(tracker.CAPS, **{"3p_5h": 0.0, "3p_weekly": 0.0})
+        pv = dashboard.plan_value_visual(zero_caps, 50.0, monthly_pace_pools=(40.0, 10.0))
+        self.assertIn("Gemini pool", pv)
+        self.assertNotIn("Claude &amp; GPT pool", pv)
+
+        # 5. scan_all_calls fallback timestamp uses loop position, not sparse SQLite gen_metadata.idx
+        def varint(n):
+            out = bytearray()
+            while True:
+                b = n & 0x7F
+                n >>= 7
+                if n:
+                    out.append(b | 0x80)
+                else:
+                    out.append(b)
+                    return bytes(out)
+
+        def field_bytes(fn, data):
+            return varint((fn << 3) | 2) + varint(len(data)) + data
+
+        def field_varint(fn, val):
+            return varint((fn << 3) | 0) + varint(val)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tracker, "AGY_DIR", tmp):
+            folder = Path(tmp) / "conversations"
+            folder.mkdir()
+            db = sqlite3.connect(folder / "demo.db")
+            db.executescript("""
+                CREATE TABLE steps(idx INTEGER, step_type INTEGER, error_details BLOB, metadata BLOB);
+                CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
+            """)
+            u_blob = field_varint(2, 100) + field_varint(3, 50)
+            s_meta_0 = field_bytes(1, field_varint(1, 1700001000)) + field_bytes(9, u_blob)
+            s_meta_1 = field_bytes(1, field_varint(1, 1700002000)) + field_bytes(9, u_blob)
+            gm_data = field_bytes(1, field_bytes(4, u_blob) + field_bytes(21, b"Gemini 4 Neon"))
+            db.execute("INSERT INTO steps VALUES(10, 15, NULL, ?)", (s_meta_0,))
+            db.execute("INSERT INTO steps VALUES(20, 15, NULL, ?)", (s_meta_1,))
+            db.execute("INSERT INTO gen_metadata VALUES(10, ?)", (gm_data,))
+            db.execute("INSERT INTO gen_metadata VALUES(20, ?)", (gm_data,))
+            db.commit()
+            db.close()
+            scanned, _, diag = tracker.scan_all_calls({}, 1700003000)
+            self.assertEqual(diag["row_errors"], 0)
+            self.assertEqual([c["ts"] for c in scanned], [1700001000, 1700002000])
+            self.assertEqual([c["timed"] for c in scanned], [False, False])
