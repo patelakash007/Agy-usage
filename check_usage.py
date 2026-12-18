@@ -21,7 +21,6 @@ import dashboard
 import math
 import csv
 import glob
-import html
 import json
 import os
 import re
@@ -1123,275 +1122,81 @@ def render_html(
     has_alert,
     verified=(),
     paid_inr=None,
-    trends="",
+    trends=None,
     analysis=None,
     fx=85,
     status_verdict=None,
     all_calls=None,
     monthly_pace_pools=None,
+    points=None,
+    rate=None,
+    scan_ok=True,
+    unknown_pools=(),
 ):
-    active_budget_pools = [p for p in ("gemini", "3p") if CAPS[p + "_weekly"] > 0]
-    daily_budget = sum(CAPS[p + "_weekly"] for p in active_budget_pools) / 7.0 if active_budget_pools else 0.0
-    if active_budget_pools == ["gemini"]:
-        budget_label = "Gemini daily budget"
-    elif active_budget_pools == ["3p"]:
-        budget_label = "Claude & GPT daily budget"
-    else:
-        budget_label = "Combined daily budget"
+    if analysis is None and all_calls is not None:
+        analysis = insights.analyze(all_calls, by_day, by_model, now_dt.timestamp(), agg, CAPS,
+                                    monthly_pace_usd, paid_inr, fx, plan_cost=PLAN_USD)
+    analysis = analysis or {}
+    unknown_pools = set(unknown_pools) | {s["pool"] for _, s in by_model if not s.get("known_price", True)}
+    if rate is None:
+        rate, _ = records.rates(CAPS, MODEL_PRICES, EXACT_SLUG_PRICES, MODEL_ENUM_FALLBACK)
+    if points is None:
+        points = list(records.comparisons(history_rows, CAPS))
+    if status_verdict is None:
+        status_verdict = records.verdict(quota, has_alert, verified, points, CAPS, rate, scan_ok, changes)
 
-    level, banner_title, banner_sub = status_verdict or records.verdict(
-        quota, has_alert, verified, [], CAPS, changes=changes
-    )
-    banner_cls = {"ok": "banner-ok", "info": "banner-info", "warn": "banner-warn"}.get(level, "banner-info")
-    banner_notes_html = "".join(f"<li>{html.escape(c)}</li>" for c in changes)
+    now = now_dt.timestamp()
+    pools = []
+    for pool, name in dashboard.POOLS.items():
+        meters = {}
+        for window in ("5h", "weekly"):
+            key = pool + "_" + window
+            left = quota.get(key)
+            if not quota.get("ok") or left is None:
+                continue
+            raw = quota.get(key + "_reset")
+            reset = parse_iso_utc(raw)
+            eta = None
+            if scan_ok and pool not in unknown_pools:
+                eta = insights.meter_forecast(history_rows, key, raw, reset, now_dt, left, rate)
+            meters[window] = dict(left=left, reset=fmt_reset(raw, now, left),
+                                  seconds=reset-now if reset else None, eta=eta)
+        pools.append(dict(key=pool, name=name, meters=meters))
+    for extra in quota.get("extra_pools") or ():
+        meters = {}
+        for window in ("5h", "weekly"):
+            left = extra.get("rem_" + window)
+            if quota.get("ok") and left is not None:
+                meters[window] = dict(left=left, reset=fmt_reset(extra.get("reset_" + window), now, left),
+                                      seconds=None, eta=None)
+        pools.append(dict(key=None, name=extra["name"], meters=meters))
 
-    saved_notices_html = records.notice_summary(history_rows)
-
-    # Daily chart data (up to last 16 days for spend+cache chart, full history for weekday & efficiency charts)
-    all_day_items = sorted(by_day.items())
-    day_items = all_day_items[-16:]
-    chart_label = f"Last {len(day_items)} Days" if len(by_day) > 16 else f"All {len(day_items)} Days"
-    daily_svg_html = dashboard.daily_spend_cache_chart(day_items, daily_budget=daily_budget, budget_label=budget_label)
-    eff_chart_html = dashboard.cost_efficiency_chart(all_day_items)
-
-    # Visual insight charts (weekly diff, 24h & Mon-Sun rhythm, chat fit, model donut, cache upside, cumulative value)
-    hour_counts = [0] * 24
-    for c in (all_calls or ()):
-        if c.get("timed", True) and c.get("ts"):
-            ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
-            hour_counts[datetime.fromtimestamp(ts).astimezone().hour] += 1
-    wd_entries = all_day_items[:-1] if (daily_stats.get("today_excluded") and len(all_day_items) > 1) else all_day_items
-    wd_costs, wd_calls, wd_days = [0.0] * 7, [0] * 7, [0] * 7
-    for day, d in wd_entries:
-        wd = datetime.strptime(day, "%Y-%m-%d").weekday()
-        wd_costs[wd] += d["cost"]
-        wd_calls[wd] += d["calls"]
-        wd_days[wd] += 1
-    hourly_html = dashboard.hourly_rhythm(hour_counts, unit="calls")
-    weekday_html = dashboard.weekday_rhythm(wd_costs, wd_calls, wd_days=wd_days)
-    weekly_viz_html = dashboard.weekly_visual(analysis.get("week_viz") if analysis else None)
-    chat_fit_html = dashboard.chat_fit_visual(analysis.get("chat_fit") if analysis else None)
-    top_chats_html = dashboard.top_chats_visual(analysis.get("top_chats") if analysis else None)
-    sub_split_html = dashboard.subagent_split_visual(analysis.get("sub_split") if analysis else None)
-    ctx_depth_html = dashboard.context_depth_visual(analysis.get("ctx_depth") if analysis else None)
-    speed_html = dashboard.speed_section_visual(analysis.get("speed") if analysis else None)
-    tools_html = dashboard.tools_section_visual(analysis.get("tools") if analysis else None)
-    plan_value_html = dashboard.plan_value_visual(
-        CAPS, monthly_pace_usd, monthly_pace_pools=monthly_pace_pools, paid_inr=paid_inr, fx=fx, plan_cost=PLAN_USD
-    )
-    model_mix_items = [
-        (mname, ms["cost"], ms["calls"], ms["thinking"], ms["visible"])
-        for mname, ms in by_model
-    ]
-    model_mix_html = dashboard.model_mix_visual(model_mix_items, stats_all["cost"], stats_all["calls"])
-    switch_note = ""
-    if analysis:
-        switch_note = next((s for s in analysis.get("reuse", ()) if "Staying on the same model" in s), "")
-    cache_upside_html = dashboard.cache_upside_visual(
-        analysis.get("cache_upside") if analysis else None, switch_note=switch_note
-    )
-    cum_chart_html = dashboard.cumulative_value_chart(
-        [(day, d["cost"]) for day, d in all_day_items], plan_cost=PLAN_USD
-    )
-
-    # Open Model Trading-Card Deck (ALL models ever used — zero tables, zero collapsibles)
-    tot_cost_all = max(1e-9, stats_all["cost"])
-    recent_by_model = analysis.get("recent_by_model", {}) if analysis else {}
-    max_model_cost = max((ms["cost"] for _, ms in by_model), default=0.0) or 1.0
-    model_cards_html = []
-    for mname, ms in by_model:
-        avg_cost = ms["cost"] / ms["calls"] if ms["calls"] else 0.0
-        spend_pct = ms["cost"] / tot_cost_all * 100.0
-        bar_w = max(4.0, ms["cost"] / max_model_cost * 100.0) if ms["cost"] > 0 else 0.0
-        is_gem = ms["pool"] == "gemini"
-        pool_cls = "pool-g" if is_gem else "pool-p"
-        bar_col = "var(--mint)" if is_gem else "var(--lav)"
-        pool_badge = '<span class="tag tag-g">Gemini</span>' if is_gem else '<span class="tag tag-p">Claude/GPT</span>'
-        est_badge = '' if ms.get("known_price", True) else '<span class="tag tag-est">Est. rate</span>'
-        c7 = recent_by_model.get(mname, 0.0)
-        c7_badge = f'<span class="tag">7d ${c7:.2f}</span>' if c7 >= 0.005 else ''
-        out_lbl, out_val = (
-            ("Think/Rep", f"{fmt_num(ms['thinking'])}/{fmt_num(ms['visible'])}")
-            if ms["thinking"] > 0 else ("Reply", fmt_num(ms["visible"]))
-        )
-        model_cards_html.append(
-            f'<div class="model-card {pool_cls}">'
-            '<div class="mc-head">'
-            f'<div><div class="mc-title">{html.escape(mname)}</div>'
-            f'<div class="mc-badges">{pool_badge}{est_badge}{c7_badge}</div></div>'
-            f'<div class="mc-cost"><strong>${ms["cost"]:.2f}</strong><span>{spend_pct:.1f}% share</span></div>'
-            '</div>'
-            f'<div class="stack-bar stack-xs">{f"<div style=\"width:{bar_w:.1f}%;background:{bar_col}\"></div>" if bar_w > 0 else ""}</div>'
-            '<div class="mc-stats">'
-            f'<div><span>Calls</span><b>{ms["calls"]:,d}</b></div>'
-            f'<div><span>Cache</span><b>{ms["cache_hit_pct"]:.1f}%</b></div>'
-            f'<div><span>Avg/Call</span><b>${avg_cost:.4f}</b></div>'
-            f'<div><span>New in</span><b>{fmt_num(ms["fresh_in"])}</b></div>'
-            f'<div><span>Cached</span><b>{fmt_num(ms["cache_read"])}</b></div>'
-            f'<div><span>{out_lbl}</span><b>{out_val}</b></div>'
-            '</div></div>'
-        )
-
-    # Composition bar widths — TOKENS vs DOLLAR COST
-    tot_t = max(1, stats_all["total"])
-    w_cache = stats_all["cache_read"] / tot_t * 100.0
-    w_fresh = stats_all["fresh_in"] / tot_t * 100.0
-    w_think = stats_all["thinking"] / tot_t * 100.0
-    w_vis = stats_all["visible"] / tot_t * 100.0
-
-    c_tot = max(1e-9, stats_all["cost"])
-    wc_cache = stats_all["cost_cache"] / c_tot * 100.0
-    wc_fresh = stats_all["cost_fresh"] / c_tot * 100.0
-    wc_think = stats_all["cost_thinking"] / c_tot * 100.0
-    wc_vis = stats_all["cost_visible"] / c_tot * 100.0
-
-    partial_sub = " · averages exclude partial today" if daily_stats.get("today_excluded") else ""
-
-    model_changes = dashboard.model_changes_visual(analysis.get("model_changes") if analysis else None)
-    score_html = analysis.get("score", "") if analysis else ""
-    cache_details_html = analysis.get("cache_details", "") if analysis else ""
-    value_details_html = analysis.get("value_details", "") if analysis else ""
-
-    all_models_deck = (
-        '<div class="viz-sub">'
-        f'<div class="row-between"><strong>All models used</strong>'
-        f'<span class="pill pill-sun">{len(by_model)} {"model" if len(by_model) == 1 else "models"} · lifetime &amp; 7d</span></div>'
-        '<div class="kpi-sub">Sorted by lifetime API-equivalent value (share bar scaled to top model).</div>'
-        f'<div class="model-deck">{"".join(model_cards_html)}</div></div>'
+    today = now_dt.date().isoformat()
+    week = analysis.get("overview", {})
+    reliable = scan_ok and not week.get("excluded")
+    accurate_days = scan_ok and all(c["timed"] and c["known_price"] for c in (all_calls or ())
+                                    if c["ts"] > now - 15 * insights.DAY)
+    spike = insights.daily_spike(by_day, today) if accurate_days else None
+    shifts = records.repeated_shifts(points, CAPS, rate)
+    for key in unknown_pools:
+        shifts.pop(key, None)
+    if trends is None:
+        trends = records.trend_html(points, CAPS, rate) if points else ""
+    pace_ok = (reliable and week.get("full_week") and not unknown_pools
+               and all(c["timed"] for c in (all_calls or ())))
+    return dashboard.report(
+        now_dt, PLAN_NAME, version,
+        overview=dashboard.overview(pools, CAPS, quota, week, reliable, status_verdict,
+                                    changes, shifts, scan_ok, unknown_pools),
+        usage=dashboard.usage(week, by_day, today, spike, reliable, accurate_days),
+        models=dashboard.models(analysis, by_model, CAPS, reliable),
+        performance=dashboard.performance(analysis, stats_all),
+        limits=dashboard.limits(pools, CAPS, points, rate, shifts, unknown_pools,
+                                monthly_pace_usd if pace_ok else None,
+                                PLAN_USD, paid_inr, fx),
+        advanced=dashboard.advanced(changes, records.notice_summary(history_rows), trends, analysis),
     )
 
-    now_ts = now_dt.timestamp()
-    live_pools = [
-        {
-            "name": "Gemini",
-            "rem_5h": quota.get("gemini_5h"),
-            "reset_5h": fmt_reset(quota.get("gemini_5h_reset", ""), now_ts, quota.get("gemini_5h")),
-            "rem_weekly": quota.get("gemini_weekly"),
-            "reset_weekly": fmt_reset(quota.get("gemini_weekly_reset", ""), now_ts, quota.get("gemini_weekly")),
-        },
-        {
-            "name": "Claude & GPT",
-            "rem_5h": quota.get("3p_5h"),
-            "reset_5h": fmt_reset(quota.get("3p_5h_reset", ""), now_ts, quota.get("3p_5h")),
-            "rem_weekly": quota.get("3p_weekly"),
-            "reset_weekly": fmt_reset(quota.get("3p_weekly_reset", ""), now_ts, quota.get("3p_weekly")),
-        },
-    ]
-    for ep in quota.get("extra_pools") or ():
-        live_pools.append({
-            "name": ep["name"],
-            "rem_5h": ep.get("rem_5h"),
-            "reset_5h": fmt_reset(ep.get("reset_5h", ""), now_ts, ep.get("rem_5h")),
-            "rem_weekly": ep.get("rem_weekly"),
-            "reset_weekly": fmt_reset(ep.get("reset_weekly", ""), now_ts, ep.get("rem_weekly")),
-        })
-    live_quota = {
-        "ok": bool(quota.get("ok")),
-        "reason": quota.get("reason", ""),
-        "pools": live_pools,
-    }
-
-    metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} subagents"
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Antigravity — Usage Report</title>
-{dashboard.header(PLAN_NAME, now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
-{dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-{dashboard.overview_cards(analysis or {}, stats_all, monthly_pace_usd, paid_inr, fx, cum_chart_html, live_quota=live_quota, plan_cost=PLAN_USD)}
-</section>
-{dashboard.heading("changes", "This week & rhythm")}
-<div class="card">
-  {weekly_viz_html}
-</div>
-{model_changes}
-{f'<div class="card">{hourly_html}</div>' if hourly_html else ''}
-{f'<div class="card">{weekday_html}</div>' if weekday_html else ''}
-{f'<div class="card">{sub_split_html}</div>' if sub_split_html else ''}
-
-</section>
-{dashboard.heading("models", "Models & pace fit")}
-{f'<div class="card">{chat_fit_html}</div>' if chat_fit_html else ''}
-{f'<div class="card">{top_chats_html}</div>' if top_chats_html else ''}
-{f'<div class="card">{model_mix_html}</div>' if model_mix_html else ''}
-<div class="card">
-  {score_html}
-  {all_models_deck}
-</div>
-
-</section>
-{dashboard.heading("value", "Cache & daily pace")}
-<div class="card">
-  {cache_upside_html}
-  {cache_details_html}
-</div>
-{f'<div class="card">{ctx_depth_html}</div>' if ctx_depth_html else ''}
-
-<div class="card">
-  <div class="row-between"><strong>Token Volume % vs. Real Cost %</strong><span class="kpi-sub">New input + thinking &amp; replies drive {wc_fresh+wc_think+wc_vis:.1f}% of cost</span></div>
-  <div style="margin-top:10px" class="row-between kpi-sub"><span><strong>By Token Volume</strong> ({fmt_num(stats_all['total'])} tokens)</span><span>Cache is {w_cache:.1f}% of all tokens</span></div>
-  <div class="stack-bar">
-    <div class="seg-cache" style="width:{w_cache:.2f}%" title="Cached Input"></div>
-    <div class="seg-fresh" style="width:{w_fresh:.2f}%" title="New Input"></div>
-    <div class="seg-think" style="width:{w_think:.2f}%" title="Hidden Thinking"></div>
-    <div class="seg-vis" style="width:{w_vis:.2f}%" title="Visible Reply"></div>
-  </div>
-  <div class="row-between kpi-sub"><span><strong>By Estimated Cost</strong> (${stats_all['cost']:.2f} API value)</span><span>Thinking + Replies = {wc_think+wc_vis:.1f}% of cost (from {w_think+w_vis:.2f}% of tokens)</span></div>
-  <div class="stack-bar">
-    <div class="seg-cache" style="width:{wc_cache:.2f}%" title="Cached Input Cost"></div>
-    <div class="seg-fresh" style="width:{wc_fresh:.2f}%" title="New Input Cost"></div>
-    <div class="seg-think" style="width:{wc_think:.2f}%" title="Hidden Thinking Cost"></div>
-    <div class="seg-vis" style="width:{wc_vis:.2f}%" title="Visible Reply Cost"></div>
-  </div>
-  <div class="vc-grid">
-    <div class="vc-chip"><div class="vc-name">Cached</div><b>${stats_all['cost_cache']:.2f}</b><span>{wc_cache:.1f}% $ · {fmt_num(stats_all['cache_read'])} ({w_cache:.1f}%)</span></div>
-    <div class="vc-chip"><div class="vc-name">New input</div><b>${stats_all['cost_fresh']:.2f}</b><span>{wc_fresh:.1f}% $ · {fmt_num(stats_all['fresh_in'])} ({w_fresh:.1f}%)</span></div>
-    <div class="vc-chip"><div class="vc-name">Thinking</div><b>${stats_all['cost_thinking']:.2f}</b><span>{wc_think:.1f}% $ · {fmt_num(stats_all['thinking'])} ({w_think:.1f}%)</span></div>
-    <div class="vc-chip"><div class="vc-name">Reply</div><b>${stats_all['cost_visible']:.2f}</b><span>{wc_vis:.1f}% $ · {fmt_num(stats_all['visible'])} ({w_vis:.1f}%)</span></div>
-  </div>
-</div>
-
-<div class="card">
-  <div class="row-between"><strong>Daily Pace</strong><span class="pill pill-sun">Avg ${daily_stats['mean_cal_usd']:.2f}/d · Typical ${daily_stats['med_cal_usd']:.2f}/d · Peak ${daily_stats['peak_usd']:.2f}</span></div>
-  <div class="kpi-sub">Chart shows {chart_label.lower()}{partial_sub} · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest days · {html.escape(budget_label)} ≈ ${daily_budget:.2f}/day (peak {daily_stats['peak_day']})</div>
-  {daily_svg_html}
-  {value_details_html}
-</div>
-{f'<div class="card">{eff_chart_html}</div>' if eff_chart_html else ''}
-
-</section>
-{dashboard.heading("speed", "Speed & latency")}
-{speed_html}
-
-</section>
-{dashboard.heading("tools", "Tools & agent effort")}
-{tools_html}
-
-</section>
-{dashboard.heading("limits", "Plan limits & value")}
-{plan_value_html}
-{trends}
-<div class="card">
-  {saved_notices_html}
-  <div class="viz-box">
-    <div class="row-between"><strong>How to read this report</strong><span class="pill pill-blue">Field guide</span></div>
-    <div class="guide-grid">
-      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Check")}</span><div>Run <code>agy-watch status</code> for your saved check or <code>agy usage</code> for live % remaining.</div></div>
-      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Book")}</span><div>Dollar values use public API list prices so you can compare across models and weeks.</div></div>
-      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Shield")}</span><div>Cloud Agents and other devices use live quota without phone logs, which can cause a one-off mismatch.</div></div>
-      <div class="guide-card"><span class="guide-icon">{dashboard.icon("Clock")}</span><div>Ignore single odd readings — look for 2+ shifts in the same direction.</div></div>
-    </div>
-  </div>
-</div>
-
-</section>
-</main>
-</div>
-</body>
-</html>
-"""
 
 def main():
     with open(os.path.join(OUT_DIR, ".refresh.lock"), "a") as lock:
@@ -1444,6 +1249,8 @@ def refresh():
         ms = agg(mcalls)
         ms["pool"] = mcalls[0]["pool"]
         ms["known_price"] = all(c["known_price"] for c in mcalls)
+        rates = {c["rates"] for c in mcalls}
+        ms["rates"] = mcalls[0]["rates"] if len(rates) == 1 else None
         by_model.append((mname, ms))
     by_model.sort(key=lambda x: -x[1]["cost"])
 
@@ -1654,7 +1461,7 @@ def refresh():
         verified=verified,
         analysis=analysis,
         fx=args.inr_per_usd,
-        trends=records.trend_html(points, CAPS, rate),
+        points=points, rate=rate, scan_ok=scan_ok and not dropped, unknown_pools=unknown_pools,
         paid_inr=args.paid_inr,
         status_verdict=status_verdict,
         all_calls=calls,

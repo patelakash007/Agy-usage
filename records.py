@@ -380,7 +380,7 @@ def trend_html(points, caps, rate_id=None):
             med_5h = statistics.median(p["cap_5h"] for p in recent)
             med_wk = statistics.median(p["cap_weekly"] for p in recent)
             out.append(f'<div class="impact"><strong>{normal} of {len(recent)} checks matched</strong>'
-                       f'<div>{status}</div><div class="kpi-sub">Median ~${med_5h:.2f}/5h · ~${med_wk:.2f}/wk · brief meter lag explains most non-matches</div></div>')
+                       f'<div>{status}</div><div class="kpi-sub">Median ~${med_5h:.2f}/5h · ~${med_wk:.2f}/wk</div></div>')
         else:
             out.append('<p class="kpi-sub">Too few checks at current prices to establish a pattern.</p>')
         # Start a separate line for each contiguous pricing period.

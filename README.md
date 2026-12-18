@@ -1,6 +1,6 @@
 # Agy-usage
 
-A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Precision Telemetry** HTML dashboard (above-the-fold KPI strip, live quota first, crisp inline SVG charts, single-row scrollable pure-CSS tabs + `All` view, automatic light + OLED dark mode with a pure-CSS theme toggle, zero JavaScript).
+A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Sketchbook × Neobrutalism** dashboard. Open one self-contained HTML file to see your remaining quota, your next reset and how to pace your usage. The five views, Advanced diagnostics, responsive SVG charts and light/dark toggle work without JavaScript.
 
 - **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS.
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
@@ -46,15 +46,24 @@ Optional refresh flags:
 
 ---
 
-## What the Dashboard Shows (7 Tabs + `All` View)
+## Dashboard
 
-1. **Overview** — One-screen health check: live status banner, **4-tile at-a-glance KPI strip** (lowest live quota, last 7 days, 30-day pace, input cache hit), **live quota left** first (`%` remaining + reset timers), last 7 days API value + daily paired bars, 30-day pace & cache savings, **all-time tokens processed** (cached / fresh / thinking / reply mix), recent peak pace vs. limits, most-used model snapshot, plus expandable peaks and cumulative value charts.
-2. **Week** — Prior 7 days vs. last 7 days side-by-side (highlighting single-chat spikes in yellow), same-model week-over-week metrics, plus all-time 24-hour rhythm, Mon–Sun rhythm, and main chats vs. subagents split.
-3. **Models** — How many typical, heavy, and marathon chats fit in your 5h & weekly limits, anonymous top-5 biggest chats, model spend donut, thinking vs. visible output split, single-model workload simulation, and full per-model table.
-4. **Cache** — Cache hit donut, higher-cache what-if scenarios, where fresh input came from, chat context depth, token volume vs. real cost split, daily spend + cache trend chart, and cost per 1M tokens over time.
-5. **Speed** — Median start wait (TTFT), output speed (`tok/s`), full turn time, model speed race, daily speed/TTFT trend, and how chat context size affects start wait.
-6. **Tools** — Tools per AI turn, turns & tools per message, step reliability, step breakdown bar, tool intensity by model, and daily tools/turn trend.
-7. **Limits** — What your plan gives in observed API-equivalent allowance (5h, weekly, 30-day), subsidisation & monthly headroom, pool verification charts with typical medians, and grouped saved notices.
+1. **Overview** shows the live percentages and resets at the last manual refresh. Check the most urgent warning, your target for each pool and a short explanation of local usage.
+2. **Usage** shows daily consumption including today so far. Weekly comparisons use two equal rolling seven-day periods, including quiet days. Call counts and costs per call help explain the change.
+3. **Models** shows estimated API cost, workload fit and pricing. List prices cover fresh input, cached input and output per million tokens.
+4. **Performance** compares cache reuse after model or effort changes, wait for the first token, generation speed, work per message and steps without recorded errors.
+5. **Limits** shows reference allowances, observed medians, estimated remaining value and confidence in the saved checks. Compare your estimated 30-day API value with the reference plan or your optional personal bill.
+
+**Advanced** in the header opens check notes, saved notices, timings by model, estimation methods, plus the readings behind the limit estimates. Choose any tab to return.
+
+### Reading the estimates
+
+- **Quota** comes from the CLI. Each pool has its own 5-hour and weekly meters. Dollars express estimated value at public API rates. They do not represent an invoice.
+- **Forecasts** extend each meter’s observed rate of decrease across devices. They need at least two drops totaling one percentage point over at least 15 minutes for a 5-hour meter or 24 hours for a weekly meter. Resets, increases, incomplete readings and price changes break the comparison. A change in pace can change the result.
+- **Daily targets** divide remaining weekly value by the fractional days until reset, rounded down to cents. For a final partial day the report shows the remaining amount, capped by the 5-hour balance when it resets at or after the weekly meter. The 5-hour meter can still stop a burst of work. Targets pause for pools with unpriced models or a repeated limit shift.
+- **Spikes** compare the busiest of the latest seven calendar days to the preceding seven, requiring four active baseline days. Spend must at least double the median and exceed it by at least three median absolute deviations and one cent.
+- **Model fit** estimates the cost of running the recent call count and busiest 5-hour burst at each model’s average cost, with at least ten calls and a full week of history. A potential saving reprices the same fresh, cached and output tokens between two models in the same pool with at least ten timed main-chat calls each. Quality, cache reuse and the calls needed for a task may differ.
+- **Limit confidence** describes agreement with the reference at current prices. High needs at least five checks with 80% matching and the last three matching. Moderate needs at least three checks with 60% matching and the last two matching. A repeated shift warrants review even in a small sample.
 
 Run `agy-watch status` for your latest saved summary or `agy usage` for a live check.
 
@@ -73,9 +82,9 @@ Run `agy-watch status` for your latest saved summary or `agy usage` for a live c
 - `check_usage.py` — Local Antigravity SQLite scanner, `agy usage --json` reader, and report orchestrator.
 - `records.py` — Atomic file/CSV persistence, daily-total preservation, comparable interval math, Cloud Agent guard, verdict engine, and `FINDINGS.md` generator.
 - `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
-- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Precision Telemetry HTML, CSS, and crisp inline SVG chart renderers.
+- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline dashboard HTML, CSS, and crisp inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite.
+- `test_check_usage.py`, `test_records.py`, `test_dashboard.py` — Offline unit & regression test suite.
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.
 - `index.html`, `examples/` — Real public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

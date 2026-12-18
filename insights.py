@@ -3,7 +3,7 @@ import json
 import re
 import statistics
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from html import escape
 
 DAY = 86400
@@ -1080,6 +1080,9 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
 
     return dict(
         score=score,
+        models=model_usage(recent, agg, caps),
+        switching=switch_reuse(calls, agg),
+        burst=max_count([c for c in recent if c["timed"]], 18000),
         overview=overview_week(calls, prior, recent, now, caps, agg),
         model_changes=model_changes,
         peaks=usage_peaks(calls, caps),
@@ -1108,3 +1111,100 @@ def delta(prev, cur, key):
         return float(cur[key])-float(prev[key])
     except (TypeError, KeyError, ValueError):
         return None
+
+
+def meter_forecast(history, key, reset_id, reset, now, remaining, rate):
+    """Seconds to zero at the observed all-device drain rate, or None.
+
+    Use only the uninterrupted tail of this meter's current reset window.
+    A five-hour reset doesn't replenish the weekly meter. Meter movement
+    never gets attributed to a particular device, model or dollar cost.
+    """
+    short = key.endswith("_5h")
+    length = 18000 if short else WEEK
+    end = now.timestamp()
+    if not reset_id or not reset or not 0 < reset - end <= length or not remaining:
+        return None
+    start, earliest, drops = end, round(remaining, 8), 0
+    for row in reversed(history):
+        if (row.get(key + "_reset") != reset_id
+                or row.get("rate_id") != rate or row.get("quality") != "complete"):
+            break
+        try:
+            # Saved timestamps are local wall times, without a UTC offset.
+            stamp = datetime.fromisoformat(row["timestamp_local"])
+            ts = stamp.replace(tzinfo=now.tzinfo).timestamp()
+            left = float(row[key + "_rem"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            break
+        if not reset - length <= ts <= start or not earliest <= left <= 1:
+            break
+        if ts == start and earliest != left:
+            break
+        drops += left > earliest
+        start, earliest = ts, left
+    span = end - start
+    used = earliest - round(remaining, 8)
+    if drops < 2 or used < .01 - 1e-9 or span < (900 if short else DAY):
+        return None
+    return remaining * span / used
+
+
+def daily_spike(days, today):
+    """Largest unusual day in the latest week against the preceding seven days."""
+    end = date.fromisoformat(today)
+    keys = [(end - timedelta(days=i)).isoformat() for i in range(14)]
+    # The first day of retained history might itself be partial.
+    if not all(k in days for k in keys) or min(days) >= keys[-1]:
+        return None
+    baseline = [days[k]["cost"] for k in keys[7:]]
+    if sum(x > 0 for x in baseline) < 4:
+        return None
+    typical = statistics.median(baseline)
+    mad = statistics.median(abs(x - typical) for x in baseline)
+    peak = max(keys[:7], key=lambda k: days[k]["cost"])
+    if days[peak]["cost"] >= max(2 * typical, typical + 3 * mad, typical + .01):
+        return peak, typical
+    return None
+
+
+def model_usage(recent, agg, caps):
+    """Observed model costs and one like-for-like price comparison."""
+    groups = defaultdict(list)
+    for c in recent:
+        groups[c["model"]].append(c)
+    rows, candidates = [], []
+    for name, group in groups.items():
+        prices = {(c["pool"], c["rates"]) for c in group if c["known_price"]}
+        known = len(prices) == 1 and all(c["known_price"] for c in group)
+        pool, rates = group[0]["pool"], group[0]["rates"]
+        rows.append((name, dict(agg(group), pool=pool, rates=rates if known else None)))
+        main = [c for c in group if not c["is_sub"] and c["timed"]]
+        if known and len(main) >= 10:
+            candidates.append((name, dict(agg(main), pool=pool, rates=rates)))
+    rows.sort(key=lambda pair: -pair[1]["cost"])
+    # Prefer frequently used alternatives in the same pool. Holding actual
+    # token counts fixed isolates pricing from task and effort differences.
+    candidates.sort(key=lambda pair: -pair[1]["calls"])
+    for name, source in sorted(candidates, key=lambda pair: -pair[1]["cost"]):
+        for target, other in candidates:
+            if source["pool"] != other["pool"] or source["rates"] == other["rates"]:
+                continue
+            replay = sum(source[k] * r / 1e6 for k, r in
+                         zip(("fresh_in", "cache_read", "out"), other["rates"]))
+            saving = source["cost"] - replay
+            if saving >= .01:
+                return rows, dict(source=name, target=target, calls=source["calls"], saving=saving,
+                                  share=saving / caps[source["pool"] + "_weekly"])
+    return rows, None
+
+
+def switch_reuse(calls, agg):
+    groups = reuse_groups(calls)
+    result = []
+    for label in ("Unchanged model and effort", "After a model or effort switch"):
+        group = [c for c in groups[label] if c["fresh_in"] + c["cache_read"]]
+        if len(group) < 3:
+            return None
+        result.append((len(group), agg(group)["cache_hit_pct"]))
+    return result
