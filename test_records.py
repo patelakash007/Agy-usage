@@ -1091,6 +1091,11 @@ class QuotaRegressionTests(unittest.TestCase):
             daily_stats, [], [], False, verified=["Gemini"], trends="", analysis=analysis, all_calls=calls,
         )
         self.assertNotIn("<script", doc.lower())
+        self.assertNotIn("feTurbulence", doc)
+        self.assertIn('id="theme-flip"', doc)
+        self.assertIn('class="tabs-rail"', doc)
+        self.assertIn('class="kpi-strip"', doc)
+        self.assertLess(doc.index("card live-quota"), doc.index("card pulse"))
         for sec in ("quota", "changes", "models", "value", "speed", "tools", "limits"):
             self.assertIn(f'id="{sec}"', doc)
         self.assertIn("Live quota left", doc)

@@ -423,22 +423,22 @@ def trend_html(points, caps, rate_id=None):
                        f'<span class="pill pill-sun">Ref {ref_lbl}</span></div>'
                        f'{typical}'
                        f'<svg class="neo-svg" viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{title} estimated caps">'
-                       f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="url(#ph-mint)"/>'
-                       f'<line x1="{pl}" y1="{pt:.1f}" x2="{w-pr}" y2="{pt:.1f}" stroke="var(--muted)" stroke-opacity=".28" stroke-dasharray="3 3"/>'
-                       f'<path d="M{pl} {pt+ph:.1f} H{w-pr}" stroke="var(--line)" stroke-width="1.6" filter="url(#sk)"/>'
+                       f'<rect x="{pl}" y="{band_top:.1f}" width="{pw}" height="{max(2.0, band_bot-band_top):.1f}" fill="var(--mint)" fill-opacity=".14"/>'
+                       f'<line x1="{pl}" y1="{pt:.1f}" x2="{w-pr}" y2="{pt:.1f}" stroke="var(--line-strong)" stroke-dasharray="3 3"/>'
+                       f'<path d="M{pl} {pt+ph:.1f} H{w-pr}" stroke="var(--line-strong)" stroke-width="1.2"/>'
                        f'{top_tick}{bot_tick}'
-                       f'<text x="{pl-5}" y="{ref_y+3:.1f}" text-anchor="end" font-size="8.5" font-weight="800" fill="var(--ink)">{ref_lbl}</text>'
-                       f'<path d="M{pl} {ref_y:.1f} H{w-pr}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/>')
+                       f'<text x="{pl-5}" y="{ref_y+3:.1f}" text-anchor="end" font-size="8.5" font-weight="750" fill="var(--ink)">{ref_lbl}</text>'
+                       f'<path d="M{pl} {ref_y:.1f} H{w-pr}" stroke="var(--ink)" stroke-width="1.3" stroke-opacity=".65" stroke-dasharray="4 4"/>')
             for run in runs:
                 if run[0]:
                     boundary = (xs[run[0]-1] + xs[run[0]]) / 2
-                    out.append(f'<path d="M{boundary:.1f} {pt} V{pt+ph}" stroke="var(--amber)" stroke-width="1.6" stroke-dasharray="3 3">'
+                    out.append(f'<path d="M{boundary:.1f} {pt} V{pt+ph}" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="3 3">'
                                '<title>New reference rates</title></path>')
                 if len(run) > 1:
                     dots = " ".join(f"{xs[i]:.1f},{y(values[i]):.1f}" for i in run)
-                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" fill="none" filter="url(#sk)"/>')
+                    out.append(f'<polyline points="{dots}" stroke="var(--{color})" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>')
             for x,v,s in zip(xs, values, samples):
-                out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.8" fill="var(--paper)" stroke="var(--{color})" stroke-width="2.2">'
+                out.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.4" fill="var(--surface)" stroke="var(--{color})" stroke-width="2">'
                            f'<title>{escape(s["end"])} · ${v:.2f} · {escape(s["rate_id"])}</title></circle>')
             out.append(f'{x_ticks}</svg>')
         shown_lbl = f"latest {len(samples)} of {len(all_pool)} checks" if len(all_pool) > len(samples) else f"{len(samples)} checks shown"

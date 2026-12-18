@@ -1390,6 +1390,7 @@ def render_html(
 
 </section>
 </main>
+</div>
 </body>
 </html>
 """
