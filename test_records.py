@@ -1101,3 +1101,16 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("Live quota left", doc)
         self.assertIn("Tokens processed", doc)
         self.assertIn("Video", doc)
+
+    def test_gemini_helium_pricing_and_fallback(self):
+        for label, slug in (
+            ("Gemini Helium (High)", "gemini-4-helium"),
+            ("Gemini 4 Helium (XHigh)", "gemini-4-helium"),
+            ("Gemini Helium (Medium)", "gemini-helium"),
+        ):
+            rates, pool, known = tracker.get_model_price_and_pool(label, slug)
+            self.assertEqual((rates, pool, known), ((1.50, 0.075, 7.50), "gemini", True))
+        # Hypothetical newer variant should still flag as unpriced
+        _, pool, known = tracker.get_model_price_and_pool("Gemini Helium 2 (High)", "gemini-helium-2")
+        self.assertEqual((pool, known), ("gemini", False))
+        self.assertEqual(tracker.MODEL_ENUM_FALLBACK[1556], ("Gemini Helium (High)", "gemini-4-helium"))
