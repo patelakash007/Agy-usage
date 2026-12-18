@@ -82,20 +82,17 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual([d[2] for d in week["days"]], [0]*6+[2])
         self.assertEqual(week["totals"]["cost"], 12)
         self.assertEqual(week["pools"][0]["burst"], 5)
-        self.assertIn("75%", dashboard.week_pattern(week))
 
     def test_overview_missing_or_incomplete_history(self):
         summary = insights.analyze([], {}, [], 0, tracker.agg, tracker.CAPS, 0, None, 85)
-        empty = dashboard.overview_cards(summary, tracker.agg([]), 0, None, 85, "")
-        self.assertIn("No recorded calls", empty)
+        empty = dashboard.overview_view(summary, tracker.agg([]), {"ok": False, "pools": []})
+        self.assertIn("No local calls recorded yet", empty)
         self.assertNotIn("0.0×", empty)
         calls = [self.call(1), dict(self.call(2), timed=False), dict(self.call(3), known_price=False)]
         week = insights.overview_week(calls, [], calls, 4, tracker.CAPS, tracker.agg)
         self.assertEqual(week["excluded"], 2)
         self.assertEqual(week["pools"][0]["cost"], calls[0]["cost"])
-        self.assertNotIn("vs prior", dashboard.week_pattern(week))
         self.assertFalse(week["days"])
-        self.assertNotIn("below", dashboard.week_limits(week))
 
     def test_overview_pool_and_chat_comparisons(self):
         prior = [dict(self.call(insights.WEEK, "unchanged"), cost=10)]
@@ -105,10 +102,9 @@ class AnalysisTests(unittest.TestCase):
         week = insights.overview_week([self.call(0)]+prior+recent, prior, recent,
                                       2*insights.WEEK, tracker.CAPS, tracker.agg)
         self.assertEqual([p["cost"] for p in week["pools"]], [2, 17])
-        self.assertIn("Claude &amp; GPT was $0.22 below", dashboard.week_limits(week))
-        text = dashboard.week_pattern(week)
-        self.assertIn("One chat drove the rise", text)
-        self.assertIn("$10.00 to $9.00", text)
+        wk = insights.weekly_summary([self.call(0)]+prior+recent, 2*insights.WEEK, tracker.agg, prior, recent, True)
+        text = dashboard.weekly_visual(wk)
+        self.assertIn("Without one chat, usage fell", text)
         self.assertNotIn("secret-chat", text)
 
     def test_overview_model_and_plan(self):
@@ -116,13 +112,13 @@ class AnalysisTests(unittest.TestCase):
         b = dict(a, ts=insights.WEEK+1, ttft_s=1, total=a["total"]*2)
         group = [self.call(0)] + [a]*10 + [b]*10
         stats = tracker.agg(group)
-        analysis = insights.analyze(group, {}, [("<top>", dict(tracker.agg(group[1:]), pool="gemini", known_price=True))], 2*insights.WEEK,
-                                    tracker.agg, tracker.CAPS, 20, 500, 85)
-        text = dashboard.overview_cards(analysis, stats, 20, 500, 85, "")
-        self.assertIn("&lt;top&gt;", text)
-        self.assertIn("100% more tokens", text)
-        self.assertIn("1.00s", text)
-        self.assertIn("3.4× your ₹500", text)
+        by_model = [("<top>", dict(tracker.agg(group[1:]), pool="gemini", known_price=True, rates=(3.0, 0.15, 15.0)))]
+        analysis = insights.analyze(group, {}, by_model, 2*insights.WEEK, tracker.agg, tracker.CAPS, 20, 500, 85)
+        ov_text = dashboard.overview_view(analysis, stats, {"ok": False, "pools": []})
+        self.assertIn("&lt;top&gt;", ov_text)
+        pv_text = dashboard.plan_value_visual(tracker.CAPS, 20.0, paid_inr=500, fx=85, plan_cost=20.0)
+        self.assertIn("3.4×", pv_text)
+        self.assertIn("₹500/mo", pv_text)
 
     def test_overview_warning_is_visible_when_collapsed(self):
         view = dashboard.overview("banner-warn", "Offline", "Missing readings", "<li>Note</li>")
@@ -221,9 +217,9 @@ class AnalysisTests(unittest.TestCase):
 
     def test_speed_tile_uses_qualified_count(self):
         c = dict(self.call(1), ttft_s=1, gen_s=2)
-        text = dashboard.speed_section_visual(insights.speed_stats([c, c, dict(c, gen_s=None)]))
-        self.assertIn("2 measured calls", text)
-        self.assertIn("Median of 3 calls", text)
+        text = dashboard.speed_summary_card(insights.speed_stats([c, c, dict(c, gen_s=None)]))
+        self.assertIn("2 with speed", text)
+        self.assertIn("3 timed calls", text)
 
     def test_cost_explanation_reconciles(self):
         old = tracker.agg([self.call()])
@@ -627,15 +623,18 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertGreater(up["rows"][-1]["stretch"], 1.0)
         miss_keys = {p["key"] for p in up["miss_parts"]}
         self.assertTrue({"first_turn", "model_switch", "new_turn"}.issubset(miss_keys))
-        up_html = dashboard.cache_upside_visual(up)
-        self.assertIn("How far better caching stretches your quota", up_html)
-        self.assertNotIn("Without cache", up_html)
+        ce_html = dashboard.cache_efficiency_card(
+            tracker.agg(calls), up, insights.cache_gap_stats(calls, tracker.agg),
+            insights.switch_impact_stats(calls, tracker.agg),
+        )
+        self.assertIn("Cache efficiency (observed)", ce_html)
+        self.assertNotIn("What if you reached", ce_html)
 
-        # Empty-input safety for all new visuals
+        # Empty-input safety for visuals
         self.assertIsNone(insights.chat_fit_stats([], tracker.CAPS))
         self.assertIsNone(insights.cache_upside_data([], tracker.agg([]), tracker.CAPS))
         self.assertEqual(dashboard.chat_fit_visual(None), "")
-        self.assertEqual(dashboard.cache_upside_visual(None), "")
+        self.assertIn("first recorded calls", dashboard.cache_efficiency_card(tracker.agg([]), None, [], None))
         self.assertIn("Two full weeks", dashboard.weekly_visual(insights.weekly_summary([], 0, tracker.agg)))
 
     def test_v02_edge_cases(self):
@@ -652,16 +651,14 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(fit_mix["pool_label"], "Claude & GPT")
         self.assertEqual(fit_mix["cap_5h"], tracker.CAPS["3p_5h"])
 
-        # 2. High cache hit (>=97% and >=99.5%) must only show targets strictly better than current.
+        # 2. High cache hit (>=97% and >=99.5%) keeps underlying rows strictly better than current.
         c97 = tracker._build_call_record(100, "h1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 30000, 5: 970000, 3: 2000})
         up97 = insights.cache_upside_data([c97], tracker.agg([c97]), tracker.CAPS)
         self.assertEqual([r["pct"] for r in up97["rows"][1:]], [98.0, 99.0])
-        self.assertNotIn("96%", dashboard.cache_upside_visual(up97))
 
         c995 = tracker._build_call_record(100, "h2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 5000, 5: 995000, 3: 2000})
         up995 = insights.cache_upside_data([c995], tracker.agg([c995]), tracker.CAPS)
         self.assertEqual(len(up995["rows"]), 1)
-        self.assertIn("Already near ceiling", dashboard.cache_upside_visual(up995))
 
         # 3. Weekly visual with 0 calls in prior week shows "—" instead of "$0.000" / "0.0%" and single-column grid.
         anchor = tracker._build_call_record(0, "a0", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000, 5: 9000, 3: 100})
@@ -674,68 +671,43 @@ class QuotaRegressionTests(unittest.TestCase):
 
     def test_v04_charts(self):
         import dashboard
-        # Weekday chart
-        wd_html = dashboard.weekday_rhythm([10, 20, 5, 15, 30, 12, 8], [100, 200, 50, 150, 300, 120, 80])
-        self.assertIn("Day-of-week rhythm", wd_html)
-        self.assertIn("Busiest: Fri", wd_html)
-        self.assertEqual(dashboard.weekday_rhythm([0]*7, [0]*7), "")
-
         # Model mix donut + ranked bars
         mix_html = dashboard.model_mix_visual([("Model A", 80.0, 500, 1000, 2000), ("Model B", 20.0, 100, 500, 500)], 100.0, 600)
         self.assertIn("TOP MODEL", mix_html)
         self.assertIn("80%", mix_html)
 
-        # Dual daily spend + cache trend & cost per 1M efficiency chart
+        # Daily spend chart with spike highlight and reference budget line
         days = [
             ("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0}),
             ("2026-12-11", {"cost": 0.0, "total": 0, "calls": 0, "cache_hit_pct": 0.0}),
-            ("2026-12-12", {"cost": 25.0, "total": 50_000_000, "calls": 400, "cache_hit_pct": 96.0}),
+            ("2026-12-12", {"cost": 35.0, "total": 50_000_000, "calls": 400, "cache_hit_pct": 96.0}),
         ]
-        dsc_html = dashboard.daily_spend_cache_chart(days, daily_budget=17.14)
-        self.assertIn("Cache % trend", dsc_html)
-        self.assertIn("88%–96%", dsc_html)
-        eff_html = dashboard.cost_efficiency_chart(days)
-        self.assertIn("Cost per 1M tokens over time", eff_html)
-        self.assertIn("Best $0.50", eff_html)
-        self.assertEqual(dashboard.daily_spend_cache_chart([]), "")
-        self.assertEqual(dashboard.cost_efficiency_chart(days[:1]), "")
+        dsc_html = dashboard.daily_spend_chart(days, spike_days={"2026-12-12"}, daily_budget=17.14)
+        self.assertIn("Unusual spike day", dsc_html)
+        self.assertIn("$17/D REF", dsc_html)
+        self.assertEqual(dashboard.daily_spend_chart([]), "")
 
     def test_v041_chart_polish_and_edge_cases(self):
         import dashboard
-        # 1. Cumulative chart honors plan_cost in title and paints PLAN pill after polyline.
-        cum_html = dashboard.cumulative_value_chart([("2026-12-01", 30.0), ("2026-12-02", 80.0)], plan_cost=40.0)
-        self.assertIn("vs. $40/mo plan", cum_html)
-        self.assertGreater(cum_html.index("$40 PLAN"), cum_html.index("<polyline"))
-
-        # 2. 14-day spend/cache chart avoids adjacent last-2 X labels and paints CAP pill on top.
+        # 1. 14-day spend chart avoids adjacent last-2 X labels and keeps REF pill in top header strip.
         days14 = [
             (f"2026-12-{d:02d}", {"cost": 12.0 + (d % 4), "total": 20_000_000, "calls": 100, "cache_hit_pct": 90.0 + (d % 5)})
             for d in range(1, 15)
         ]
-        dsc14 = dashboard.daily_spend_cache_chart(days14, daily_budget=17.14)
+        dsc14 = dashboard.daily_spend_chart(days14, daily_budget=17.14)
         self.assertIn(">12-14</text>", dsc14)
         self.assertNotIn(">12-13</text>", dsc14)
-        self.assertGreater(dsc14.index("$17/D CAP"), dsc14.rindex("<polyline"))
+        self.assertIn('y="5.0" width="74"', dsc14)
 
-        # 3. Cost efficiency chart paints AVG pill after polyline.
-        eff = dashboard.cost_efficiency_chart(days14)
-        self.assertGreater(eff.index("AVG $"), eff.index("<polyline"))
-
-        # 4. Weekday chart distinguishes tiny sub-$1 spend from $0.
-        wd = dashboard.weekday_rhythm([0.0, 0.30, 12.0, 0.0, 5.0, 0.0, 0.0], [0, 3, 120, 0, 50, 0, 0])
-        self.assertIn(">&lt;$1</text>", wd)
-        self.assertIn(">$0</text>", wd)
-
-        # 5. Model mix: 5 models shown directly (no "Other (1)"); singular wording; zero-thinking omits empty bar.
+        # 2. Model mix: 5 models shown directly (no "Other (1)"); singular wording.
         five = [(f"M{i}", 10.0 - i, 10, 0, 100) for i in range(5)]
         mix5 = dashboard.model_mix_visual(five, sum(x[1] for x in five), 50)
         self.assertIn("M4", mix5)
         self.assertNotIn("Other (1)", mix5)
         mix1 = dashboard.model_mix_visual([("Solo", 5.0, 1, 0, 100)], 5.0, 1)
         self.assertIn("1 model · 1 call", mix1)
-        self.assertNotIn("width:0.0%;background:var(--purple)", mix1)
 
-        # 6. trend_html outlier suppresses colliding $0 tick, shows date ticks, preserves polyline count.
+        # 3. trend_html outlier suppresses colliding $0 tick, shows date ticks, preserves polyline count.
         p1 = dict(pool="gemini", end="2026-12-01 10:00", rate_id="r1", cap_5h=500.0, cap_weekly=120.0, ratio=4.0)
         p2 = dict(pool="gemini", end="2026-12-15 10:00", rate_id="r1", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
         th = records.trend_html([p1, p2], tracker.CAPS)
@@ -763,7 +735,7 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(tc["total_chats"], 3)
         self.assertEqual(len(tc["rows"]), 3)
         tc_html = dashboard.top_chats_visual(tc)
-        self.assertIn("Your biggest chats (anonymous)", tc_html)
+        self.assertIn("Heaviest chats (anonymous)", tc_html)
         self.assertNotIn("secret-cid", tc_html)
         self.assertNotIn("secret-sub", tc_html)
 
@@ -781,7 +753,7 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual([t["calls"] for t in cd["tiers"]], [2, 1, 1, 1])
         self.assertEqual(cd["peak_ctx"], 270000)
         cd_html = dashboard.context_depth_visual(cd)
-        self.assertIn("How deep your chats get", cd_html)
+        self.assertIn("Chat context depth distribution", cd_html)
         self.assertIn("Peak 270.0K", cd_html)
 
         # Tab 4 trimming: duplicate cache table & extra month/week dropdowns removed.
@@ -822,12 +794,7 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("new_turn", miss_keys)
         self.assertNotIn("cold_break", miss_keys)
 
-        # 3. Weekday rhythm with uneven weekday counts ranks by daily average, not raw total.
-        wd_avg = dashboard.weekday_rhythm([24, 15, 15, 20, 15, 10, 10], [200, 100, 100, 180, 100, 80, 80], wd_days=[3, 3, 3, 2, 3, 3, 3])
-        self.assertIn("Busiest: Thu", wd_avg)
-        self.assertIn("adjusted for uneven weeks", wd_avg)
-
-        # 4. Mixed-pool top chat computes pct_5h from its own pool spend and labels the pool.
+        # 3. Mixed-pool top chat computes pct_5h from its own pool spend and labels the pool.
         m_cl = tracker._build_call_record(100, "mix", False, "Claude Opus 5.5", "claude-opus-5-5", {2: 375000, 5: 0, 3: 0})   # $1.50
         m_gm = tracker._build_call_record(200, "mix", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 333333, 5: 0, 3: 0})  # $1.00
         m_cl["timed"] = m_gm["timed"] = True
@@ -836,13 +803,12 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(tc_m["rows"][0]["pct_5h"], 100 * 1.5 / tracker.CAPS["3p_5h"])
         self.assertIn("of Claude &amp; GPT 5h", dashboard.top_chats_visual(tc_m))
 
-        # 5. SVG reference pills live in top header strip (y="5.0", above plot pt=26).
+        # 4. SVG reference pill lives in top header strip (y="5.0", above plot pt=26).
         days = [
             ("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0}),
             ("2026-12-11", {"cost": 35.0, "total": 50_000_000, "calls": 400, "cache_hit_pct": 96.0}),
         ]
-        self.assertIn('y="5.0" width="72"', dashboard.daily_spend_cache_chart(days, daily_budget=17.14))
-        self.assertIn('y="5.0" width="66"', dashboard.cost_efficiency_chart(days))
+        self.assertIn('y="5.0" width="74"', dashboard.daily_spend_chart(days, daily_budget=17.14))
 
         # 6. trend_html legacy -> first hash does not trigger false "Reference rates changed" notice.
         p_leg = dict(pool="gemini", end="2026-12-12 10:00", rate_id="legacy", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
@@ -897,14 +863,16 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(sp["models"][0]["med_tps"], 500.0, places=1)
         self.assertEqual(sp["trend_model"], "Gemini 4 Neon (High)")
         self.assertEqual(len(sp["trend_days"]), 3)
-        sp_html = dashboard.speed_section_visual(sp)
-        self.assertIn("Model speed race", sp_html)
-        self.assertIn("Speed &amp; wait time over time", sp_html)
-        self.assertIn('y="5.0" width="76"', sp_html)
-        self.assertIn("Does bigger chat context slow down start time?", sp_html)
-        self.assertIn("512.0K max window", sp_html)
+        sp_html = dashboard.speed_summary_card(sp)
+        self.assertIn("Generation speed &amp; latency by model", sp_html)
+        self.assertIn("Gemini 3.8 Flash (High)", sp_html)
+        sp_adv = dashboard.speed_advanced_cards(sp)
+        self.assertIn("Speed &amp; wait time over time", sp_adv)
+        self.assertIn('y="5.0" width="76"', sp_adv)
+        self.assertIn("Context size vs. start wait", sp_adv)
+        self.assertIn("512.0K max window", sp_adv)
 
-        # 3. Tools stats & visual (funnel, per-model ratio, daily trend SVG with top-margin AVG badge).
+        # 3. Tools stats & visual (effort, reliability, per-model ratio).
         step_stats = {
             "total_steps": 100,
             "user_prompts": 10,
@@ -926,17 +894,16 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(tl["tools_per_turn"], 1.5, places=2)
         self.assertAlmostEqual(tl["turns_per_prompt"], 3.0, places=2)
         self.assertAlmostEqual(tl["success_pct"], 99.0, places=1)
-        tl_html = dashboard.tools_section_visual(tl)
-        self.assertIn("Tools per AI turn", tl_html)
-        self.assertIn("Tool calls per AI turn by model", tl_html)
-        self.assertIn("Tool intensity over time", tl_html)
-        self.assertIn('y="5.0" width="76"', tl_html)
+        tl_html = dashboard.tools_summary_card(tl)
+        self.assertIn("Tools / AI turn", tl_html)
+        self.assertIn("Tool intensity by model", tl_html)
+        self.assertIn("99.0% error-free", tl_html)
 
         # Empty-input safety
         self.assertIsNone(insights.speed_stats([]))
         self.assertIsNone(insights.tools_stats(None))
-        self.assertIn("No timing data", dashboard.speed_section_visual(None))
-        self.assertIn("No step or tool history", dashboard.tools_section_visual(None))
+        self.assertIn("No timing data", dashboard.speed_summary_card(None))
+        self.assertIn("No agent step or tool history", dashboard.tools_summary_card(None))
 
         # Top-8 speed race prioritizes most-used models (a rare fast model must not evict top daily model).
         many = []
@@ -960,16 +927,17 @@ class QuotaRegressionTests(unittest.TestCase):
         html = dashboard.plan_value_visual(
             tracker.CAPS, 400.0, monthly_pace_pools=(382.0, 18.0), paid_inr=489, fx=85, plan_cost=20.0
         )
-        self.assertIn("What your plan gives", html)
+        self.assertIn("Observed allowances &amp; remaining headroom", html)
         self.assertIn("~$32.22", html)
         self.assertIn("~$124.45", html)
         self.assertIn("~$533", html)
         self.assertIn("20.0×", html)
-        self.assertIn("$380/mo subsidised · 95% covered", html)
+        self.assertIn("95% below public API cost", html)
         self.assertIn("26.7×", html)
         self.assertIn("₹489/mo", html)
         self.assertIn("Gemini pool", html)
         self.assertIn("Claude &amp; GPT pool", html)
+        self.assertNotIn("Yearly view", html)
         self.assertNotIn("uncached work", html.lower())
 
         # Edge cases: zero pace, below-plan pace, empty caps
@@ -984,14 +952,14 @@ class QuotaRegressionTests(unittest.TestCase):
         lq = {
             "ok": True,
             "pools": [
-                {"name": "Gemini", "rem_5h": 0.333, "reset_5h": "Dec 17, 03:37 (in 35m)",
+                {"pool": "gemini", "name": "Gemini", "rem_5h": 0.333, "reset_5h": "Dec 17, 03:37 (in 35m)",
                  "rem_weekly": 0.408, "reset_weekly": "Dec 21, 03:07 (in 4d 0h)"},
-                {"name": "Claude & GPT", "rem_5h": 1.0, "reset_5h": "Full (idle)",
+                {"pool": "3p", "name": "Claude & GPT", "rem_5h": 1.0, "reset_5h": "Full (idle)",
                  "rem_weekly": 0.621, "reset_weekly": "Dec 18, 23:31 (in 1d 20h)"},
             ],
         }
         lq_html = dashboard.live_quota_card(lq)
-        self.assertIn("Live quota left", lq_html)
+        self.assertIn("Live quota", lq_html)
         self.assertIn("Gemini is lowest: 33.3% left (5h).", lq_html)
         self.assertIn("Dec 17, 03:37 (in 35m)", lq_html)
         self.assertIn("Full (idle)", lq_html)
@@ -1007,18 +975,17 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("Unavailable", offline)
         self.assertEqual(dashboard.live_quota_card(None), "")
 
-        # Tokens card: full breakdown + empty guard
+        # Token volume vs cost mix card (Advanced diagnostic) + empty guard
         stats = {
             "calls": 100, "total": 10_000_000, "cache_read": 8_500_000,
             "fresh_in": 1_000_000, "thinking": 400_000, "visible": 100_000,
-            "cache_hit_pct": 89.5,
+            "cache_hit_pct": 89.5, "cost": 10.0, "cost_cache": 1.0,
+            "cost_fresh": 3.0, "cost_thinking": 4.8, "cost_visible": 1.2,
         }
-        tk_html = dashboard.tokens_card(stats, {"totals": {"total": 4_200_000}})
-        self.assertIn("10.00M", tk_html)
-        self.assertIn("4.20M in 7d", tk_html)
+        tk_html = dashboard.token_cost_mix_card(stats)
+        self.assertIn("10.00M tokens", tk_html)
         self.assertIn("8.50M", tk_html)
-        self.assertIn("80%</strong> of output was thinking", tk_html)
-        self.assertEqual(dashboard.tokens_card({"calls": 0, "total": 0}), "")
+        self.assertEqual(dashboard.token_cost_mix_card({"calls": 0, "total": 0, "cost": 0}), "")
 
     def test_v131_resilience_and_render_smoke(self):
         from datetime import datetime
@@ -1081,11 +1048,11 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertAlmostEqual(fit["tiers"][0]["fit_5h"], tracker.CAPS["gemini_5h"] / c_day1["cost"], places=2)
         self.assertAlmostEqual(fit["tiers"][0]["fit_wk"], tracker.CAPS["gemini_weekly"] / (c_day1["cost"] + c_day2["cost"]), places=2)
 
-        # 7. End-to-end render_html smoke test
+        # 7. End-to-end render_html smoke test (5 core tabs + Advanced + clutter removed)
         calls = [c_day1, c_day2]
         stats = tracker.agg(calls)
         by_day = {"2026-12-16": stats}
-        by_model = [("Gemini 4 Neon (High)", dict(stats, pool="gemini", known_price=True))]
+        by_model = [("Gemini 4 Neon (High)", dict(stats, pool="gemini", known_price=True, rates=(3.0, 0.15, 15.0)))]
         quota = dict(ok=True, reason="", gemini_5h=0.5, gemini_5h_reset="", gemini_weekly=0.75, gemini_weekly_reset="",
                      **{"3p_5h": 1.0, "3p_5h_reset": "", "3p_weekly": 0.8, "3p_weekly_reset": ""},
                      extra_pools=[{"name": "Video", "rem_5h": 0.9, "reset_5h": "", "rem_weekly": None, "reset_weekly": ""}])
@@ -1098,16 +1065,19 @@ class QuotaRegressionTests(unittest.TestCase):
         )
         self.assertNotIn("<script", doc.lower())
         self.assertNotIn("feTurbulence", doc)
-        for forbidden in ("<table", "<details", "<summary", "<select"):
+        for forbidden in ("<table", "<details", "<summary", "<select", "24-hour rhythm", "day-of-week rhythm",
+                          "what if you reached", "yearly view", "cumulative api value", "cost per 1m tokens"):
             self.assertNotIn(forbidden, doc.lower())
         self.assertIn('id="theme-flip"', doc)
+        self.assertIn('id="t-advanced"', doc)
         self.assertIn('class="tabs-rail"', doc)
+        self.assertEqual(doc.count('<label for="t-'), 7)  # 5 core tabs + Advanced + All
         self.assertIn('class="kpi-strip"', doc)
-        self.assertLess(doc.index("card live-quota"), doc.index("card pulse"))
-        for sec in ("quota", "changes", "models", "value", "speed", "tools", "limits"):
+        self.assertLess(doc.index("card live-quota"), doc.index("card brief-card"))
+        for sec in ("overview", "usage", "models", "performance", "limits", "advanced"):
             self.assertIn(f'id="{sec}"', doc)
-        self.assertIn("Live quota left", doc)
-        self.assertIn("Tokens processed", doc)
+        self.assertIn("Live quota", doc)
+        self.assertIn("Plain-English summary", doc)
         self.assertIn("Video", doc)
 
     def test_gemini_helium_pricing_and_fallback(self):
@@ -1239,11 +1209,11 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(tc["rows"][0]["pool"], "3p")
         self.assertAlmostEqual(tc["rows"][0]["pct_5h"], 100 * 2.0 / tracker.CAPS["3p_5h"])
 
-        # 5. daily_spend_cache_chart uses the provided budget_label instead of hardcoding Gemini.
+        # 5. daily_spend_chart uses the provided budget_label instead of hardcoding Gemini.
         days = [("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0})]
-        chart = dashboard.daily_spend_cache_chart(days, daily_budget=17.78, budget_label="Combined daily budget")
-        self.assertIn("Combined daily budget ($17.78/d)", chart)
-        self.assertNotIn("Gemini daily budget", chart)
+        chart = dashboard.daily_spend_chart(days, daily_budget=17.78, budget_label="Combined daily ref budget")
+        self.assertIn("Combined daily ref budget ($17.78/d)", chart)
+        self.assertNotIn("Gemini daily", chart)
 
         # 6. speed_stats chooses ctx_model from ttft_calls, not only >=20-token speed_calls.
         short_ttft = [
@@ -1267,3 +1237,132 @@ class QuotaRegressionTests(unittest.TestCase):
             txt = (Path(tmp) / "FINDINGS.md").read_text(encoding="utf-8")
             self.assertIn("(5:1)", txt)
             self.assertIn("(3:1)", txt)
+
+    def test_v2_decision_focused_insights(self):
+        from datetime import datetime, timedelta, timezone
+        now_dt = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+        now_ts = now_dt.timestamp()
+
+        # 1. Quota exhaustion forecasts & safe daily budgets (at-risk, idle, <24h, too-early, offline)
+        lq = {
+            "ok": True,
+            "pools": [
+                {
+                    "pool": "gemini", "name": "Gemini",
+                    "rem_5h": 0.40, "reset_5h": "in 3h", "reset_5h_iso": (now_dt + timedelta(hours=3)).isoformat(),
+                    "rem_weekly": 0.20, "reset_weekly": "in 2d", "reset_weekly_iso": (now_dt + timedelta(days=2)).isoformat(),
+                },
+                {
+                    "pool": "3p", "name": "Claude & GPT",
+                    "rem_5h": 1.0, "reset_5h": "Full · idle", "reset_5h_iso": "",
+                    "rem_weekly": 1.0, "reset_weekly": "Full · idle", "reset_weekly_iso": "",
+                },
+            ],
+        }
+        fc = insights.quota_forecast(lq, tracker.CAPS, now_ts)
+        self.assertTrue(fc["ok"])
+        g_fc, p_fc = fc["pools"]
+        # 80% used in 5 days = 16%/d -> 20% left lasts 1.25d < 2d -> at_risk; safe daily = $24 / 2d = $12/d
+        self.assertEqual(g_fc["wk_status"], "at_risk")
+        self.assertEqual(g_fc["safe_mode"], "daily")
+        self.assertAlmostEqual(g_fc["safe_daily_usd"], 12.0, places=2)
+        self.assertEqual(g_fc["s5_status"], "at_risk")
+        self.assertEqual(p_fc["wk_status"], "idle")
+        self.assertEqual(p_fc["safe_mode"], "idle")
+        self.assertEqual(fc["headline"]["pool"], "gemini")
+
+        # <24h reset must NOT extrapolate into a misleading /day rate
+        lq_short = {
+            "ok": True,
+            "pools": [{
+                "pool": "gemini", "name": "Gemini",
+                "rem_5h": 0.98, "reset_5h": "in 4h 50m", "reset_5h_iso": (now_dt + timedelta(hours=4, minutes=50)).isoformat(),
+                "rem_weekly": 0.98, "reset_weekly": "in 10h", "reset_weekly_iso": (now_dt + timedelta(hours=10)).isoformat(),
+            }],
+        }
+        fc_short = insights.quota_forecast(lq_short, tracker.CAPS, now_ts)
+        self.assertEqual(fc_short["pools"][0]["safe_mode"], "under_24h")
+        self.assertEqual(fc_short["pools"][0]["wk_status"], "early")
+        self.assertIn("Too early", fc_short["pools"][0]["wk_note"])
+        self.assertFalse(insights.quota_forecast({"ok": False, "pools": []}, tracker.CAPS, now_ts)["ok"])
+
+        # 2. Unusual consumption / spending spike detection + privacy & <5 days guard
+        few_days = {f"2026-12-0{d}": dict(cost=10.0, calls=100, cache_hit_pct=90.0) for d in range(1, 5)}
+        self.assertFalse(insights.spending_spikes(few_days, [])["ready"])
+
+        normal_days = {f"2026-12-{d:02d}": dict(cost=10.0, calls=100, cache_hit_pct=92.0) for d in range(1, 7)}
+        spike_day = "2026-12-07"
+        spike_ts = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc).timestamp()
+        spike_calls = [
+            dict(tracker._build_call_record(spike_ts + i * 10, "secret-spike-chat", False, "Gemini 4 Neon (High)",
+                                            "gemini-4-neon", {2: 100000, 5: 0, 3: 50000}), timed=True)
+            for i in range(40)
+        ]
+        normal_days[spike_day] = tracker.agg(spike_calls)
+        sp = insights.spending_spikes(normal_days, spike_calls, daily_budget=17.78)
+        self.assertTrue(sp["ready"])
+        self.assertIn(spike_day, sp["spike_days"])
+        self.assertEqual(len(sp["spikes"]), 1)
+        self.assertIn("Gemini 4 Neon (High)", sp["spikes"][0]["reason"])
+        self.assertNotIn("secret-spike-chat", sp["spikes"][0]["reason"])
+
+        # 3. Model-switching trade-offs & mid-chat switch penalty (model-neutral & insufficient-evidence guard)
+        heavy_calls = [
+            dict(tracker._build_call_record(now_ts - 86400 - i * 60, f"h{i//5}", False, "Gemini 4 Neon (High)",
+                                            "gemini-4-neon", {2: 50000, 5: 450000, 3: 5000}, ttft_s=5.0, gen_s=2.0), timed=True)
+            for i in range(30)
+        ]
+        light_calls = [
+            dict(tracker._build_call_record(now_ts - 86400 - i * 60, f"l{i//5}", False, "Gemini 4 Hydrogen (High)",
+                                            "gemini-4-hydrogen", {2: 50000, 5: 450000, 3: 5000}, ttft_s=2.5, gen_s=1.0), timed=True)
+            for i in range(15)
+        ]
+        anchor_call = dict(heavy_calls[0], ts=now_ts - 8 * 86400)
+        all_m_calls = [anchor_call] + heavy_calls + light_calls
+        by_model = [
+            ("Gemini 4 Neon (High)", dict(tracker.agg([anchor_call] + heavy_calls), pool="gemini", known_price=True, rates=(3.0, 0.15, 15.0))),
+            ("Gemini 4 Hydrogen (High)", dict(tracker.agg(light_calls), pool="gemini", known_price=True, rates=(1.5, 0.075, 7.5))),
+        ]
+        to = insights.model_tradeoffs(all_m_calls, by_model, heavy_calls + light_calls, tracker.CAPS, now_ts)
+        self.assertTrue(to["ready"])
+        self.assertEqual(to["anchor"], "Gemini 4 Neon (High)")
+        self.assertEqual(to["alternatives"][0]["model"], "Gemini 4 Hydrogen (High)")
+        self.assertAlmostEqual(to["alternatives"][0]["pct_cheaper"], 50.0, places=1)
+        self.assertGreater(to["alternatives"][0]["est_wk_save"], 0.0)
+        to_html = dashboard.model_tradeoffs_card(to)
+        self.assertIn("-50% / call", to_html)
+        self.assertIn("Est. savings", to_html)
+
+        # Single-model history must cleanly report insufficient evidence
+        to_one = insights.model_tradeoffs(heavy_calls, by_model[:1], heavy_calls, tracker.CAPS, now_ts)
+        self.assertFalse(to_one["ready"])
+        self.assertIn("Needs more data", dashboard.model_tradeoffs_card(to_one))
+
+        # Mid-chat switch impact (needs >=5 same & >=3 switches)
+        sw_seq = []
+        t0 = now_ts - 3600
+        for i in range(6):
+            sw_seq.append(dict(tracker._build_call_record(t0 + i * 30, "same-chat", False, "Gemini 4 Neon (High)",
+                                                          "gemini-4-neon", {2: 5000, 5: 95000, 3: 500}), timed=True))
+        for i in range(3):
+            sw_seq.append(dict(tracker._build_call_record(t0 + 1000 + i * 100, f"sw{i}", False, "Gemini 4 Neon (High)",
+                                                          "gemini-4-neon", {2: 5000, 5: 95000, 3: 500}), timed=True))
+            sw_seq.append(dict(tracker._build_call_record(t0 + 1030 + i * 100, f"sw{i}", False, "Gemini 4 Neon (Medium)",
+                                                          "gemini-4-neon", {2: 95000, 5: 5000, 3: 500}), timed=True))
+        sw_st = insights.switch_impact_stats(sw_seq, tracker.agg)
+        self.assertTrue(sw_st["ready"])
+        self.assertGreater(sw_st["hit_drop_pts"], 80.0)
+        self.assertGreater(sw_st["est_extra_usd"], 0.0)
+
+        # 4. Limit stability & confidence assessment
+        good_pt = dict(pool="gemini", end="2026-12-18 10:00", rate_id="r1", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
+        low_pt = dict(pool="gemini", end="2026-12-18 11:00", rate_id="r1", cap_5h=18.0, cap_weekly=72.0, ratio=4.0)
+        stab_hi = records.limit_stability([good_pt] * 10, tracker.CAPS, rate_id="r1")
+        self.assertEqual((stab_hi[0]["status"], stab_hi[0]["confidence"]), ("Stable", "High"))
+        self.assertEqual((stab_hi[1]["status"], stab_hi[1]["confidence"]), ("Needs more checks", "Low"))
+
+        stab_warn = records.limit_stability([good_pt, low_pt, low_pt], tracker.CAPS, rate_id="r1")
+        self.assertEqual((stab_warn[0]["status"], stab_warn[0]["level"]), ("Repeated shift", "warn"))
+        stab_html = dashboard.limit_stability_card(stab_warn)
+        self.assertIn("Repeated shift", stab_html)
+        self.assertIn("Shift detected", stab_html)

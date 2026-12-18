@@ -1,6 +1,6 @@
 # Agy-usage
 
-A zero-dependency, offline-first usage, quota, cache, and API-value tracker for **Antigravity CLI** (`agy`), with a mobile-first **Precision Telemetry** HTML dashboard (above-the-fold KPI strip, live quota first, crisp inline SVG charts, single-row scrollable pure-CSS tabs + `All` view, automatic light + OLED dark mode with a pure-CSS theme toggle, zero JavaScript).
+A zero-dependency, offline-first, decision-focused usage and quota tracker for **Antigravity CLI** (`agy`), with a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (5 core tabs + separate **Advanced** diagnostics view + `All` view, live quota dials & exhaustion forecasts, safe daily budgets, crisp inline SVG charts, automatic light/dark mode with a pure-CSS theme toggle, zero JavaScript, zero tables, zero collapsibles).
 
 - **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS.
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
@@ -46,15 +46,14 @@ Optional refresh flags:
 
 ---
 
-## What the Dashboard Shows (7 Tabs + `All` View)
+## What the Dashboard Shows (5 Tabs + `Advanced` & `All` Views)
 
-1. **Overview** — One-screen health check: live status banner, **4-tile at-a-glance KPI strip** (lowest live quota, last 7 days, 30-day pace, input cache hit), **live quota left** first (`%` remaining + reset timers), last 7 days API value + daily paired bars, 30-day pace & cache savings, **all-time tokens processed** (cached / fresh / thinking / reply mix), recent peak pace vs. limits, most-used model snapshot, plus expandable peaks and cumulative value charts.
-2. **Week** — Prior 7 days vs. last 7 days side-by-side (highlighting single-chat spikes in yellow), same-model week-over-week metrics, plus all-time 24-hour rhythm, Mon–Sun rhythm, and main chats vs. subagents split.
-3. **Models** — How many typical, heavy, and marathon chats fit in your 5h & weekly limits, anonymous top-5 biggest chats, model spend donut, thinking vs. visible output split, single-model workload simulation, and full per-model table.
-4. **Cache** — Cache hit donut, higher-cache what-if scenarios, where fresh input came from, chat context depth, token volume vs. real cost split, daily spend + cache trend chart, and cost per 1M tokens over time.
-5. **Speed** — Median start wait (TTFT), output speed (`tok/s`), full turn time, model speed race, daily speed/TTFT trend, and how chat context size affects start wait.
-6. **Tools** — Tools per AI turn, turns & tools per message, step reliability, step breakdown bar, tool intensity by model, and daily tools/turn trend.
-7. **Limits** — What your plan gives in observed API-equivalent allowance (5h, weekly, 30-day), subsidisation & monthly headroom, pool verification charts with typical medians, and grouped saved notices.
+1. **Overview** — 5-second health check: calm status & warnings banner, 4-tile at-a-glance KPI strip (lowest live quota, estimated safe daily budget until reset, last 7 days, cache efficiency), live quota dials with reset timers & exhaustion forecasts, and a plain-English situation brief with concrete next steps.
+2. **Usage** — Daily consumption chart with automatic unusual-spending spike detection (explaining what drove each spike), side-by-side weekly comparison (prior 7d vs. last 7d with single-chat spike callouts), plain-English explanation of what changed and why, and a compact 7-day ledger.
+3. **Models** — Model spend & quota share donut, evidence-based model-switching trade-offs & estimated weekly quota savings (same-pool models you actually use), active models with public API pricing, workload suitability & solo cap fit, plus how many typical/heavy/marathon chats fit in one limit.
+4. **Performance** — Observed cache efficiency & fresh-input causes, mid-chat model-switching cache penalty, cache reuse after breaks, generation speed (`tok/s`) & start wait (TTFT) by model, and agent effort & step reliability.
+5. **Limits** — Per-pool limit stability & confidence assessments (High / Medium / Low), observed 5h / weekly / 30-day allowances & remaining headroom, grounded subscription value comparison, and meaningful limit-change detection.
+- **⚙ Advanced** *(separate view in header)* — Infrequently needed diagnostics: implied-cap verification plots & raw interval readings, saved notice history, all-time rolling peaks, heaviest anonymous chats, same-model week-over-week matrix, daily speed trend & context-size latency scaling, main vs. subagent split, token volume vs. cost mix, complete model archive, and full daily history ledger.
 
 Run `agy-watch status` for your latest saved summary or `agy usage` for a live check.
 
@@ -72,8 +71,8 @@ Run `agy-watch status` for your latest saved summary or `agy usage` for a live c
 
 - `check_usage.py` — Local Antigravity SQLite scanner, `agy usage --json` reader, and report orchestrator.
 - `records.py` — Atomic file/CSV persistence, daily-total preservation, comparable interval math, Cloud Agent guard, verdict engine, and `FINDINGS.md` generator.
-- `insights.py` — Weekly cost drivers, model-fit headroom analysis, and cache reuse diagnostics.
-- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Precision Telemetry HTML, CSS, and crisp inline SVG chart renderers.
+- `insights.py` — Quota exhaustion forecasts, safe daily budgets, spending-spike detection, weekly cost drivers, model-switching trade-offs, workload suitability, and performance/cache analytics.
+- `dashboard.py`, `style.css`, `mascot.svg` — Self-contained offline Color Sketchbook × Neobrutalism HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
 - `test_check_usage.py`, `test_records.py` — Offline unit & regression test suite.
 - `AGENTS.md` — Playbook and quality bar for AI assistants working on this repo.

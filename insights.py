@@ -3,7 +3,7 @@ import json
 import re
 import statistics
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 
 DAY = 86400
@@ -169,6 +169,62 @@ def max_count(calls, seconds):
             left += 1
         peak = max(peak, right - left + 1)
     return peak
+
+
+def workload_models(calls, days, caps, by_model, recent, now):
+    """Structured per-model workload suitability & quota impact (same math as workload())."""
+    five, seven = max_count(calls, 18000), max_count(calls, WEEK)
+    counts = [s["calls"] for d, s in sorted(days.items())[:-1]]
+    active = [n for n in counts if n]
+    normal = statistics.median(active) if active else 0
+    typical = statistics.mean(counts) * 7 if counts else 0
+    busy = max((s["calls"] for s in days.values()), default=0)
+    full_week = bool(calls and calls[0]["ts"] <= now - WEEK)
+    by_name = {}
+    top = []
+    for name, s in by_model:
+        price = per(s, "cost")
+        if price <= 0:
+            continue
+        short, week = caps[s["pool"] + "_5h"], caps[s["pool"] + "_weekly"]
+        if short <= 0 or week <= 0:
+            continue
+        burst, peak = price * five / short, price * seven / week
+        last, usual = price * len(recent) / week, price * typical / week
+        if not s["known_price"]:
+            verdict = "Estimated rate"
+        elif s["calls"] < 10 or not full_week:
+            verdict = "Limited sample"
+        elif last > 1 or usual > 1:
+            verdict = "Weekly pace exceeds limit"
+        elif max(burst, peak) > 1:
+            verdict = "Heavy sessions can exceed limits"
+        elif max(burst, peak, usual) >= .85:
+            verdict = "Fits with little room"
+        else:
+            verdict = "Fits comfortably"
+        entry = dict(
+            model=name,
+            pool=s["pool"],
+            calls=s["calls"],
+            cost=s["cost"],
+            avg_cost=price,
+            known_price=s["known_price"],
+            verdict=verdict,
+            last_wk=last if full_week else None,
+            peak_5h=burst,
+            peak_7d=peak,
+            usual_wk=usual if counts else None,
+            calls_5h=int(short / price),
+            calls_wk=int(week / price),
+            typ_day_usd=normal * price if active else None,
+            busy_day_usd=busy * price,
+        )
+        by_name[name] = entry
+        if s["known_price"] and s["calls"] >= 10 and full_week:
+            top.append(entry)
+    top.sort(key=lambda e: (-e["calls"], -e["cost"]))
+    return dict(full_week=full_week, five=five, seven=seven, busy=busy, by_name=by_name, top=top[:4])
 
 
 def workload(calls, days, caps, by_model, recent, now):
@@ -882,6 +938,35 @@ def reuse_groups(calls):
     return groups
 
 
+def cache_gap_stats(calls, agg):
+    """Structured cache reuse percentages across break-duration buckets."""
+    groups = reuse_groups(calls)
+    specs = (
+        ("Under 5 min", "<5m"),
+        ("5–15 min", "5–15m"),
+        ("15–30 min", "15–30m"),
+        ("30–60 min", "30–60m"),
+        ("60+ min", "60m+"),
+    )
+    buckets = []
+    for name, short_lbl in specs:
+        subset = groups[name]
+        if subset:
+            s = agg(subset)
+            reused = sum(c["cache_read"] > 0 for c in subset)
+            buckets.append(dict(
+                name=name,
+                short=short_lbl,
+                calls=len(subset),
+                hit_pct=max(0.0, min(100.0, s["cache_hit_pct"])),
+                any_pct=reused / len(subset) * 100.0,
+                fresh_per_call=per(s, "fresh_in"),
+            ))
+        else:
+            buckets.append(dict(name=name, short=short_lbl, calls=0, hit_pct=0.0, any_pct=0.0, fresh_per_call=0.0))
+    return buckets
+
+
 def cache_panel(calls, stats, agg):
     groups = reuse_groups(calls)
     facts = []
@@ -1057,10 +1142,578 @@ def repricing(calls, previous, rate, root):
             f"across {len(changes)} models.")
 
 
-def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None, plan_cost=20.0):
+def _parse_iso_ts(s):
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def _fmt_hrs(hours):
+    if hours is None:
+        return "—"
+    mins = max(0, int(round(hours * 60)))
+    days, rem_m = divmod(mins, 1440)
+    hrs, m = divmod(rem_m, 60)
+    if days >= 2:
+        return f"{days}d {hrs}h" if hrs else f"{days}d"
+    if days == 1:
+        return f"1d {hrs}h" if hrs else "1d"
+    if hrs > 0:
+        return f"{hrs}h {m}m" if m else f"{hrs}h"
+    return f"{m}m"
+
+
+def quota_forecast(live_quota, caps, now_ts):
+    """Estimate safe daily budgets until reset and exhaustion risk from live quota readings."""
+    if not live_quota or not live_quota.get("ok"):
+        return dict(ok=False, pools=[], headline=None)
+    pools_out = []
+    for p in live_quota.get("pools") or ():
+        pool_key = p.get("pool")
+        if not pool_key:
+            lname = (p.get("name") or "").lower()
+            if "gemini" in lname:
+                pool_key = "gemini"
+            elif "claude" in lname or "gpt" in lname or "3p" in lname:
+                pool_key = "3p"
+            else:
+                pool_key = ""
+        cap_5h = float(caps.get(pool_key + "_5h", 0.0)) if pool_key else 0.0
+        cap_wk = float(caps.get(pool_key + "_weekly", 0.0)) if pool_key else 0.0
+        rem_5h = None if p.get("rem_5h") is None else max(0.0, min(1.0, float(p["rem_5h"])))
+        rem_wk = None if p.get("rem_weekly") is None else max(0.0, min(1.0, float(p["rem_weekly"])))
+        rst_5h_ts = _parse_iso_ts(p.get("reset_5h_iso", ""))
+        rst_wk_ts = _parse_iso_ts(p.get("reset_weekly_iso", ""))
+        hrs_5h = max(0.0, (rst_5h_ts - now_ts) / 3600.0) if rst_5h_ts else None
+        hrs_wk = max(0.0, (rst_wk_ts - now_ts) / 3600.0) if rst_wk_ts else None
+        rem_5h_usd = (rem_5h * cap_5h) if (rem_5h is not None and cap_5h > 0) else None
+        rem_wk_usd = (rem_wk * cap_wk) if (rem_wk is not None and cap_wk > 0) else None
+        base_daily = (cap_wk / 7.0) if cap_wk > 0 else None
+
+        is_wk_idle = rem_wk is not None and rem_wk >= 0.9999 and rst_wk_ts is None
+        safe_mode = "unknown"
+        safe_daily_usd = None
+        safe_label = "Reset time unavailable"
+        if rem_wk is None or cap_wk <= 0:
+            safe_mode = "unpriced"
+            safe_label = "No dollar reference for this pool"
+        elif is_wk_idle:
+            safe_mode = "idle"
+            safe_daily_usd = base_daily
+            safe_label = f"Full · idle (~${base_daily:.2f}/d normal pace)"
+        elif rem_wk <= 0.001:
+            safe_mode = "empty"
+            safe_daily_usd = 0.0
+            safe_label = f"Exhausted · resets in {_fmt_hrs(hrs_wk)}" if hrs_wk is not None else "Exhausted · waiting for reset"
+        elif hrs_wk is None:
+            safe_mode = "unknown"
+            safe_label = f"~${rem_wk_usd:.2f} est. left (reset time unavailable)"
+        elif hrs_wk < 1.0:
+            safe_mode = "imminent"
+            safe_daily_usd = rem_wk_usd
+            safe_label = f"Resets shortly ({_fmt_hrs(hrs_wk)}) · ~${rem_wk_usd:.2f} left"
+        elif hrs_wk < 24.0:
+            safe_mode = "under_24h"
+            safe_daily_usd = rem_wk_usd
+            safe_label = f"~${rem_wk_usd:.2f} left for the next {_fmt_hrs(hrs_wk)}"
+        else:
+            days_left = hrs_wk / 24.0
+            safe_daily_usd = rem_wk_usd / days_left
+            safe_mode = "daily"
+            safe_label = f"~${safe_daily_usd:.2f}/day for {_fmt_hrs(hrs_wk)}"
+
+        # Weekly exhaustion forecast (strictly from observed live window drain when >=12h elapsed & >=5% used)
+        wk_status = "unknown"
+        wk_note = ""
+        wk_burn_pct_day = None
+        wk_burn_usd_day = None
+        wk_hrs_to_empty = None
+        if rem_wk is not None:
+            if is_wk_idle:
+                wk_status = "idle"
+                wk_note = "Full · idle — no active weekly drain."
+            elif rem_wk <= 0.001:
+                wk_status = "exhausted"
+                wk_note = f"Weekly quota reached 0% — resets in {_fmt_hrs(hrs_wk)}." if hrs_wk is not None else "Weekly quota reached 0%."
+            elif hrs_wk is not None:
+                elapsed_days = max(0.0, 7.0 - hrs_wk / 24.0)
+                used_frac = 1.0 - rem_wk
+                if elapsed_days >= 0.5 and used_frac >= 0.05:
+                    wk_burn_pct_day = (used_frac / elapsed_days) * 100.0
+                    wk_burn_usd_day = (used_frac / elapsed_days) * cap_wk if cap_wk > 0 else None
+                    wk_hrs_to_empty = (rem_wk / (used_frac / elapsed_days)) * 24.0
+                    usd_bit = f" · ~${wk_burn_usd_day:.0f}/d" if wk_burn_usd_day is not None else ""
+                    if wk_hrs_to_empty < hrs_wk - 0.5:
+                        wk_status = "at_risk"
+                        shortfall = hrs_wk - wk_hrs_to_empty
+                        wk_note = (
+                            f"Est. at this week’s pace ({wk_burn_pct_day:.1f}%/d{usd_bit}): "
+                            f"would hit 0% in ~{_fmt_hrs(wk_hrs_to_empty)} (~{_fmt_hrs(shortfall)} before reset)."
+                        )
+                    else:
+                        wk_status = "on_track"
+                        wk_note = (
+                            f"Est. at this week’s pace ({wk_burn_pct_day:.1f}%/d{usd_bit}): "
+                            "on track to last through reset."
+                        )
+                else:
+                    wk_status = "early"
+                    wk_note = "Too early in this weekly window to forecast exhaustion reliably."
+
+        # 5-hour session forecast (only when >=30 min elapsed & >=10% used)
+        s5_status = "idle"
+        s5_note = ""
+        s5_hrs_to_empty = None
+        if rem_5h is not None:
+            is_5h_idle = rem_5h >= 0.9999 and rst_5h_ts is None
+            if is_5h_idle:
+                s5_status = "idle"
+            elif rem_5h <= 0.001:
+                s5_status = "exhausted"
+                s5_note = f"5-hour quota reached 0% — resets in {_fmt_hrs(hrs_5h)}." if hrs_5h is not None else "5-hour quota reached 0%."
+            elif hrs_5h is not None:
+                elapsed_5h = max(0.0, 5.0 - hrs_5h)
+                used_5h = 1.0 - rem_5h
+                if elapsed_5h >= 0.5 and used_5h >= 0.10:
+                    s5_hrs_to_empty = rem_5h / (used_5h / elapsed_5h)
+                    if s5_hrs_to_empty < hrs_5h - 0.15:
+                        s5_status = "at_risk"
+                        s5_note = f"Current 5h burst pace would run out in ~{_fmt_hrs(s5_hrs_to_empty)} (reset in {_fmt_hrs(hrs_5h)})."
+                    else:
+                        s5_status = "on_track"
+                else:
+                    s5_status = "early"
+
+        pools_out.append(dict(
+            pool=pool_key,
+            name=p.get("name", pool_key),
+            cap_5h=cap_5h,
+            cap_wk=cap_wk,
+            rem_5h=rem_5h,
+            rem_wk=rem_wk,
+            rem_5h_usd=rem_5h_usd,
+            rem_wk_usd=rem_wk_usd,
+            reset_5h=p.get("reset_5h", "—"),
+            reset_weekly=p.get("reset_weekly", "—"),
+            hrs_5h=hrs_5h,
+            hrs_wk=hrs_wk,
+            base_daily_usd=base_daily,
+            safe_mode=safe_mode,
+            safe_daily_usd=safe_daily_usd,
+            safe_label=safe_label,
+            wk_status=wk_status,
+            wk_note=wk_note,
+            wk_burn_pct_day=wk_burn_pct_day,
+            wk_burn_usd_day=wk_burn_usd_day,
+            wk_hrs_to_empty=wk_hrs_to_empty,
+            s5_status=s5_status,
+            s5_note=s5_note,
+            s5_hrs_to_empty=s5_hrs_to_empty,
+        ))
+
+    # Pick the most constrained priced pool for the top KPI tile
+    priced = [x for x in pools_out if x["cap_wk"] > 0 and x["rem_wk"] is not None]
+    headline = None
+    if priced:
+        active_priced = [x for x in priced if x["safe_mode"] != "idle"]
+        headline = min(active_priced or priced, key=lambda x: (x["rem_wk"], -x["cap_wk"]))
+    return dict(ok=True, pools=pools_out, headline=headline)
+
+
+def spending_spikes(days, calls, daily_budget=None, today_excluded=False):
+    """Detect unusual high-spend days using robust median + IQR and explain what drove each spike."""
+    ordered = sorted(days.items())
+    if not ordered:
+        return dict(ready=False, active_days=0, median=0.0, threshold=None, spike_days=set(), spikes=[])
+    base_entries = ordered[:-1] if (today_excluded and len(ordered) > 1) else ordered
+    active_base = [(d, s) for d, s in base_entries if s.get("calls", 0) > 0]
+    if len(active_base) < 5:
+        med = statistics.median([s["cost"] for _, s in active_base]) if active_base else 0.0
+        return dict(ready=False, active_days=len(active_base), median=med, threshold=None, spike_days=set(), spikes=[])
+
+    costs = sorted(s["cost"] for _, s in active_base)
+    med = statistics.median(costs)
+    q1 = _pct(costs, 0.25)
+    q3 = _pct(costs, 0.75)
+    iqr = max(0.0, q3 - q1)
+    threshold = max(med * 2.0, q3 + 0.5 * iqr, 5.0)
+    med_calls = statistics.median(s["calls"] for _, s in active_base) or 1.0
+
+    # Group calls by local day only for days that cross the threshold
+    flagged_days = {d for d, s in ordered if s.get("cost", 0.0) >= threshold}
+    calls_by_day = defaultdict(list)
+    if flagged_days:
+        for c in calls:
+            if c.get("ts"):
+                ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
+                day_k = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone().strftime("%Y-%m-%d")
+                if day_k in flagged_days:
+                    calls_by_day[day_k].append(c)
+
+    spikes = []
+    for day_k, s in reversed(ordered):
+        cost = s.get("cost", 0.0)
+        if cost < threshold:
+            continue
+        mult = cost / med if med > 0 else 0.0
+        day_calls = calls_by_day.get(day_k, [])
+        by_m = defaultdict(float)
+        by_chat = defaultdict(float)
+        for c in day_calls:
+            by_m[c["model"]] += c["cost"]
+            if not c.get("is_sub") and c.get("cid"):
+                by_chat[c["cid"]] += c["cost"]
+        reasons = []
+        if med_calls > 0 and s["calls"] >= med_calls * 1.4:
+            reasons.append(f'{s["calls"]:,} calls ({s["calls"]/med_calls:.1f}× typical)')
+        else:
+            reasons.append(f'{s["calls"]:,} calls (heavier turns)')
+        if by_m and cost > 0:
+            top_m, top_mc = max(by_m.items(), key=lambda kv: kv[1])
+            share = top_mc / cost * 100.0
+            if share >= 40.0:
+                reasons.append(f'{top_m} drove {share:.0f}%')
+        if by_chat and cost > 0:
+            top_cc = max(by_chat.values())
+            c_share = top_cc / cost * 100.0
+            if c_share >= 35.0:
+                reasons.append(f'1 chat accounted for ${top_cc:.2f} ({c_share:.0f}%)')
+        if daily_budget and daily_budget > 0 and cost > daily_budget:
+            reasons.append(f'{cost/daily_budget:.1f}× daily ref budget')
+        spikes.append(dict(
+            day=day_k,
+            cost=cost,
+            calls=s["calls"],
+            cache_hit_pct=s.get("cache_hit_pct", 0.0),
+            mult=mult,
+            reason=" · ".join(reasons),
+        ))
+    return dict(
+        ready=True,
+        active_days=len(active_base),
+        median=med,
+        threshold=threshold,
+        spike_days=flagged_days,
+        spikes=spikes,
+    )
+
+
+def weekly_explanations(prior, recent, complete, agg, caps):
+    """Plain-English explanation of what changed week over week, why, and what it means for quota."""
+    if not complete:
+        return dict(complete=False, headline="Two full weeks of local history are needed to explain week-over-week changes.", pools=[])
+    tot_a, tot_b = agg(prior), agg(recent)
+    if not tot_a["calls"] and not tot_b["calls"]:
+        return dict(complete=True, headline="No recorded calls in the last two weeks.", pools=[])
+
+    pools = []
+    for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+        gp = [c for c in prior if c["pool"] == pool]
+        gr = [c for c in recent if c["pool"] == pool]
+        a, b = agg(gp), agg(gr)
+        if not a["calls"] and not b["calls"]:
+            continue
+        cap_wk = caps.get(pool + "_weekly", 0.0)
+        cap_pct = (b["cost"] / cap_wk * 100.0) if cap_wk > 0 else 0.0
+        why_parts = []
+        if a["calls"] and b["calls"]:
+            d_list = drivers(a, b)
+            vol_usd = dict(d_list).get("call volume", 0.0)
+            per_call_usd = (b["cost"] - a["cost"]) - vol_usd
+            call_pct = (b["calls"] / a["calls"] - 1.0) * 100.0
+            avg_a, avg_b = per(a, "cost"), per(b, "cost")
+            avg_pct = (avg_b / avg_a - 1.0) * 100.0 if avg_a else 0.0
+            if abs(call_pct) >= 5:
+                v_sign = "+" if vol_usd >= 0 else "-"
+                why_parts.append(f'{"more" if call_pct > 0 else "fewer"} calls ({call_pct:+.0f}%, {v_sign}${abs(vol_usd):.2f})')
+            if abs(avg_pct) >= 5:
+                p_sign = "+" if per_call_usd >= 0 else "-"
+                why_parts.append(f'{"heavier" if avg_pct > 0 else "lighter"} turns ({avg_pct:+.0f}% avg/call, {p_sign}${abs(per_call_usd):.2f})')
+            cd = b["cache_hit_pct"] - a["cache_hit_pct"]
+            if cd >= 1.5:
+                why_parts.append(f'caching improved ({a["cache_hit_pct"]:.1f}% → {b["cache_hit_pct"]:.1f}%)')
+            elif cd <= -1.5:
+                why_parts.append(f'cache hit fell ({a["cache_hit_pct"]:.1f}% → {b["cache_hit_pct"]:.1f}%)')
+
+            # Biggest model spend swing within this pool
+            m_old = defaultdict(float)
+            m_new = defaultdict(float)
+            for c in gp:
+                m_old[c["model"]] += c["cost"]
+            for c in gr:
+                m_new[c["model"]] += c["cost"]
+            all_m = set(m_old) | set(m_new)
+            if all_m:
+                top_m = max(all_m, key=lambda m: abs(m_new[m] - m_old[m]))
+                m_delta = m_new[top_m] - m_old[top_m]
+                if abs(m_delta) >= max(0.50, 0.25 * abs(b["cost"] - a["cost"])):
+                    why_parts.append(f'{top_m} moved ${m_old[top_m]:.2f} → ${m_new[top_m]:.2f}')
+
+            sentence = _describe_shift(a, b, label)
+        else:
+            sentence = f'{label} went from ${a["cost"]:.2f} to ${b["cost"]:.2f} (one week had no calls).'
+
+        if cap_wk > 0:
+            if cap_pct > 100.0:
+                meaning = f'Last 7 days (${b["cost"]:.2f}) exceeded the ${cap_wk:g}/wk reference ({cap_pct:.0f}%) — rolling window crossed a reset.'
+            elif cap_pct >= 80.0:
+                meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference — running near weekly capacity.'
+            else:
+                meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference — comfortable headroom.'
+        else:
+            meaning = ""
+        pools.append(dict(
+            pool=pool,
+            label=label,
+            prior=a,
+            recent=b,
+            sentence=sentence,
+            why=why_parts,
+            meaning=meaning,
+            cap_pct=cap_pct,
+        ))
+
+    if tot_a["cost"] > 0:
+        tot_chg = (tot_b["cost"] / tot_a["cost"] - 1.0) * 100.0
+        if abs(tot_chg) < 5:
+            headline = f'Total 7-day API value stayed steady (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
+        elif tot_chg > 0:
+            headline = f'Total 7-day API value rose {tot_chg:+.0f}% (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
+        else:
+            headline = f'Total 7-day API value fell {tot_chg:+.0f}% (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
+    else:
+        headline = f'Last 7 days totaled ${tot_b["cost"]:.2f} (no spend in prior 7 days).'
+    return dict(complete=True, headline=headline, total_prior=tot_a, total_recent=tot_b, pools=pools)
+
+
+def model_tradeoffs(calls, by_model, recent, caps, now):
+    """Evidence-based, model-neutral comparison of the user's top model vs lighter models they already use."""
+    if not by_model or not calls:
+        return dict(ready=False, reason="Not enough model history yet to compare switching trade-offs.")
+    # Determine dominant pool from recent calls (falling back to lifetime)
+    pool_spend = defaultdict(float)
+    for c in (recent or calls):
+        if c.get("known_price") and c.get("pool") in ("gemini", "3p"):
+            pool_spend[c["pool"]] += c["cost"]
+    if not pool_spend:
+        return dict(ready=False, reason="Need priced model calls before comparing quota trade-offs.")
+    dom_pool = max(pool_spend, key=pool_spend.get)
+    pool_models = [(m, s) for m, s in by_model if s.get("pool") == dom_pool and s.get("known_price") and s.get("calls", 0) > 0]
+    if not pool_models:
+        return dict(ready=False, reason="No priced models available in your active pool.")
+
+    # Pick top spend model in the dominant pool as anchor (need >=20 calls)
+    anchor_name, anchor_s = max(pool_models, key=lambda kv: (kv[1]["cost"], kv[1]["calls"]))
+    if anchor_s["calls"] < 20 or anchor_s["cost"] <= 0:
+        return dict(ready=False, reason=f"Need at least 20 calls on {anchor_name} before comparing switching trade-offs.")
+    anchor_avg = anchor_s["cost"] / anchor_s["calls"]
+
+    # Gather median speed, wait, and public list rates per model directly from calls
+    m_speed = defaultdict(list)
+    m_wait = defaultdict(list)
+    m_rates = {}
+    recent_anchor_calls = 0
+    for c in calls:
+        mn = c["model"]
+        if mn not in m_rates and c.get("rates"):
+            m_rates[mn] = c["rates"]
+        if _has_wait(c):
+            m_wait[mn].append(c["ttft_s"])
+            if _has_speed(c):
+                m_speed[mn].append(c["out"] / c["gen_s"])
+    for c in (recent or ()):
+        if c["model"] == anchor_name:
+            recent_anchor_calls += 1
+
+    anchor_rates = m_rates.get(anchor_name, (0, 0, 0))
+    anchor_tps = statistics.median(m_speed[anchor_name]) if len(m_speed[anchor_name]) >= 10 else None
+    anchor_ttft = statistics.median(m_wait[anchor_name]) if len(m_wait[anchor_name]) >= 10 else None
+    full_week = bool(calls and calls[0]["ts"] <= now - WEEK)
+    cap_wk = float(caps.get(dom_pool + "_weekly", 0.0))
+
+    alts = []
+    for name, s in pool_models:
+        if name == anchor_name or s["calls"] < 10 or s["cost"] <= 0:
+            continue
+        alt_avg = s["cost"] / s["calls"]
+        if alt_avg > anchor_avg * 0.80:
+            continue
+        pct_cheaper = (1.0 - alt_avg / anchor_avg) * 100.0
+        alt_rates = m_rates.get(name, (0, 0, 0))
+        list_ratio = (alt_rates[2] / anchor_rates[2]) if anchor_rates[2] > 0 else None
+        alt_tps = statistics.median(m_speed[name]) if len(m_speed[name]) >= 10 else None
+        alt_ttft = statistics.median(m_wait[name]) if len(m_wait[name]) >= 10 else None
+
+        est_wk_save = None
+        est_wk_cap_pct = None
+        shift_calls = 0
+        if full_week and recent_anchor_calls >= 20 and cap_wk > 0:
+            shift_calls = max(1, round(recent_anchor_calls * 0.25))
+            est_wk_save = shift_calls * (anchor_avg - alt_avg)
+            est_wk_cap_pct = est_wk_save / cap_wk * 100.0
+
+        alts.append(dict(
+            model=name,
+            calls=s["calls"],
+            avg_cost=alt_avg,
+            pct_cheaper=pct_cheaper,
+            rates=alt_rates,
+            list_ratio=list_ratio,
+            med_tps=alt_tps,
+            med_ttft=alt_ttft,
+            tps_ratio=(alt_tps / anchor_tps) if (alt_tps and anchor_tps) else None,
+            ttft_delta=(alt_ttft - anchor_ttft) if (alt_ttft is not None and anchor_ttft is not None) else None,
+            shift_calls=shift_calls,
+            est_wk_save=est_wk_save,
+            est_wk_cap_pct=est_wk_cap_pct,
+        ))
+
+    if not alts:
+        return dict(
+            ready=False,
+            anchor=anchor_name,
+            pool_label=_pool_label(dom_pool),
+            reason=f"No lighter models with ≥10 calls in {_pool_label(dom_pool)} to compare against {anchor_name}.",
+        )
+    alts.sort(key=lambda a: (-a["calls"], -a["pct_cheaper"]))
+    return dict(
+        ready=True,
+        pool=dom_pool,
+        pool_label=_pool_label(dom_pool),
+        anchor=anchor_name,
+        anchor_calls=anchor_s["calls"],
+        anchor_avg=anchor_avg,
+        anchor_rates=anchor_rates,
+        anchor_tps=anchor_tps,
+        anchor_ttft=anchor_ttft,
+        recent_anchor_calls=recent_anchor_calls,
+        cap_wk=cap_wk,
+        alternatives=alts[:3],
+    )
+
+
+def switch_impact_stats(calls, agg):
+    """Measure observed mid-chat model/effort switching impact on cache hit rate and cold-start cost."""
+    groups = reuse_groups(calls)
+    same = groups["Unchanged model and effort"]
+    switched = groups["After a model or effort switch"]
+    s_same = agg(same)
+    s_sw = agg(switched)
+
+    # Bounded upper-bound estimate of extra fresh input cost attributable to mid-chat switches
+    last = {}
+    est_extra_usd = 0.0
+    extra_tokens = 0
+    for c in calls:
+        prev = last.get(c["cid"])
+        last[c["cid"]] = c
+        if prev and (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
+            cand = min(c["fresh_in"], max(0, prev["fresh_in"] + prev["cache_read"] - c["cache_read"]))
+            extra_tokens += cand
+            est_extra_usd += cand * max(0.0, c["rates"][0] - c["rates"][1]) / 1e6
+
+    same_n = len(same)
+    sw_n = len(switched)
+    ready = same_n >= 5 and sw_n >= 3
+    same_hit = s_same["cache_hit_pct"] if same_n else 0.0
+    sw_hit = s_sw["cache_hit_pct"] if sw_n else 0.0
+    return dict(
+        ready=ready,
+        same_count=same_n,
+        same_hit_pct=same_hit,
+        same_fresh_per_call=per(s_same, "fresh_in") if same_n else 0.0,
+        switch_count=sw_n,
+        switch_hit_pct=sw_hit,
+        switch_fresh_per_call=per(s_sw, "fresh_in") if sw_n else 0.0,
+        switch_cost=s_sw["cost"],
+        hit_drop_pts=same_hit - sw_hit,
+        est_extra_tokens=extra_tokens,
+        est_extra_usd=est_extra_usd,
+    )
+
+
+def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, stability, by_model, stats):
+    """Build a crisp 2–3 bullet plain-English summary and 1–2 concrete next steps for Overview."""
+    bullets = []
+    actions = []
+
+    # 1. Quota & pacing situation
+    if forecast and forecast.get("ok") and forecast.get("pools"):
+        at_risk = [p for p in forecast["pools"] if p["wk_status"] in ("at_risk", "exhausted")]
+        s5_risk = [p for p in forecast["pools"] if p["s5_status"] in ("at_risk", "exhausted")]
+        if at_risk:
+            p = min(at_risk, key=lambda x: x["rem_wk"] if x["rem_wk"] is not None else 1.0)
+            if p["wk_status"] == "exhausted":
+                bullets.append(("Quota", f'{p["name"]} weekly quota is exhausted (resets {p["reset_weekly"]}).'))
+                actions.append(f'Wait for the {p["name"]} weekly reset ({p["reset_weekly"]}) or use another available pool.')
+            else:
+                usd_part = f' (~${p["rem_wk_usd"]:.0f} est.)' if p.get("rem_wk_usd") is not None else ''
+                bullets.append(("Quota", f'{p["name"]} has {p["rem_wk"]*100:.1f}% weekly left{usd_part} and would run out before reset at this week’s pace.'))
+                if p["safe_mode"] == "daily" and p["safe_daily_usd"] is not None:
+                    actions.append(f'Keep {p["name"]} under ~${p["safe_daily_usd"]:.2f}/day until reset ({p["reset_weekly"]}).')
+                elif p["safe_mode"] == "under_24h" and p["rem_wk_usd"] is not None:
+                    actions.append(f'Keep {p["name"]} under ~${p["rem_wk_usd"]:.2f} total until reset ({p["reset_weekly"]}).')
+        elif s5_risk:
+            p = s5_risk[0]
+            bullets.append(("Quota", f'{p["name"]} 5-hour quota is draining fast ({p["rem_5h"]*100:.1f}% left; {p["s5_note"]}).'))
+            actions.append(f'Ease off heavy turns until the {p["name"]} 5h window resets ({p["reset_5h"]}).')
+        else:
+            hl = forecast.get("headline")
+            if hl and hl["safe_mode"] == "idle":
+                bullets.append(("Quota", "All live quota pools are full and ready."))
+            elif hl and hl["rem_wk"] is not None:
+                bullets.append(("Quota", f'{hl["name"]} is lowest at {hl["rem_wk"]*100:.1f}% weekly left — {hl["safe_label"]}.'))
+    else:
+        bullets.append(("Quota", "Live quota was unavailable during this refresh; local device history is still up to date."))
+
+    # 2. Usage change & spikes
+    if week_explain and week_explain.get("complete") and week_explain.get("pools"):
+        top_pool = max(week_explain["pools"], key=lambda x: x["recent"]["cost"])
+        bullets.append(("Usage", top_pool["sentence"]))
+    elif stats and stats.get("calls"):
+        bullets.append(("Usage", f'Recorded {stats["calls"]:,} calls totaling ${stats["cost"]:,.2f} API-equivalent value ({stats["cache_hit_pct"]:.1f}% cached).'))
+    else:
+        bullets.append(("Usage", "No local calls recorded yet — run a few chats in Antigravity CLI and refresh."))
+
+    # 3. Top cost driver or efficiency insight
+    if by_model and stats and stats.get("cost", 0) > 0:
+        top_m, top_ms = by_model[0]
+        share = top_ms["cost"] / stats["cost"] * 100.0
+        extra_bit = ""
+        if switch_impact and switch_impact.get("ready") and switch_impact["hit_drop_pts"] >= 20:
+            extra_bit = (f' Mid-chat switches dropped cache hits from {switch_impact["same_hit_pct"]:.0f}% '
+                         f'to {switch_impact["switch_hit_pct"]:.0f}% (up to ~${switch_impact["est_extra_usd"]:.2f} est. cold re-reads).')
+        bullets.append(("Models & Cache", f'{top_m} accounts for {share:.0f}% of lifetime API value (${top_ms["cost"]:.2f}).{extra_bit}'))
+
+    # Secondary actionable next steps (strictly evidence-based, max 2 total)
+    if len(actions) < 2 and tradeoffs and tradeoffs.get("ready") and tradeoffs.get("alternatives"):
+        alt = tradeoffs["alternatives"][0]
+        if alt.get("est_wk_save") and alt["est_wk_save"] >= 2.0:
+            actions.append(
+                f'To stretch {tradeoffs["pool_label"]} quota, start routine chats on {alt["model"]} '
+                f'(shifting 25% of {tradeoffs["anchor"]} calls saves ~${alt["est_wk_save"]:.0f}/wk est.).'
+            )
+    if len(actions) < 2 and switch_impact and switch_impact.get("ready") and switch_impact["est_extra_usd"] >= 1.0 and switch_impact["hit_drop_pts"] >= 20:
+        actions.append("Pick your model at the start of a chat instead of switching mid-conversation to keep prompt caching warm.")
+    if stability:
+        shifted = [s for s in stability if s["level"] == "warn"]
+        if shifted:
+            actions.insert(0, f'Review Limits: {shifted[0]["label"]} showed a repeated shift across {shifted[0]["streak"][1]} checks.')
+    if not actions:
+        actions.append("No immediate changes needed — your current pace and caching look healthy.")
+    return dict(bullets=bullets[:3], actions=actions[:2])
+
+
+def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None, plan_cost=20.0,
+            live_quota=None, today_excluded=False, daily_budget=None, stability=None):
     stats = agg(calls)
     prior, recent, complete, summary, _ = weekly(calls, now, agg)
     week_viz = weekly_summary(calls, now, agg, prior=prior, recent=recent, complete=complete)
+    week_explain = weekly_explanations(prior, recent, complete, agg, caps)
+    spikes = spending_spikes(days, calls, daily_budget=daily_budget, today_excluded=today_excluded)
     chat_fit = chat_fit_stats(calls, caps)
     top_chats = top_chats_data(calls, caps)
     sub_split = subagent_split_data(calls)
@@ -1068,10 +1721,16 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     speed = speed_stats(calls)
     tools = tools_stats(step_stats)
     cache_upside = cache_upside_data(calls, stats, caps)
+    cache_gaps = cache_gap_stats(calls, agg)
+    switch_impact = switch_impact_stats(calls, agg)
+    tradeoffs = model_tradeoffs(calls, by_model, recent, caps, now)
+    wl_models = workload_models(calls, days, caps, by_model, recent, now)
     score, simulations = workload(calls, days, caps, by_model, recent, now)
     model_changes, shifts = model_tables(agg, prior, recent, complete, by_model, step_stats)
     cache, reuse = cache_panel(calls, stats, agg)
     value, worth = value_panel(days, stats, pace, caps, paid, fx, plan_cost=plan_cost)
+    forecast = quota_forecast(live_quota, caps, now) if live_quota else None
+    brief = overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, stability, by_model, stats)
     facts = summary + worth + reuse + simulations + shifts[:3]
 
     recent_by_model = defaultdict(float)
@@ -1080,10 +1739,17 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
 
     return dict(
         score=score,
+        workload_models=wl_models,
         overview=overview_week(calls, prior, recent, now, caps, agg),
+        forecast=forecast,
+        brief=brief,
         model_changes=model_changes,
         peaks=usage_peaks(calls, caps),
         week_viz=week_viz,
+        week_explain=week_explain,
+        spikes=spikes,
+        tradeoffs=tradeoffs,
+        switch_impact=switch_impact,
         chat_fit=chat_fit,
         top_chats=top_chats,
         sub_split=sub_split,
@@ -1091,6 +1757,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         speed=speed,
         tools=tools,
         cache_upside=cache_upside,
+        cache_gaps=cache_gaps,
         cache_details=cache,
         value_details=value,
         recent_by_model=dict(recent_by_model),

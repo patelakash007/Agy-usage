@@ -259,6 +259,134 @@ def repeated_shifts(points, caps, rate_id=None):
     return repeated
 
 
+def limit_stability(points, caps, rate_id=None):
+    """Assess per-pool limit stability and confidence from comparable interval checks."""
+    out = []
+    for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+        ref_5h = float(caps[pool + "_5h"])
+        ref_wk = float(caps[pool + "_weekly"])
+        all_pool = [p for p in points if p["pool"] == pool]
+        cur_pool = [p for p in all_pool if (not rate_id or p["rate_id"] == rate_id)]
+        matched_all = sum(_point_direction(p, caps) == "normal" for p in all_pool)
+        matched_cur = sum(_point_direction(p, caps) == "normal" for p in cur_pool)
+        med_5h_cur = statistics.median(p["cap_5h"] for p in cur_pool) if cur_pool else None
+        med_wk_cur = statistics.median(p["cap_weekly"] for p in cur_pool) if cur_pool else None
+        med_5h_all = statistics.median(p["cap_5h"] for p in all_pool) if all_pool else None
+        med_wk_all = statistics.median(p["cap_weekly"] for p in all_pool) if all_pool else None
+        latest = cur_pool[-1] if cur_pool else (all_pool[-1] if all_pool else None)
+        streak = repeated_shifts(points, caps, rate_id=rate_id).get(pool)
+
+        n_cur = len(cur_pool)
+        n_all = len(all_pool)
+        all_note = (
+            f" All-time median across {n_all} checks is ~${med_5h_all:.2f}/5h · ~${med_wk_all:.2f}/wk."
+            if n_all > n_cur and med_5h_all is not None and med_wk_all is not None
+            else ""
+        )
+
+        if streak:
+            direction_word = "lower" if streak[0].startswith("lower") else "higher"
+            status = "Repeated shift"
+            level = "warn"
+            confidence = "High" if streak[1] >= 3 else "Medium"
+            summary = (
+                f"{streak[1]} consecutive checks implied {direction_word} limits than reference "
+                f"(latest ~${streak[2]['cap_5h']:.2f}/5h · ~${streak[2]['cap_weekly']:.2f}/wk)."
+            )
+            action = "Verify with a phone-only session (no Cloud Agents) before updating reference caps."
+        elif n_cur >= 5 and ref_5h > 0 and ref_wk > 0:
+            match_rate = matched_cur / n_cur
+            med_dev = max(abs(med_5h_cur / ref_5h - 1.0), abs(med_wk_cur / ref_wk - 1.0))
+            latest_ok = _point_direction(cur_pool[-1], caps) == "normal"
+            if match_rate >= 0.65 and med_dev <= 0.08:
+                status = "Stable"
+                level = "ok"
+                confidence = "High" if (n_cur >= 10 and match_rate >= 0.70) else "Medium"
+                summary = (
+                    f"{matched_cur} of {n_cur} checks at current prices matched reference "
+                    f"(median ~${med_5h_cur:.2f}/5h · ~${med_wk_cur:.2f}/wk)."
+                )
+                action = "Limits are holding steady — no action needed."
+            elif med_dev <= 0.08:
+                status = "Mostly stable"
+                level = "ok" if latest_ok else "info"
+                confidence = "Medium"
+                summary = (
+                    f"Median (~${med_5h_cur:.2f}/5h · ~${med_wk_cur:.2f}/wk) matches reference across {n_cur} checks "
+                    f"({matched_cur}/{n_cur} exact matches)."
+                )
+                action = "Isolated non-matches usually reflect brief meter lag or Cloud Agents."
+            else:
+                status = "Watch"
+                level = "info"
+                confidence = "Low"
+                summary = (
+                    f"Readings varied ({matched_cur}/{n_cur} matched; median ~${med_5h_cur:.2f}/5h · ~${med_wk_cur:.2f}/wk) "
+                    "with no consecutive same-direction shift."
+                )
+                action = "Monitor over the next few phone-only checks and inspect Advanced plots if drift repeats."
+        elif n_cur >= 2 and ref_5h > 0 and ref_wk > 0:
+            med_dev = max(abs(med_5h_cur / ref_5h - 1.0), abs(med_wk_cur / ref_wk - 1.0))
+            latest_ok = _point_direction(cur_pool[-1], caps) == "normal"
+            if latest_ok and med_dev <= 0.08:
+                status = "Matching so far"
+                level = "ok"
+                confidence = "Medium" if (n_cur >= 3 and matched_cur >= 2) else "Low"
+                summary = f"{matched_cur} of {n_cur} checks at current prices matched reference.{all_note}"
+                action = "Collect at least 5 comparable checks at current prices for high confidence."
+            elif latest_ok:
+                status = "Latest matched"
+                level = "ok"
+                confidence = "Low"
+                summary = f"Latest check matched reference ({matched_cur}/{n_cur} matched at current prices).{all_note}"
+                action = "Small sample since the last price set — keep refreshing normally to build confidence."
+            else:
+                status = "Watch"
+                level = "info"
+                confidence = "Low"
+                summary = (
+                    f"Only {n_cur} checks at current prices ({matched_cur} matched); latest differed without a repeat.{all_note}"
+                )
+                action = "Wait for another comparable check in the same 5h window before assuming a limit change."
+        else:
+            status = "Needs more checks"
+            level = "info"
+            confidence = "Low"
+            if n_all >= 2 and med_5h_all is not None and med_wk_all is not None:
+                cur_part = "No checks at current prices yet" if n_cur == 0 else f"Only {n_cur} check at current prices"
+                summary = (
+                    f"{cur_part} ({n_all} all-time; "
+                    f"median ~${med_5h_all:.2f}/5h · ~${med_wk_all:.2f}/wk)."
+                )
+            else:
+                cur_part = "No comparable checks recorded yet" if n_all == 0 else f"Only {n_all} comparable check recorded so far"
+                summary = f"{cur_part} — insufficient evidence to confirm stability."
+            action = "Run refreshes before and after normal phone usage within one 5-hour window to verify."
+
+        out.append(dict(
+            pool=pool,
+            label=label,
+            ref_5h=ref_5h,
+            ref_wk=ref_wk,
+            all_count=n_all,
+            cur_count=n_cur,
+            matched_cur=matched_cur,
+            matched_all=matched_all,
+            med_5h_cur=med_5h_cur,
+            med_wk_cur=med_wk_cur,
+            med_5h_all=med_5h_all,
+            med_wk_all=med_wk_all,
+            latest=latest,
+            streak=streak,
+            status=status,
+            level=level,
+            confidence=confidence,
+            summary=summary,
+            action=action,
+        ))
+    return out
+
+
 def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True, changes=()):
     """Return a calm plain-English (level, headline, detail) tuple for top-level summaries."""
     if not quota.get("ok"):

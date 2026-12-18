@@ -13,7 +13,8 @@ Read this before working on `Agy-usage`.
 - **Keep tests passing:** Run `python3 -B -m unittest -v` before committing or pushing.
 
 ## Current setup (can change when asked)
-- **Dashboard:** Mobile-first Precision Telemetry HTML (`check_usage.py:render_html`, `dashboard.py`, `style.css`, `mascot.svg`) with an above-the-fold 4-tile KPI strip, live quota prioritized first, crisp inline SVG charts, single-row scrollable pure-CSS tabs + `All` view, automatic light + OLED dark mode + pure-CSS theme toggle (zero JavaScript), and flat `<details>` (no nesting).
+- **Dashboard:** Mobile-first **Color Sketchbook × Neobrutalism** decision-focused HTML (`check_usage.py:render_html`, `dashboard.py`, `style.css`, `mascot.svg`) with 5 core tabs (**Overview**, **Usage**, **Models**, **Performance**, **Limits**) plus a separate **Advanced** diagnostics view, `All` view, pure-CSS light/dark theme toggle, crisp inline SVG charts, zero JavaScript, zero HTML tables, and zero collapsible `<details>` clutter.
+- **Insights:** Keep all forecasts, safe daily budgets, spending-spike alerts, model-switching trade-offs, and limit stability/confidence assessments dynamic, evidence-based, model-neutral, and honest about observations vs. estimates (never invent conclusions when evidence is insufficient).
 - **Commands:** `agy-watch` (`status`, `refresh`, `publish`, `open`). Local runtime CSVs/HTML stay gitignored; use `agy-watch refresh --no-log` when previewing UI tweaks locally so you don't pollute saved history, and only run `agy-watch publish` (which commits only `examples/` and pushes to update GitHub Pages) when asked.
 - **CLI & models:** Pricing lives in `MODEL_PRICES` (`check_usage.py`); unknown models flag calmly without crashing. If asked to live-check caps, a single tiny `"OK"` prompt per model sequentially is enough (`agy usage --json` has float precision).
 
