@@ -830,7 +830,8 @@ def _check_pool_window(
     same_week = bool(pr_wk and cr_wk and pr_wk == cr_wk)
 
     same_5h = bool(pr_5h and cr_5h and pr_5h == cr_5h)
-    started_fresh_5h = allow_idle_5h_start and records.idle_start(prev, cur)
+    pool = k_5h.split("_")[0]
+    started_fresh_5h = allow_idle_5h_start and records.idle_start(prev, cur, pool)
     same_short = same_5h or started_fresh_5h
     p_loc = _safe_float(prev.get(k_loc_usd))
     c_loc = _safe_float(cur.get(k_loc_usd))
@@ -906,7 +907,6 @@ def _check_pool_window(
                 f"{pool_label} usage ratio matched ({ratio:.2f}:1) — 5h fell {d5*100:.2f}% and weekly fell {dw*100:.2f}%."
             )
 
-        pool = k_5h.split("_")[0]
         off_dev = (
             p_loc is not None and c_loc is not None
             and records._off_device((d5, dw, c_loc - p_loc), pool, CAPS)
@@ -1085,7 +1085,7 @@ def detect_changes(
                 alert, checked = _check_pool_window(
                     details, display, start, cur, short + "_rem", week + "_rem",
                     short + "_reset", week + "_reset", f"lifetime_{pool}_usd",
-                    CAPS[short], CAPS[week], allow_idle_5h_start=(pool == "3p"),
+                    CAPS[short], CAPS[week], allow_idle_5h_start=True,
                 )
                 return alert, checked, details
 
@@ -1130,7 +1130,14 @@ def render_html(
     all_calls=None,
     monthly_pace_pools=None,
 ):
-    gem_daily_budget = CAPS["gemini_weekly"] / 7.0
+    active_budget_pools = [p for p in ("gemini", "3p") if CAPS[p + "_weekly"] > 0]
+    daily_budget = sum(CAPS[p + "_weekly"] for p in active_budget_pools) / 7.0 if active_budget_pools else 0.0
+    if active_budget_pools == ["gemini"]:
+        budget_label = "Gemini daily budget"
+    elif active_budget_pools == ["3p"]:
+        budget_label = "Claude & GPT daily budget"
+    else:
+        budget_label = "Combined daily budget"
 
     level, banner_title, banner_sub = status_verdict or records.verdict(
         quota, has_alert, verified, [], CAPS, changes=changes
@@ -1144,7 +1151,7 @@ def render_html(
     all_day_items = sorted(by_day.items())
     day_items = all_day_items[-16:]
     chart_label = f"Last {len(day_items)} Days" if len(by_day) > 16 else f"All {len(day_items)} Days"
-    daily_svg_html = dashboard.daily_spend_cache_chart(day_items, daily_budget=gem_daily_budget)
+    daily_svg_html = dashboard.daily_spend_cache_chart(day_items, daily_budget=daily_budget, budget_label=budget_label)
     eff_chart_html = dashboard.cost_efficiency_chart(all_day_items)
 
     # Visual insight charts (weekly diff, 24h & Mon-Sun rhythm, chat fit, model donut, cache upside, cumulative value)
@@ -1351,7 +1358,7 @@ def render_html(
 
 <div class="card">
   <div class="row-between"><strong>Daily Pace</strong><span class="pill pill-sun">Avg ${daily_stats['mean_cal_usd']:.2f}/d · Typical ${daily_stats['med_cal_usd']:.2f}/d · Peak ${daily_stats['peak_usd']:.2f}</span></div>
-  <div class="kpi-sub">Chart shows {chart_label.lower()}{partial_sub} · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest days · Gemini budget ≈ ${gem_daily_budget:.2f}/day (peak {daily_stats['peak_day']})</div>
+  <div class="kpi-sub">Chart shows {chart_label.lower()}{partial_sub} · {daily_stats['active_days']} active / {daily_stats['rest_days']} rest days · {html.escape(budget_label)} ≈ ${daily_budget:.2f}/day (peak {daily_stats['peak_day']})</div>
   {daily_svg_html}
   {value_details_html}
 </div>

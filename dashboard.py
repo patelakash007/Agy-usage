@@ -608,28 +608,49 @@ def weekly_visual(week_viz):
     return f'<div class="{grid_cls}">{"".join(cards)}</div>{note}'
 
 
-def chat_fit_visual(chat_fit):
-    """Visual showing how many typical, heavy, and biggest chats fit in 5h & weekly limits."""
-    if not chat_fit or not chat_fit.get("tiers"):
-        return ''
+def _render_chat_fit_grid(entry):
     accents = ('var(--mint)', 'var(--amber)', 'var(--lav)')
+    label = entry.get("pool_label", "Gemini")
     tiles = []
-    for idx, t in enumerate(chat_fit["tiers"]):
+    for idx, t in enumerate(entry["tiers"]):
         tiles.append(
             f'<div class="fit-tile" style="--tile-top:{accents[idx % len(accents)]}">'
             f'<div class="row-between"><span class="kpi-lbl">{escape(t["label"])}</span>'
             f'<span class="kpi-sub">{_fmt_usd(t["cost"])}</span></div>'
             f'<div class="fit-nums"><div><strong>{_fmt_fit(t["fit_5h"])}</strong><span>per 5h</span></div>'
             f'<div><strong>{_fmt_fit(t["fit_wk"])}</strong><span>per week</span></div></div>'
-            f'<div class="kpi-sub">Your {escape(t["sub"])} Gemini chat</div></div>'
+            f'<div class="kpi-sub">Your {escape(t["sub"])} {escape(label)} chat</div></div>'
         )
-    g5, gw = chat_fit["g5"], chat_fit["gw"]
+    return f'<div class="fit-grid">{"".join(tiles)}</div>'
+
+
+def chat_fit_visual(chat_fit):
+    """Visual showing how many typical, heavy, and biggest chats fit in 5h & weekly limits."""
+    if not chat_fit or not chat_fit.get("tiers"):
+        return ''
+    label = chat_fit.get("pool_label", "Gemini")
+    c5 = chat_fit.get("cap_5h", chat_fit.get("g5", 0))
+    cw = chat_fit.get("cap_weekly", chat_fit.get("gw", 0))
+    c_word = "chat" if chat_fit["chat_count"] == 1 else "chats"
+    extras = []
+    for other in chat_fit.get("other_pools") or ():
+        o_label = other.get("pool_label", "")
+        o_c5 = other.get("cap_5h", 0)
+        o_cw = other.get("cap_weekly", 0)
+        o_word = "chat" if other["chat_count"] == 1 else "chats"
+        extras.append(
+            f'<details class="insight"><summary>Also compare {escape(o_label)} '
+            f'({other["chat_count"]:,} {o_word})</summary>'
+            f'<div class="kpi-sub">Based on your real multi-turn {escape(o_label)} chats against '
+            f'your ${o_c5:g} 5h and ${o_cw:g} weekly limits.</div>'
+            f'{_render_chat_fit_grid(other)}</details>'
+        )
     return (
         '<div class="viz-box">'
         '<div class="row-between"><strong>How many chats fit in one limit?</strong>'
-        f'<span class="pill pill-mint">{chat_fit["chat_count"]:,} Gemini chats</span></div>'
-        f'<div class="kpi-sub">Based on your real multi-turn Gemini chats against your ${g5:g} 5h and ${gw:g} weekly limits.</div>'
-        f'<div class="fit-grid">{"".join(tiles)}</div></div>'
+        f'<span class="pill pill-mint">{chat_fit["chat_count"]:,} {escape(label)} {c_word}</span></div>'
+        f'<div class="kpi-sub">Based on your most-used pool’s real multi-turn {escape(label)} chats against your ${c5:g} 5h and ${cw:g} weekly limits.</div>'
+        f'{_render_chat_fit_grid(chat_fit)}{"".join(extras)}</div>'
     )
 
 
@@ -669,7 +690,7 @@ def top_chats_visual(top_chats):
         '<div class="viz-box">'
         '<div class="row-between"><strong>Your biggest chats (anonymous)</strong>'
         f'<span class="pill pill-sun">{escape(pill)}</span></div>'
-        '<div class="kpi-sub">Total API value per chat. Span runs first to last call; peak 5h uses the dominant pool.</div>'
+        '<div class="kpi-sub">Total API value per chat. Span runs first to last call; peak 5h shows the pool closest to its 5h limit.</div>'
         f'<div class="chat-list">{"".join(items)}</div></div>'
     )
 
@@ -995,7 +1016,7 @@ def model_mix_visual(items, total_cost, total_calls):
     if think_rows:
         think_block = (
             '<div class="viz-sub">'
-            '<div class="row-between"><strong>Thinking vs. visible output (top models)</strong>'
+            '<div class="row-between"><strong>Thinking vs. visible output (top models by spend)</strong>'
             '<span class="kpi-sub">Hidden reasoning vs reply tokens</span></div>'
             f'{"".join(think_rows)}'
             '<div class="legend"><span><span class="dot" style="background:var(--purple)"></span>Hidden thinking</span>'
@@ -1020,8 +1041,8 @@ def model_mix_visual(items, total_cost, total_calls):
     )
 
 
-def daily_spend_cache_chart(day_items, daily_budget=17.14):
-    """No-scroll responsive SVG: daily spend bars + Gemini budget line + overlaid Cache % trend."""
+def daily_spend_cache_chart(day_items, daily_budget=17.14, budget_label="Daily budget"):
+    """No-scroll responsive SVG: daily spend bars + daily budget line + overlaid Cache % trend."""
     if not day_items:
         return ''
     n = len(day_items)
@@ -1112,7 +1133,7 @@ def daily_spend_cache_chart(day_items, daily_budget=17.14):
         '<div class="legend" style="margin-top:8px">'
         '<span><span class="dot" style="background:var(--blue)"></span>Daily API spend ($)</span>'
         f'<span><span class="dot" style="background:var(--mint)"></span>Cache % trend ({hit_range})</span>'
-        f'<span><span class="dot" style="background:var(--amber)"></span>Gemini daily budget (${daily_budget:.2f}/d)</span>'
+        f'<span><span class="dot" style="background:var(--amber)"></span>{escape(budget_label)} (${daily_budget:.2f}/d)</span>'
         '</div>'
     )
 

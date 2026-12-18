@@ -84,12 +84,14 @@ def daily(days, stamp, rate):
     return preserved
 
 
-def idle_start(before, after):
+def idle_start(before, after, pool="3p"):
     try:
         elapsed = datetime.fromisoformat(after["timestamp_local"]) - datetime.fromisoformat(before["timestamp_local"])
+        rk = pool + "_5h_reset"
+        remk = pool + "_5h_rem"
         return (timedelta(0) < elapsed < timedelta(hours=5)
-                and not before.get("3p_5h_reset") and bool(after.get("3p_5h_reset"))
-                and float(before["3p_5h_rem"]) == 1)
+                and not before.get(rk) and bool(after.get(rk))
+                and float(before[remk]) == 1)
     except (TypeError, KeyError, ValueError):
         return False
 
@@ -106,7 +108,7 @@ def _interval(before, after, pool):
             k = pool + suffix
             reset = before.get(k+"_reset")
             if not (reset and reset == after.get(k+"_reset")):
-                if k != "3p_5h" or not idle_start(before, after):
+                if suffix != "_5h" or not idle_start(before, after, pool):
                     return None
             a, b = float(before[k+"_rem"]), float(after[k+"_rem"])
             if not 0 < b <= a <= 1:
@@ -504,10 +506,12 @@ def findings(stamp, version, quota, stats, rolling, start, history, changes, poi
         count = sum(p["pool"] == pool for p in points)
         lines.append(f'| {label} | {left("5h")} | {left("weekly")} | {count} |')
 
+    g_ratio = (caps["gemini_weekly"] / caps["gemini_5h"]) if caps["gemini_5h"] > 0 else 0.0
+    p_ratio = (caps["3p_weekly"] / caps["3p_5h"]) if caps["3p_5h"] > 0 else 0.0
     lines += [
         "",
-        f'Reference limits: Gemini ${caps["gemini_5h"]:g}/5h and ${caps["gemini_weekly"]:g}/week (4:1). '
-        f'Claude & GPT: ~${caps["3p_5h"]:.2f}/5h and ~${caps["3p_weekly"]:.2f}/week (2:1).',
+        f'Reference limits: Gemini ${caps["gemini_5h"]:g}/5h and ${caps["gemini_weekly"]:g}/week ({g_ratio:g}:1). '
+        f'Claude & GPT: ~${caps["3p_5h"]:.2f}/5h and ~${caps["3p_weekly"]:.2f}/week ({p_ratio:.2g}:1).',
         "",
         quick_marker,
         "",

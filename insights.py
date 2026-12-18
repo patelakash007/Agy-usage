@@ -307,42 +307,29 @@ def weekly_summary(calls, now, agg, prior=None, recent=None, complete=None):
     return dict(complete=complete, pools=pools)
 
 
-def chat_fit_stats(calls, caps):
-    """Estimate how many typical, heavy, and biggest Gemini chats fit in 5h & weekly caps."""
-    by_cid = defaultdict(list)
-    for c in calls:
-        if c.get("is_sub") or c.get("pool") != "gemini":
-            continue
-        by_cid[c["cid"]].append(c)
-    chats = []
-    for grp in by_cid.values():
-        if len(grp) < 2:
-            continue
-        tot = sum(c["cost"] for c in grp)
-        if tot <= 0:
-            continue
-        dated = sorted((c for c in grp if c.get("timed")), key=lambda c: c["ts"])
-        peak_5h = peak_value(dated, 5 * 3600)[0] if dated else tot
-        if peak_5h <= 0:
-            peak_5h = tot
-        chats.append((tot, peak_5h))
+def _pool_label(pool):
+    return "Gemini" if pool == "gemini" else "Claude & GPT"
+
+
+def _build_chat_fit(pool, chats, caps):
     chats.sort(key=lambda item: item[0])
-    if not chats:
+    c5, cw = caps[pool + "_5h"], caps[pool + "_weekly"]
+    if not chats or c5 <= 0 or cw <= 0:
         return None
-    g5, gw = caps["gemini_5h"], caps["gemini_weekly"]
+    label = _pool_label(pool)
     if len(chats) == 1:
         tot, p5 = chats[0]
         tiers = [
-            dict(label="Your Gemini chat", sub="recorded", cost=tot,
-                 fit_5h=g5 / p5, fit_wk=gw / tot),
+            dict(label=f"Your {label} chat", sub="recorded", cost=tot,
+                 fit_5h=c5 / p5, fit_wk=cw / tot),
         ]
     elif len(chats) == 2:
         (t0, p0), (t1, p1) = chats[0], chats[1]
         tiers = [
             dict(label="Smaller chat", sub="smaller", cost=t0,
-                 fit_5h=g5 / p0, fit_wk=gw / t0),
+                 fit_5h=c5 / p0, fit_wk=cw / t0),
             dict(label="Biggest chat", sub="biggest ever", cost=t1,
-                 fit_5h=g5 / p1, fit_wk=gw / t1),
+                 fit_5h=c5 / p1, fit_wk=cw / t1),
         ]
     else:
         mid = len(chats) // 2
@@ -356,13 +343,57 @@ def chat_fit_stats(calls, caps):
         mar_t, mar_p5 = chats[-1]
         tiers = [
             dict(label="Typical chat", sub="median", cost=med_t,
-                 fit_5h=g5 / med_p5, fit_wk=gw / med_t),
+                 fit_5h=c5 / med_p5, fit_wk=cw / med_t),
             dict(label="Heavy chat", sub="top 10%", cost=heavy_t,
-                 fit_5h=g5 / heavy_p5, fit_wk=gw / heavy_t),
+                 fit_5h=c5 / heavy_p5, fit_wk=cw / heavy_t),
             dict(label="Marathon chat", sub="biggest ever", cost=mar_t,
-                 fit_5h=g5 / mar_p5, fit_wk=gw / mar_t),
+                 fit_5h=c5 / mar_p5, fit_wk=cw / mar_t),
         ]
-    return dict(chat_count=len(chats), g5=g5, gw=gw, tiers=tiers)
+    return dict(pool=pool, pool_label=label, chat_count=len(chats), cap_5h=c5, cap_weekly=cw, tiers=tiers)
+
+
+def chat_fit_stats(calls, caps, pool=None):
+    """Estimate how many typical, heavy, and biggest chats fit in 5h & weekly caps.
+
+    Defaults to whichever pool has the most qualifying multi-turn chat calls (no pool lock-in),
+    and attaches any other qualifying pool under ``other_pools``.
+    """
+    by_pool_cid = defaultdict(lambda: defaultdict(list))
+    for c in calls:
+        if c.get("is_sub"):
+            continue
+        p = c.get("pool")
+        if p not in ("gemini", "3p") or (pool is not None and p != pool):
+            continue
+        by_pool_cid[p][c["cid"]].append(c)
+
+    built = []
+    for p, by_cid in by_pool_cid.items():
+        chats = []
+        total_calls = 0
+        total_cost = 0.0
+        for grp in by_cid.values():
+            if len(grp) < 2:
+                continue
+            tot = sum(c["cost"] for c in grp)
+            if tot <= 0:
+                continue
+            dated = sorted((c for c in grp if c.get("timed")), key=lambda c: c["ts"])
+            peak_5h = peak_value(dated, 5 * 3600)[0] if dated else tot
+            if peak_5h <= 0:
+                peak_5h = tot
+            chats.append((tot, peak_5h))
+            total_calls += len(grp)
+            total_cost += tot
+        entry = _build_chat_fit(p, chats, caps)
+        if entry:
+            built.append((total_calls, total_cost, entry))
+    if not built:
+        return None
+    built.sort(key=lambda item: (-item[0], -item[1], item[2]["pool"]))
+    primary = built[0][2]
+    primary["other_pools"] = [item[2] for item in built[1:]]
+    return primary
 
 
 def top_chats_data(calls, caps, limit=5):
@@ -380,14 +411,22 @@ def top_chats_data(calls, caps, limit=5):
         fi = sum(c["fresh_in"] for c in cs)
         hit = cr / (cr + fi) * 100.0 if (cr + fi) > 0 else 0.0
         peak_ctx = max((c["fresh_in"] + c["cache_read"]) for c in cs)
-        gem_c = sum(c["cost"] for c in cs if c["pool"] == "gemini")
-        pool = "gemini" if gem_c >= (cost - gem_c) else "3p"
         dated = [c for c in cs if c.get("timed")]
-        pool_calls = [c for c in dated if c["pool"] == pool]
-        peak, _ = peak_value(pool_calls, 18000)
+        # Pick whichever pool this chat pressed closest to its 5h limit (tie-broken by pool spend).
+        pool_candidates = []
+        for p in sorted({c["pool"] for c in cs if c.get("pool") in ("gemini", "3p")}):
+            p_cost = sum(c["cost"] for c in cs if c["pool"] == p)
+            p_dated = [c for c in dated if c["pool"] == p]
+            p_peak, _ = peak_value(p_dated, 18000)
+            p_cap = caps.get(p + "_5h", 0.0)
+            p_pct = (p_peak / p_cap * 100.0) if (p_dated and p_cap > 0) else 0.0
+            pool_candidates.append((p_pct, p_cost, p, p_peak, bool(p_dated)))
+        if pool_candidates:
+            pct_5h, _, pool, peak, has_dated = max(pool_candidates, key=lambda x: (x[0], x[1]))
+        else:
+            pool, peak, pct_5h, has_dated = "gemini", 0.0, 0.0, False
         span = dated[-1]["ts"] - dated[0]["ts"] if len(dated) > 1 else None
-        pool_label = "Gemini" if pool == "gemini" else "Claude & GPT"
-        cap_5h = caps[pool + "_5h"]
+        pool_label = _pool_label(pool)
         ts_raw = max((c["ts"] for c in cs if c.get("ts")), default=0)
         if ts_raw:
             ts = ts_raw / 1000.0 if ts_raw > 1e12 else float(ts_raw)
@@ -402,8 +441,8 @@ def top_chats_data(calls, caps, limit=5):
             peak_ctx=peak_ctx,
             pool=pool,
             pool_label=pool_label,
-            span=span, peak=peak if pool_calls else None,
-            pct_5h=peak / cap_5h * 100.0 if cap_5h > 0 else 0.0,
+            span=span, peak=peak if has_dated else None,
+            pct_5h=pct_5h,
         ))
     if not rows:
         return None
@@ -544,9 +583,13 @@ def speed_stats(calls):
         ))
     trend_days = trend_days[-16:]
 
-    # TTFT by context size (apples-to-apples on top model when available)
-    ctx_src = [c for c in ttft_calls if c["model"] == top_model] if (top_model and len(by_m[top_model]) >= 20) else ttft_calls
-    ctx_label = top_model if (top_model and len(by_m[top_model]) >= 20) else "All models"
+    # TTFT by context size (apples-to-apples on the model with the most measured wait-time calls)
+    by_m_ttft = defaultdict(list)
+    for c in ttft_calls:
+        by_m_ttft[c["model"]].append(c)
+    ctx_top = max(by_m_ttft.items(), key=lambda kv: len(kv[1]))[0] if by_m_ttft else None
+    ctx_src = by_m_ttft[ctx_top] if (ctx_top and len(by_m_ttft[ctx_top]) >= 20) else ttft_calls
+    ctx_label = ctx_top if (ctx_top and len(by_m_ttft[ctx_top]) >= 20) else "All models"
     specs = (
         ("quick", "Quick (<50K)", 0, 50_000),
         ("medium", "Medium (50K–100K)", 50_000, 100_000),
@@ -685,14 +728,25 @@ def cache_upside_data(calls, stats, caps):
         default=None,
     )
 
-    g5, gw = caps["gemini_5h"], caps["gemini_weekly"]
+    active_pools = sorted({c["pool"] for c in calls if c.get("pool") in ("gemini", "3p")}) or ["gemini", "3p"]
+    ref_5h = sum(caps[p + "_5h"] for p in active_pools)
+    ref_wk = sum(caps[p + "_weekly"] for p in active_pools)
     rows = [
         dict(label=f"Your average ({cur_hit:.1f}%)", pct=cur_hit, cost=cur_cost,
-             stretch=1.0, eff_5h=g5, eff_wk=gw, current=True)
+             stretch=1.0, eff_5h=ref_5h, eff_wk=ref_wk, current=True)
     ]
-    for target, desc in ((96.0, "At 96%"), (98.0, "At 98%"), (99.0, "What if you reached 99%?")):
-        if target <= cur_hit + 0.3 or cur_miss <= 1e-9:
+    if cur_hit >= 92.0:
+        targets = [t for t in (96.0, 98.0, 99.0) if t > cur_hit + 0.3]
+    else:
+        above = [t for t in (60.0, 75.0, 85.0, 90.0, 95.0, 98.0, 99.0) if t > cur_hit + 2.0]
+        if len(above) <= 3:
+            targets = above
+        else:
+            targets = [above[0], above[len(above) // 2], above[-1]]
+    for target in targets:
+        if cur_miss <= 1e-9:
             continue
+        desc = f"What if you reached {target:g}%?" if target == targets[-1] else f"At {target:g}%"
         scale = (1.0 - target / 100.0) / cur_miss
         est = cur_cost - (1.0 - scale) * reducible_savings
         if est <= 0 or est >= cur_cost / 1.005:
@@ -700,7 +754,7 @@ def cache_upside_data(calls, stats, caps):
         stretch = cur_cost / est
         rows.append(dict(
             label=desc, pct=target, cost=est, stretch=stretch,
-            eff_5h=g5 * stretch, eff_wk=gw * stretch, current=False,
+            eff_5h=ref_5h * stretch, eff_wk=ref_wk * stretch, current=False,
         ))
 
     # Breakdown of where uncached (fresh_in) tokens come from

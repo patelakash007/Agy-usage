@@ -639,13 +639,17 @@ class QuotaRegressionTests(unittest.TestCase):
 
     def test_v02_edge_cases(self):
         import dashboard
-        # 1. Mixed-pool chat (10 Claude calls + 1 tiny Gemini call) must NOT qualify as a Gemini multi-turn chat.
+        # 1. Mixed-pool chat (4 Claude calls + 1 tiny Gemini call) picks Claude & GPT (not the 1-call Gemini snippet).
         mixed = [
             tracker._build_call_record(i * 60, "mix", False, "Claude Sonnet 5.5", "claude-sonnet-5-5", {2: 1000, 5: 9000, 3: 500})
             for i in range(4)
         ]
         mixed.append(tracker._build_call_record(300, "mix", False, "Gemini 4 Hydrogen", "gemini-4-hydrogen", {2: 100, 5: 0, 3: 50}))
-        self.assertIsNone(insights.chat_fit_stats(mixed, tracker.CAPS))
+        self.assertIsNone(insights.chat_fit_stats(mixed, tracker.CAPS, pool="gemini"))
+        fit_mix = insights.chat_fit_stats(mixed, tracker.CAPS)
+        self.assertEqual(fit_mix["pool"], "3p")
+        self.assertEqual(fit_mix["pool_label"], "Claude & GPT")
+        self.assertEqual(fit_mix["cap_5h"], tracker.CAPS["3p_5h"])
 
         # 2. High cache hit (>=97% and >=99.5%) must only show targets strictly better than current.
         c97 = tracker._build_call_record(100, "h1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 30000, 5: 970000, 3: 2000})
@@ -1195,3 +1199,67 @@ class QuotaRegressionTests(unittest.TestCase):
             self.assertEqual(diag["row_errors"], 0)
             self.assertEqual([c["ts"] for c in scanned], [1700001000, 1700002000])
             self.assertEqual([c["timed"] for c in scanned], [False, False])
+
+    def test_unbiased_pool_and_model_handling(self):
+        # 1. chat_fit_stats ranks by most-used pool and exposes other qualifying pools in flat <details>.
+        g_chat = [tracker._build_call_record(i * 60, "g1", False, "Gemini 4 Neon", "gemini-4-neon", {2: 1000, 5: 9000, 3: 500}) for i in range(2)]
+        p_chat = [tracker._build_call_record(i * 60, "p1", False, "Claude Sonnet 5.5", "claude-sonnet-5-5", {2: 1000, 5: 9000, 3: 500}) for i in range(5)]
+        fit = insights.chat_fit_stats(g_chat + p_chat, tracker.CAPS)
+        self.assertEqual(fit["pool"], "3p")
+        self.assertEqual(len(fit["other_pools"]), 1)
+        self.assertEqual(fit["other_pools"][0]["pool"], "gemini")
+        fit_html = dashboard.chat_fit_visual(fit)
+        self.assertIn("Claude &amp; GPT", fit_html)
+        self.assertIn("Also compare Gemini", fit_html)
+
+        # 2. idle_start works symmetrically for Gemini when Gemini sits idle at 100%.
+        g_idle = dict(timestamp_local="2026-12-01 10:00:00", gemini_5h_rem="1.0", gemini_5h_reset="",
+                      gemini_weekly_rem="0.9", gemini_weekly_reset="w", lifetime_gemini_usd="10")
+        g_used = dict(g_idle, timestamp_local="2026-12-01 12:00:00", gemini_5h_rem="0.9", gemini_5h_reset="s",
+                      gemini_weekly_rem="0.875", lifetime_gemini_usd="13")
+        self.assertTrue(records.idle_start(g_idle, g_used, "gemini"))
+        self.assertIsNotNone(records._interval(g_idle, g_used, "gemini"))
+
+        # 3. cache_upside_data uses active pool's caps and realistic milestones for lower hit rates.
+        p_low = [tracker._build_call_record(100, "p1", False, "Claude Sonnet 5.5", "claude-sonnet-5-5", {2: 40000, 5: 60000, 3: 1000})]
+        up = insights.cache_upside_data(p_low, tracker.agg(p_low), tracker.CAPS)
+        self.assertAlmostEqual(up["rows"][0]["eff_5h"], tracker.CAPS["3p_5h"])
+        self.assertAlmostEqual(up["rows"][0]["eff_wk"], tracker.CAPS["3p_weekly"])
+        self.assertEqual([r["pct"] for r in up["rows"][1:]], [75.0, 95.0, 99.0])
+
+        # 4. top_chats_data highlights the pool pressed closest to its 5h limit on mixed chats.
+        c_cl = tracker._build_call_record(100, "mix", False, "Claude Opus 5.5", "claude-opus-5-5", {2: 500000, 5: 0, 3: 0})  # $2.00 = 90% of $2.22
+        c_gm = tracker._build_call_record(120, "mix", False, "Gemini 4 Neon", "gemini-4-neon", {2: 1000000, 5: 0, 3: 0})   # $3.00 = 10% of $30
+        c_cl["timed"] = c_gm["timed"] = True
+        tc = insights.top_chats_data([c_cl, c_gm], tracker.CAPS)
+        self.assertEqual(tc["rows"][0]["pool"], "3p")
+        self.assertAlmostEqual(tc["rows"][0]["pct_5h"], 100 * 2.0 / tracker.CAPS["3p_5h"])
+
+        # 5. daily_spend_cache_chart uses the provided budget_label instead of hardcoding Gemini.
+        days = [("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0})]
+        chart = dashboard.daily_spend_cache_chart(days, daily_budget=17.78, budget_label="Combined daily budget")
+        self.assertIn("Combined daily budget ($17.78/d)", chart)
+        self.assertNotIn("Gemini daily budget", chart)
+
+        # 6. speed_stats chooses ctx_model from ttft_calls, not only >=20-token speed_calls.
+        short_ttft = [
+            dict(tracker._build_call_record(i, "c", False, "Short Model", "short", {2: 100, 5: 0, 3: 10}),
+                 timed=True, ttft_s=1.0, gen_s=0.5)
+            for i in range(25)
+        ]
+        long_speed = [
+            dict(tracker._build_call_record(100 + i, "c", False, "Long Model", "long", {2: 100, 5: 0, 3: 100}),
+                 timed=True, ttft_s=2.0, gen_s=1.0)
+            for i in range(6)
+        ]
+        sp = insights.speed_stats(short_ttft + long_speed)
+        self.assertEqual(sp["trend_model"], "Long Model")
+        self.assertEqual(sp["ctx_model"], "Short Model")
+
+        # 7. findings computes cap ratios dynamically instead of hardcoding 4:1 / 2:1.
+        custom = dict(gemini_5h=20.0, gemini_weekly=100.0, **{"3p_5h": 2.0, "3p_weekly": 6.0})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(records, "ROOT", Path(tmp)):
+            records.findings("2026-12-18 12:00:00", "1.0", {"ok": True}, tracker.agg([]), [], "2026-12-18", [], [], [], "r1", custom)
+            txt = (Path(tmp) / "FINDINGS.md").read_text(encoding="utf-8")
+            self.assertIn("(5:1)", txt)
+            self.assertIn("(3:1)", txt)
