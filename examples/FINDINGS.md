@@ -1,20 +1,20 @@
 # Antigravity usage on this phone
 
-Updated 2026-12-21 01:12:38 local time · CLI 1.6.1 · 69 saved quota readings
+Updated 2026-12-21 01:41:48 local time · CLI 1.6.1 · 70 saved quota readings
 
 ## At a glance
 
-- **Status:** Everything looks normal (Gemini verified) — Observed usage matches your reference limits (Gemini $30/5h · $120/wk).
-- **Quota left:** Gemini 64.1% 5h (Dec 21, 01:34 · in 21m) · 4.1% week (Dec 21, 03:07 · in 1h 54m) | Claude & GPT 100.0% 5h (Full · idle) · 100.0% week (Full · idle)
-- **Value & cache:** 660.98M tokens · $313.87 API value 92.8% cache saved $1,583.79 (6.0× budget stretch)
-- **Most-used models:** Gemini 4 Neon (High) · 4,052 lifetime calls | Gemini Helium (High) · 748 lifetime calls
-- **What changed:** Weekly quota at the same point · Gemini usage went from $99.58 to $112.50 (+13.0%): you made 20.0% more calls (1,957 → 2,348) and each call cost 5.8% less on average ($0.0509 → $0.0479), while caching actually improved (92.5% → 94.4%).
+- **Status:** Everything looks normal — No limit cut detected. Waiting for a bit more phone-only usage before the next reset to re-verify limits.
+- **Quota left:** Gemini 100.0% 5h (Dec 21, 06:34 · in 4h 52m) · 3.3% week (Dec 21, 03:07 · in 1h 25m) | Claude & GPT 100.0% 5h (Full · idle) · 100.0% week (Full · idle)
+- **Value & cache:** 662.30M tokens · $314.83 API value 92.7% cache saved $1,586.92 (6.0× budget stretch)
+- **Most-used models:** Gemini 4 Neon (High) · 1,365 calls in active weekly quotas | Gemini Helium (High) · 748 calls in active weekly quotas | Gemini Helium (XHigh) · 82 calls in active weekly quotas
+- **What changed:** Weekly quota at the same point · Gemini usage went from $101.50 to $113.47 (+11.8%): you made 19.7% more calls (1,974 → 2,362) and each call cost 6.6% less on average ($0.0514 → $0.0480), while caching actually improved (92.5% → 94.3%).
 
 ## 1. Live quota & status
 
 | Pool | 5 hours left | Week left | Comparable checks |
 | --- | ---: | ---: | ---: |
-| Gemini | 64.13% | 4.14% | 44 |
+| Gemini | 100.00% | 3.34% | 44 |
 | Claude & GPT | 100.00% | 100.00% | 2 |
 
 Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and ~$4.45/week (2:1).
@@ -23,25 +23,24 @@ Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and
 
 ### Latest check notes
 
-- Gemini usage ratio matched (4.00:1) — 5h fell 16.22% and weekly fell 4.06%.
-- Gemini limits match reference: ~$29.93/5h · ~$119.70/wk (phone +$4.86 vs live -$4.87).
+- Gemini weekly only · implied $120.01 vs $120 reference. Matches the reference.
 - Claude & GPT limits not re-checked yet — waiting for a bit more phone usage before the next reset.
 
 ### What changed & why
 
-- Weekly quota at the same point · Gemini usage went from $99.58 to $112.50 (+13.0%): you made 20.0% more calls (1,957 → 2,348) and each call cost 5.8% less on average ($0.0509 → $0.0479), while caching actually improved (92.5% → 94.4%).
+- Weekly quota at the same point · Gemini usage went from $101.50 to $113.47 (+11.8%): you made 19.7% more calls (1,974 → 2,362) and each call cost 6.6% less on average ($0.0514 → $0.0480), while caching actually improved (92.5% → 94.3%).
 
 ### Will my usual pace fit each model?
 
-- Gemini 4 Neon (High) · 4,052 lifetime calls
-- Gemini Helium (High) · 748 lifetime calls
-- Gemini 4 Neon (Medium) · 556 lifetime calls
+- Gemini 4 Neon (High) · 1,365 calls in active weekly quotas
+- Gemini Helium (High) · 748 calls in active weekly quotas
+- Gemini Helium (XHigh) · 82 calls in active weekly quotas
 
 ### Value & caching
 
-- Lifetime API value on this device · $313.87
-- Output + thinking is just 1.24% of your tokens, but 35.1% of estimated cost.
-- Caching stretched your budget by about 6.05× (estimated cost fell from $1,897.66 to $313.87, saving $1,583.79).
+- Lifetime API value on this device · $314.83
+- Output + thinking is just 1.24% of your tokens, but 35.0% of estimated cost.
+- Caching stretched your budget by about 6.04× (estimated cost fell from $1,901.75 to $314.83, saving $1,586.92).
 - 15–30 min: 16 of 31 follow-ups reused cached input.
 - 30–60 min: 3 of 9 follow-ups reused cached input.
 - After a model or effort switch: 7 of 33 follow-ups reused cached input.
@@ -51,19 +50,19 @@ Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and
 
 | Period | Calls | Tokens | Cache hit | Gemini | Claude & GPT | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Since 2026-11-27 | 6,895 | 660,976,837 | 92.75% | $303.27 | $10.60 | $313.87 |
-| Today from 12 AM | 105 | 5,907,408 | 87.78% | $2.54 | $0.00 | $2.54 |
-| Gemini · 5-hour quota so far (est.) | 383 | 22,796,649 | 83.08% | $10.75 | $0.00 | $10.75 |
-| Gemini · Weekly quota so far (est.) | 2,348 | 310,308,456 | 94.37% | $112.50 | $0.00 | $112.50 |
+| Since 2026-11-27 | 6,909 | 662,303,883 | 92.74% | $304.23 | $10.60 | $314.83 |
+| Today from 12 AM | 119 | 7,234,454 | 86.94% | $3.51 | $0.00 | $3.51 |
+| Gemini · 5-hour quota so far (est.) | 0 | 0 | 0.00% | $0.00 | $0.00 | $0.00 |
+| Gemini · Weekly quota so far (est.) | 2,362 | 311,635,502 | 94.32% | $113.47 | $0.00 | $113.47 |
 
 | Token type | Tokens | Estimated cost |
 | --- | ---: | ---: |
-| Fresh input | 47,295,433 | $120.24 |
-| Cached input | 605,457,253 | $83.56 |
-| Thinking | 3,272,677 | $44.10 |
-| Visible output | 4,951,474 | $65.98 |
+| Fresh input | 47,516,606 | $120.90 |
+| Cached input | 606,553,889 | $83.72 |
+| Thinking | 3,275,314 | $44.13 |
+| Visible output | 4,958,074 | $66.08 |
 
-Estimated cache savings: **$1,583.79**. Reference rates: `c90b1ab90492e098`. Open [the dashboard](report.html) for charts or [the guide](../README.md) for commands.
+Estimated cache savings: **$1,586.92**. Reference rates: `c90b1ab90492e098`. Open [the dashboard](report.html) for charts or [the guide](../README.md) for commands.
 
 <!-- end automatic summary -->
 
