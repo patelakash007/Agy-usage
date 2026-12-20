@@ -57,6 +57,15 @@ Optional refresh flags:
 
 Run `agy-watch status` for your latest saved summary or `agy usage` for a live check.
 
+### How to read the estimates
+
+- **Models** opens on a full week. Choose **5 hours** or **30 days** to change the estimate for both pools. The first three models in each pool have the most recorded calls. Use the checkbox to see every eligible model. Each model card also breaks down recorded tokens into fresh input, cached input, thinking and reply.
+- **Token and call capacity** scales retained usage by the pool’s reference allowance divided by its API value. Estimates require at least 10 calls with known prices and omit groups with unknown prices. The 30-day figure scales a week by 30/7. Both quota windows can still constrain usage. Cached input counts each time it is read, so higher token totals can reflect repeated context.
+- **Chat capacity** uses the median API value of at least three multi-turn main chats that each used only that model. Helper runs are excluded from the chat estimate. Token and call estimates include helpers, whose workloads may differ from yours.
+- **Performance** shows how the last seven days would price at 0%, 90%, 95% and 99% cached input. Each scenario applies one hit rate to every model and keeps output unchanged. The recorded baseline uses each call’s actual token counts. Weekly shares are comparisons with a reference allowance and can span a reset.
+- **Limits** compares two full seven-day periods with at least 10 priced calls each. It holds the allowance constant and compares average API value per call. A change in task size, model or caching can affect this estimate independently of any change to the quota.
+- **Advanced** compares main chats and subagents by API value, token volume, input reuse and value per call. The logs cannot establish how much the same task would have cost without helpers.
+
 ## Cloud Agents, Resets & Single Glitches
 
 - **Use Antigravity and Cloud Agents normally** — no need to pause off-device work or track resets manually.

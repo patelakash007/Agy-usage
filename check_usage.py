@@ -1250,7 +1250,8 @@ def render_html(
         daily_budget,
         budget_label,
     )
-    models_html = dashboard.models_view(
+    comparisons = analysis.get("comparisons", ())
+    models_html = dashboard.capacity_card(comparisons) + dashboard.models_view(
         by_model,
         stats_all["cost"],
         stats_all["calls"],
@@ -1266,6 +1267,7 @@ def render_html(
         analysis.get("switch_impact"),
         analysis.get("speed"),
         analysis.get("tools"),
+        comparisons,
     )
     limits_html = dashboard.limits_view(
         stability,
@@ -1279,6 +1281,7 @@ def render_html(
         changes,
         has_alert,
         saved_notices_html,
+        comparisons,
     )
     advanced_html = dashboard.advanced_view(
         trends,

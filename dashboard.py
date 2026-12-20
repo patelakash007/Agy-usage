@@ -873,7 +873,10 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
         f"<div><span>{out_lbl}</span><b>{out_val}</b></div>"
         f"<div><span>Solo 7d</span><b>{wk_fit_s}</b></div>"
         f"<div><span>Solo 5h</span><b>{p5_fit_s}</b></div>"
-        "</div></div>"
+        '</div>'
+        f'<p class="kpi-sub model-tokens"><strong>{_fmt_tok(ms["total"])} tokens</strong> · '
+        f'{_fmt_tok(ms["fresh_in"])} fresh · {_fmt_tok(ms["cache_read"])} cached · '
+        f'{_fmt_tok(ms["thinking"])} thinking · {_fmt_tok(ms["visible"])} reply</p></div>'
     )
 
 
@@ -986,6 +989,127 @@ def chat_fit_visual(chat_fit):
         f'<span class="pill pill-mint">{chat_fit["chat_count"]:,} {escape(label)} {c_word}</span></div>'
         f'<div class="kpi-sub">Observed multi-turn {escape(label)} chat sizes vs. your ${c5:g} 5h and ${cw:g} weekly reference limits.</div>'
         f'{_render_chat_fit_grid(chat_fit)}{"".join(extras)}</div>'
+    )
+
+
+def capacity_card(comparisons):
+    """Switch all model estimates together without scripting."""
+    pools = []
+    for pool in comparisons:
+        mix = pool["mix"]
+        if not mix and not pool["models"]:
+            continue
+        windows = []
+        for idx, budget in enumerate(pool["budgets"]):
+            summary = ""
+            if mix:
+                w = mix["windows"][idx]
+                summary = (f'<div class="capacity-total">{_fmt_tok(w["tokens"])} tokens</div>'
+                           f'<div class="kpi-sub">{_fmt_fit(w["calls"])} calls at your usual mix '
+                           f'· based on {mix["count"]:,} calls</div>')
+            else:
+                summary = '<p class="kpi-sub">Pool estimate unavailable due to unpriced calls.</p>'
+            rows = []
+            for rank, model in enumerate(pool["models"]):
+                helper = f' · {model["helpers"]:,} from helpers' if model["helpers"] else ""
+                extra = " extra-model" if rank >= 3 else ""
+                w = model["windows"][idx]
+                chats = f' · {_fmt_fit(w["chats"])} chats' if w["chats"] is not None else ""
+                rows.append(
+                    f'<div class="capacity-row{extra}">'
+                    f'<div class="row-between"><strong>{escape(model["name"])}</strong>'
+                    f'<b>{_fmt_tok(w["tokens"])} tokens</b></div>'
+                    f'<div class="capacity-count">{_fmt_fit(w["calls"])} calls{chats}</div>'
+                    f'<div class="kpi-sub">Sample of {model["count"]:,} calls{helper}</div></div>'
+                )
+            windows.append(
+                f'<div class="window window-{idx}"><div class="capacity-head">'
+                f'<div class="row-between"><strong>{escape(pool["label"])}</strong>'
+                f'<span class="tag">${budget:,.2f} reference</span></div>{summary}</div>'
+                f'{"".join(rows)}</div>'
+            )
+        pools.append(f'<div class="capacity-pool pool-{pool["pool"]}">{"".join(windows)}</div>')
+    if not pools:
+        return ""
+    scope = ""
+    if any(len(pool["models"]) > 3 for pool in comparisons):
+        count = sum(len(pool["models"]) for pool in comparisons)
+        scope = ('<label class="model-scope"><input type="checkbox"> '
+                 f'Show all {count} models instead of the top 3 per pool</label>')
+    controls = "".join(
+        f'<input class="sr-only" type="radio" id="period-{i}" name="capacity-period"'
+        f'{" checked" if i == 1 else ""}><label for="period-{i}">{label}</label>'
+        for i, label in enumerate(("5 hours", "Week", "30 days"))
+    )
+    return (
+        '<div class="card capacity"><div class="row-between"><strong>How far does one allowance go?</strong>'
+        '<span class="pill pill-sun">Estimate</span></div>'
+        '<p class="kpi-sub">Full allowance at past usage rates. Tokens include cached input. Different tasks make direct rankings unreliable.</p>'
+        f'<div class="period" role="group" aria-label="Allowance period">{controls}</div>'
+        f'{scope}<div class="research-grid">{"".join(pools)}</div>'
+        '<p class="kpi-sub research-note">Estimates use public API prices and at least 10 recorded calls. '
+        'Chat counts use the median of at least 3 multi-turn chats on one model, excluding helper runs. '
+        '30 days scales the weekly reference by 30/7. Both quota windows still apply.</p></div>'
+    )
+
+
+def cache_comparison_card(comparisons):
+    blocks = []
+    for pool in comparisons:
+        data = pool.get("cache")
+        if not data:
+            continue
+        week = pool["budgets"][1]
+        largest = max(cost for _, cost in data["scenarios"]) or 1
+        bars = []
+        for hit, cost in data["scenarios"]:
+            bars.append(
+                f'<div class="cache-line"><b>{hit}%</b><div class="scenario-track">'
+                f'<div style="width:{cost / largest:.2%}"></div></div>'
+                f'<span>{_fmt_usd(cost)} · {cost / week:.1%}</span></div>'
+            )
+        blocks.append(
+            '<div class="research-box">'
+            f'<div class="row-between"><strong>{escape(pool["label"])}</strong>'
+            f'<span class="tag">{data["count"]:,} calls</span></div>'
+            f'<p class="actual-cache">Recorded {data["hit"]:.1f}% hit · {_fmt_usd(data["cost"])} '
+            f'· {data["cost"] / week:.1%} of week</p>'
+            '<div class="row-between kpi-sub"><b>Hit rate</b><b>API value · weekly share</b></div>'
+            f'{"".join(bars)}</div>'
+        )
+    if not blocks:
+        return ""
+    return (
+        '<div class="card"><div class="row-between"><strong>How much does caching change usage?</strong>'
+        '<span class="pill pill-blue">Last 7 days</span></div>'
+        '<p class="kpi-sub">Same calls and output, with one simulated input hit rate across every model in each pool.</p>'
+        f'<div class="research-grid">{"".join(blocks)}</div>'
+        '<p class="kpi-sub research-note">Shares compare API value with the weekly reference. '
+        'The 7 days can cross a reset. These scenarios do not predict actual meter readings or achievable hit rates.</p></div>'
+    )
+
+
+def efficiency_note(s, comparisons):
+    if min(s["ref_5h"], s["ref_wk"]) <= 0:
+        return ""
+    ratio = s["ref_wk"] / s["ref_5h"]
+    data = next((p.get("efficiency") for p in comparisons if p["pool"] == s["pool"]), None)
+    note = '<p class="kpi-sub">Need two full weeks with at least 10 priced calls each to compare.</p>'
+    if data:
+        change = data["call_change"]
+        direction = "more" if change > 0 else "fewer"
+        result = (f'{abs(change):.1%} {direction} calls' if abs(change) >= .001 else "about as many calls")
+        note = (
+            '<p class="kpi-sub">Previous 7 days → last 7 days</p>'
+            f'<p><strong>${data["old"]:.4f} → ${data["new"]:.4f}</strong> per call</p>'
+            f'<p class="kpi-sub">Input cached {data["old_hit"]:.1f}% → {data["new_hit"]:.1f}%</p>'
+            f'<p class="kpi-sub">At the same allowance, the newer workload would fit <strong>{result}</strong>. '
+            'Model choice and task size also affect this estimate.</p>'
+        )
+    return (
+        '<div class="viz-sub"><strong>Workload vs. allowance</strong>'
+        f'<p class="kpi-sub">One 5h allowance equals {1 / ratio:.1%} of the weekly reference.'
+        f' Weekly to 5h ratio · {ratio:.2f} to 1</p>{note}</div>'
     )
 
 
@@ -1242,7 +1366,7 @@ def tools_summary_card(tools):
     )
 
 
-def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tools):
+def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tools, comparisons=()):
     tiles = []
     if stats and stats.get("calls"):
         cost = stats.get("cost", 0.0)
@@ -1257,13 +1381,14 @@ def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tool
         tone = "tone-mint" if err_pct < 2.0 else ("tone-amber" if err_pct < 5.0 else "tone-primary")
         tiles.append(_kpi_tile(tone, "Reliability", "Shield", f'{tools["success_pct"]:.1f}%', f'{tools["tools_per_turn"]:.2f} tools/turn'))
     strip = f'<div class="kpi-strip">{"".join(tiles)}</div>' if tiles else ""
-    return strip + cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact) + speed_summary_card(speed) + tools_summary_card(tools)
+    return (strip + cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact)
+            + cache_comparison_card(comparisons) + speed_summary_card(speed) + tools_summary_card(tools))
 
 
 # ---------------------------------------------------------------------------
 # Tab 5: Limits
 # ---------------------------------------------------------------------------
-def limit_stability_card(stability):
+def limit_stability_card(stability, comparisons=()):
     """Per-pool limit stability & confidence assessment."""
     if not stability:
         return ""
@@ -1291,6 +1416,7 @@ def limit_stability_card(stability):
             "</div>"
             f'<p class="kpi-sub" style="margin-top:7px"><strong>What it means:</strong> {escape(s["summary"])}</p>'
             f'<p class="kpi-sub" style="margin-top:4px"><strong>Next step:</strong> {escape(s["action"])}</p>'
+            f"{efficiency_note(s, comparisons)}"
             "</div>"
         )
     overall_warn = any(s["level"] == "warn" for s in stability)
@@ -1456,9 +1582,9 @@ def limit_detection_card(changes, has_alert, saved_notices_html):
     )
 
 
-def limits_view(stability, caps, forecast, monthly_pace_usd, monthly_pace_pools, paid_inr, fx, plan_cost, changes, has_alert, saved_notices_html):
+def limits_view(stability, caps, forecast, monthly_pace_usd, monthly_pace_pools, paid_inr, fx, plan_cost, changes, has_alert, saved_notices_html, comparisons=()):
     return (
-        limit_stability_card(stability)
+        limit_stability_card(stability, comparisons)
         + plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=monthly_pace_pools, paid_inr=paid_inr, fx=fx, plan_cost=plan_cost, forecast=forecast)
         + limit_detection_card(changes, has_alert, saved_notices_html)
     )
@@ -1576,6 +1702,20 @@ def subagent_split_visual(split):
     pill = f"Subagents: {sp:.1f}%" if split["sub_calls"] > 0 else "Main chats only"
     m_bar = f'<div style="width:{mp:.1f}%;background:var(--blue)"></div>' if mp > 0 else ""
     s_bar = f'<div style="width:{sp:.1f}%;background:var(--lav)"></div>' if sp > 0 else ""
+
+    def detail(key):
+        usage = split.get(key + "_usage")
+        count = split[key + "_calls"]
+        if not usage or not count:
+            return ""
+        hit = f'{usage["hit"]:.1f}% cached' if usage["hit"] is not None else "No input"
+        return (f'<p class="rc-meta">{_fmt_tok(usage["tokens"])} tokens · {hit}</p>'
+                f'<p class="rc-meta">${split[key + "_cost"] / count:.4f} per call</p>')
+
+    note = ""
+    if split["sub_calls"]:
+        note = ('<p class="kpi-sub research-note">Shares use API value. Helpers handle different tasks. '
+                'These logs cannot show how much the same work would cost without them.</p>')
     return (
         '<div class="viz-box">'
         '<div class="row-between"><strong>Main chats vs. subagents</strong>'
@@ -1585,12 +1725,12 @@ def subagent_split_visual(split):
         '<div class="reuse-card" style="background:var(--tint-blue)">'
         '<span class="kpi-lbl">Main chats</span>'
         f'<div class="rc-big">{mp:.1f}%</div>'
-        f'<div class="rc-meta">${split["main_cost"]:.2f} · {split["main_calls"]:,} calls · {split["main_chats"]:,} chats</div></div>'
+        f'<div class="rc-meta">${split["main_cost"]:.2f} · {split["main_calls"]:,} calls · {split["main_chats"]:,} chats</div>{detail("main")}</div>'
         '<div class="reuse-card" style="background:var(--tint-lav)">'
         '<span class="kpi-lbl">Subagents</span>'
         f'<div class="rc-big">{sp:.1f}%</div>'
-        f'<div class="rc-meta">${split["sub_cost"]:.2f} · {split["sub_calls"]:,} calls · {split["sub_runs"]:,} runs</div></div>'
-        "</div></div>"
+        f'<div class="rc-meta">${split["sub_cost"]:.2f} · {split["sub_calls"]:,} calls · {split["sub_runs"]:,} runs</div>{detail("sub")}</div>'
+        f"</div>{note}</div>"
     )
 
 

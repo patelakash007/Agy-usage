@@ -71,6 +71,56 @@ class AnalysisTests(unittest.TestCase):
         rec["timed"] = True
         return rec
 
+    def test_capacity_uses_separate_pool_budgets_and_single_model_chats(self):
+        calls = [self.call(cid=f"private-{n // 2}") for n in range(10)]
+        others = [self.call(name="Claude Opus 5.5", cid="other") for _ in range(12)]
+        pools = insights.allowance_comparisons(calls + others, [], [], False, tracker.agg, tracker.CAPS)
+        self.assertEqual([p["pool"] for p in pools], ["gemini", "3p"])
+        for pool, sample in zip(pools, (calls, others)):
+            key = pool["pool"]
+            short, week = tracker.CAPS[key + "_5h"], tracker.CAPS[key + "_weekly"]
+            for w, budget in zip(pool["mix"]["windows"], (short, week, week * 30 / 7)):
+                self.assertAlmostEqual(w["calls"], budget / sample[0]["cost"])
+                self.assertAlmostEqual(w["tokens"], w["calls"] * sample[0]["total"])
+        self.assertAlmostEqual(pools[0]["models"][0]["windows"][1]["chats"],
+                               tracker.CAPS["gemini_weekly"] / (2 * calls[0]["cost"]))
+        self.assertIsNone(pools[1]["models"][0]["windows"][0]["chats"])
+        html = dashboard.capacity_card(pools)
+        self.assertIn('name="capacity-period" checked', html)
+        self.assertNotIn("private-", str(pools))
+        self.assertNotIn("private-", html)
+        self.assertIn("Claude &amp; GPT", html)
+
+    def test_comparison_guards_and_helpers(self):
+        calls = [dict(self.call(cid=f"run-{n // 2}"), is_sub=n >= 4) for n in range(10)]
+        pool, = insights.allowance_comparisons(calls, [], calls, False, tracker.agg, tracker.CAPS)
+        self.assertNotIn("efficiency", pool)
+        self.assertEqual(pool["models"][0]["helpers"], 6)
+        self.assertIsNone(pool["models"][0]["windows"][0]["chats"])
+        split = insights.subagent_split_data(calls)
+        self.assertEqual(split["sub_usage"], dict(tokens=6600, hit=90))
+        self.assertIn("6 from helpers", dashboard.capacity_card([pool]))
+        for group in (calls[:9], [dict(c, known_price=False) for c in calls], []):
+            pools = insights.allowance_comparisons(group, group, group, True, tracker.agg, tracker.CAPS)
+            self.assertEqual(dashboard.capacity_card(pools), "")
+            self.assertFalse(any("efficiency" in p for p in pools))
+        self.assertEqual(dashboard.cache_comparison_card(pools), "")
+        self.assertFalse(insights.allowance_comparisons(calls, [], [], False, tracker.agg, {}))
+
+    def test_constant_allowance_and_fixed_output_cache_scenarios(self):
+        old = [self.call(fresh=1000, cached=0) for _ in range(10)]
+        new = [self.call() for _ in range(20)]
+        pool, = insights.allowance_comparisons(old + new, old, new, True, tracker.agg, tracker.CAPS)
+        self.assertAlmostEqual(pool["efficiency"]["call_change"], old[0]["cost"] / new[0]["cost"] - 1)
+        prices = dict(pool["cache"]["scenarios"])
+        self.assertEqual(list(prices), [0, 90, 95, 99])
+        self.assertAlmostEqual(prices[0], 20 * old[0]["cost"])
+        self.assertAlmostEqual(prices[90], pool["cache"]["cost"])
+        self.assertGreater(prices[99], 20 * (new[0]["cost_thinking"] + new[0]["cost_visible"]))
+        self.assertIn("Recorded 90.0%", dashboard.cache_comparison_card([pool]))
+        stability = records.limit_stability([], tracker.CAPS)
+        self.assertIn("more calls", dashboard.limit_stability_card(stability, [pool]))
+
     def test_overview_equal_windows_and_quiet_days(self):
         now = 2 * insights.WEEK
         calls = [dict(self.call(t), cost=v) for t, v in

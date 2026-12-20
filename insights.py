@@ -561,7 +561,15 @@ def subagent_split_data(calls):
         tot_n = max(1, len(calls))
         main_pct = len(main_c) / tot_n * 100.0
         sub_pct = 100.0 - main_pct
+
+    def usage(group):
+        cached = sum(c["cache_read"] for c in group)
+        inputs = cached + sum(c["fresh_in"] for c in group)
+        return dict(tokens=inputs + sum(c["out"] for c in group),
+                    hit=100 * cached / inputs if inputs else None)
+
     return dict(
+        main_usage=usage(main_c), sub_usage=usage(sub_c),
         main_calls=len(main_c),
         sub_calls=len(sub_c),
         main_cost=main_cost,
@@ -908,9 +916,68 @@ def cache_upside_data(calls, stats, caps):
     )
 
 
-def cache_scenarios(calls):
+def cache_scenarios(calls, targets=(0, 50, 90, 95, 100)):
     fresh, cached, output = _cache_cost_components(calls)
-    return [(pct, output+fresh*(1-pct/100)+cached*pct/100) for pct in (0, 50, 90, 95, 100)]
+    return [(pct, output+fresh*(1-pct/100)+cached*pct/100) for pct in targets]
+
+
+def allowance_comparisons(calls, prior, recent, complete, agg, caps):
+    """Use each pool's own API-value references. Never export conversation IDs."""
+    chats = defaultdict(list)
+    for c in calls:
+        if not c.get("is_sub"):
+            chats[c["cid"]].append(c)
+    # Mixed chats cannot be priced as examples of a single model.
+    samples = defaultdict(list)
+    for chat in chats.values():
+        if len(chat) >= 2 and len({c["model"] for c in chat}) == 1:
+            samples[chat[0]["pool"], chat[0]["model"]].append(sum(c["cost"] for c in chat))
+
+    def capacity(group, budgets, name=None):
+        st = agg(group)
+        if st["calls"] < 10 or st["cost"] <= 0 or not all(c.get("known_price") for c in group):
+            return None
+        costs = samples.get((group[0]["pool"], name), ())
+        typical = statistics.median(costs) if len(costs) >= 3 else None
+        windows = []
+        for budget in budgets:
+            scale = budget / st["cost"]
+            windows.append(dict(tokens=st["total"] * scale, calls=st["calls"] * scale,
+                                chats=budget / typical if typical else None))
+        return dict(name=name, count=st["calls"], windows=windows,
+                    helpers=sum(bool(c.get("is_sub")) for c in group))
+
+    result = []
+    for key in ("gemini", "3p"):
+        short, week = caps.get(key + "_5h", 0), caps.get(key + "_weekly", 0)
+        group = [c for c in calls if c["pool"] == key]
+        if not group or min(short, week) <= 0:
+            continue
+        budgets = (short, week, week * 30 / 7)
+        models = defaultdict(list)
+        for c in group:
+            models[c["model"]].append(c)
+        rows = [capacity(batch, budgets, name) for name, batch in
+                sorted(models.items(), key=lambda item: -len(item[1]))]
+        item = dict(pool=key, label=_pool_label(key), budgets=budgets,
+                    mix=capacity(group, budgets), models=[r for r in rows if r])
+        last = [c for c in recent if c["pool"] == key]
+        before = [c for c in prior if c["pool"] == key]
+        if last and all(c.get("known_price") for c in last):
+            b = agg(last)
+            if b["total_in"] and b["cost"] > 0:
+                item["cache"] = dict(hit=b["cache_hit_pct"], cost=b["cost"], count=len(last),
+                                     scenarios=cache_scenarios(last, (0, 90, 95, 99)))
+            if complete and min(len(before), len(last)) >= 10 and all(c.get("known_price") for c in before):
+                a = agg(before)
+                if min(a["cost"], b["cost"]) > 0:
+                    item["efficiency"] = dict(
+                        old=per(a, "cost"), new=per(b, "cost"),
+                        old_hit=a["cache_hit_pct"], new_hit=b["cache_hit_pct"],
+                        call_change=per(a, "cost") / per(b, "cost") - 1,
+                    )
+        result.append(item)
+    return result
 
 
 def reuse_groups(calls):
@@ -1752,6 +1819,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         switch_impact=switch_impact,
         chat_fit=chat_fit,
         top_chats=top_chats,
+        comparisons=allowance_comparisons(calls, prior, recent, complete, agg, caps),
         sub_split=sub_split,
         ctx_depth=ctx_depth,
         speed=speed,

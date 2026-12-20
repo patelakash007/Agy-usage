@@ -1200,6 +1200,94 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
   text-overflow: ellipsis;
 }
 
+/* Allowance comparisons and cache scenarios */
+.period {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  max-width: 460px;
+  margin: 12px auto;
+}
+.period label {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  background: var(--well);
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.period input:checked + label {
+  background: var(--sun);
+  color: var(--ink-on-marker);
+  box-shadow: var(--sh-xs);
+}
+.period input:focus-visible + label { outline: 3px dashed var(--primary); outline-offset: 2px; }
+.model-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  margin: -6px auto;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.model-scope input { width: 19px; height: 19px; flex: none; accent-color: var(--txt-mint); }
+.model-scope:not(:has(:checked)) ~ .research-grid .extra-model { display: none; }
+.window { display: none; border-radius: var(--r-sm); }
+.period:has(#period-0:checked) ~ .research-grid .window-0,
+.period:has(#period-1:checked) ~ .research-grid .window-1,
+.period:has(#period-2:checked) ~ .research-grid .window-2 { display: block; }
+.research-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-top: 12px;
+}
+.capacity-pool, .research-box {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+}
+.capacity-head {
+  background: var(--tint-mint);
+  border-radius: inherit;
+  padding: 12px;
+}
+.pool-3p .capacity-head { background: var(--tint-lav); }
+.capacity-count { font-weight: 700; }
+.capacity-total { font: 900 clamp(21px, 5vw, 28px)/1.25 var(--sans); margin-top: 4px; }
+.capacity-row { padding: 8px 12px; border-top: 1px dashed var(--line-strong); font-size: 13px; }
+.capacity-row b { font: 800 12px var(--mono); color: var(--txt-mint); }
+.pool-3p .capacity-row b { color: var(--txt-lav); }
+.model-tokens, .research-note { margin-top: 10px; }
+.research-box { padding: 12px; }
+.actual-cache {
+  background: var(--tint-mint);
+  border-left: 4px solid var(--mint);
+  margin: 9px 0;
+  padding: 7px 9px;
+  font-size: 13px;
+  font-weight: 750;
+}
+.cache-line {
+  display: grid;
+  grid-template-columns: 3ch 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font: 700 12px/2.2 var(--mono);
+}
+.scenario-track { min-width: 0; background: var(--surface); height: 12px; border: 1px solid var(--border-ink); }
+.scenario-track > div { height: 100%; background: var(--blue); }
+.cache-line span { min-width: 16ch; text-align: right; }
+.stab-card .viz-sub p { margin-top: 5px; }
+
 /* Burst Badges & Single-Model Simulation Cards (replaces 11-column table!) */
 .burst-strip {
   display: grid;
