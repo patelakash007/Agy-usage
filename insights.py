@@ -935,6 +935,7 @@ def allowance_comparisons(calls, prior, recent, complete, agg, caps):
         for budget in budgets:
             scale = budget / st["cost"]
             windows.append(dict(tokens=st["total"] * scale, calls=st["calls"] * scale,
+                                **{k: st[k]*scale for k in ("fresh_in", "cache_read", "thinking", "visible")},
                                 chats=budget / typical if typical else None))
         return dict(name=name, count=st["calls"], windows=windows,
                     helpers=sum(bool(c.get("is_sub")) for c in group))

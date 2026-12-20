@@ -312,26 +312,26 @@ nav.tabs svg {
 
 /* Pure-CSS Tab Switching & Per-Tab Highlighter Colors (5 core tabs + Advanced + All) */
 #t-overview:checked ~ section:not(#overview),
-#t-usage:checked ~ section:not(#usage),
+#t-activity:checked ~ section:not(#activity),
 #t-models:checked ~ section:not(#models),
-#t-perf:checked ~ section:not(#performance),
-#t-limits:checked ~ section:not(#limits),
+#t-value:checked ~ section:not(#value),
+#t-changes:checked ~ section:not(#changes),
 #t-advanced:checked ~ section:not(#advanced) { display: none; }
 
 #t-overview:checked ~ nav.tabs label[for="t-overview"],
-#t-usage:checked ~ nav.tabs label[for="t-usage"],
+#t-activity:checked ~ nav.tabs label[for="t-activity"],
 #t-models:checked ~ nav.tabs label[for="t-models"],
-#t-perf:checked ~ nav.tabs label[for="t-perf"],
-#t-limits:checked ~ nav.tabs label[for="t-limits"] {
+#t-value:checked ~ nav.tabs label[for="t-value"],
+#t-changes:checked ~ nav.tabs label[for="t-changes"] {
   color: var(--ink-on-marker);
   border-color: var(--border-ink);
   box-shadow: var(--sh-xs);
 }
 #t-overview:checked ~ nav.tabs label[for="t-overview"] { background: var(--mint); }
-#t-usage:checked ~ nav.tabs label[for="t-usage"] { background: var(--blue); }
+#t-activity:checked ~ nav.tabs label[for="t-activity"] { background: var(--blue); }
 #t-models:checked ~ nav.tabs label[for="t-models"] { background: var(--lav); }
-#t-perf:checked ~ nav.tabs label[for="t-perf"] { background: var(--primary); }
-#t-limits:checked ~ nav.tabs label[for="t-limits"] { background: var(--sun); }
+#t-value:checked ~ nav.tabs label[for="t-value"] { background: var(--primary); }
+#t-changes:checked ~ nav.tabs label[for="t-changes"] { background: var(--sun); }
 
 #t-advanced:checked ~ header.hero .adv-btn {
   background: var(--lav);
@@ -346,10 +346,10 @@ nav.tabs svg {
   box-shadow: 1px 1px 0 var(--shadow-ink);
 }
 #t-overview:focus-visible ~ nav.tabs label[for="t-overview"],
-#t-usage:focus-visible ~ nav.tabs label[for="t-usage"],
+#t-activity:focus-visible ~ nav.tabs label[for="t-activity"],
 #t-models:focus-visible ~ nav.tabs label[for="t-models"],
-#t-perf:focus-visible ~ nav.tabs label[for="t-perf"],
-#t-limits:focus-visible ~ nav.tabs label[for="t-limits"],
+#t-value:focus-visible ~ nav.tabs label[for="t-value"],
+#t-changes:focus-visible ~ nav.tabs label[for="t-changes"],
 #t-advanced:focus-visible ~ header.hero .adv-btn,
 #t-all:focus-visible ~ header.hero .all-btn,
 #theme-flip:focus-visible ~ .page header.hero .theme-btn {
@@ -395,10 +395,10 @@ h2 {
   transform: rotate(-3deg);
 }
 section#overview .index { background: var(--mint); transform: rotate(-3deg); }
-section#usage .index { background: var(--blue); transform: rotate(2deg); }
+section#activity .index { background: var(--blue); transform: rotate(2deg); }
 section#models .index { background: var(--lav); transform: rotate(-2deg); }
-section#performance .index { background: var(--primary); transform: rotate(2.5deg); }
-section#limits .index { background: var(--sun); transform: rotate(-2deg); }
+section#value .index { background: var(--primary); transform: rotate(2.5deg); }
+section#changes .index { background: var(--sun); transform: rotate(-2deg); }
 section#advanced .index { background: var(--pink); width: 38px; font-size: 10px; transform: rotate(2deg); }
 
 h2::after {
@@ -721,7 +721,7 @@ section > .banner,
 }
 .mc-price strong { color: var(--ink); }
 
-/* Limit Stability & Confidence Cards */
+/* Limit stability cards */
 .stab-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1579,7 +1579,7 @@ code {
   /* Keep every destination visible, including the selected tab. */
   nav.tabs { padding: 5px 0 8px; }
   .tabs-rail {
-    grid-template-columns: 1.35fr 1fr 1.1fr 1.8fr 1fr;
+    grid-template-columns: 1.2fr .92fr 1fr 1fr 1.16fr;
     gap: 3px;
     padding: 4px;
   }
@@ -1595,7 +1595,7 @@ code {
   .card { padding: 14px; }
 }
 @media (max-width: 480px) {
-  .tabs-rail { grid-template-columns: 1.35fr 1fr 1.1fr 1fr 1fr; }
+  .tabs-rail { grid-template-columns: 1.22fr .85fr 1fr .94fr 1.14fr; }
   .tab-suffix { display: none; }
   header.hero { padding: 11px 12px; gap: 9px 10px; }
   header.hero::before { width: 52px; height: 12px; top: -7px; left: 16px; }
@@ -1656,4 +1656,47 @@ code {
 .period-value { font-size: 1.6rem; margin: 6px 0; }
 @media (min-width: 620px) {
   .usage-periods .period { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 680px; }
+}
+
+/* Local evidence and comparisons */
+.insight h3, .activity-panel h4, .profile h4, .insight h4 {
+  font-size: 1rem; line-height: 1.25; margin: 0; letter-spacing: -.025em;
+}
+.activity-panel h4, .profile h4, .insight h4 { margin: 18px 0 6px; font-size: .93rem; }
+.insight .lead { font-size: clamp(16px, 2vw, 21px); line-height: 1.37; max-width: 62ch; margin: 14px 0; }
+.insight p, .activity-panel p { margin: 7px 0; }
+.signal-note { background: var(--well); border-left: 5px solid var(--mint); padding: 10px 14px; border-radius: 6px; margin-top: 12px; }
+.figures, .flow, .deltas, .profiles { display: grid; gap: 9px; margin: 12px 0; }
+.figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr)); }
+.flow { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 5px; }
+.figure { padding: 12px 9px; border: 1.5px solid var(--border-ink); border-radius: 10px 8px 12px 8px; background: var(--well); }
+.figure b { display: block; font: 900 clamp(17px, 3vw, 25px)/1.2 var(--sans); letter-spacing: -.04em; }
+.figure span { display: block; font-weight: 700; line-height: 1.22; font-size: 12px; margin-top: 5px; }
+.flow .figure { color: var(--ink-on-marker); background: var(--sun); padding: 10px 4px; text-align: center; }
+.flow .figure:nth-child(2) { background: var(--blue); }
+.flow .figure:nth-child(3) { background: var(--mint); }
+.flow .figure span { font-size: 11px; }
+.reading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px;
+  padding: 7px 0; border-bottom: 1px dashed var(--muted); font-size: 13px; }
+.reading b { margin-left: auto; text-align: right; }
+.meter { margin: 7px 0; }
+.meter .reading, .delta .reading { padding: 2px 0; border: none; }
+.delta .reading { font-weight: 800; margin-bottom: 6px; }
+.delta b { border-radius: 6px; padding: 1px 6px; color: var(--ink-on-marker); background: var(--lav); }
+.deltas { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px),1fr)); }
+.delta { border-radius: 10px; background: var(--well); padding: 10px 12px; }
+.insight .delta p { margin-bottom: 0; }
+.profiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 16px; }
+.profile { min-width: 0; }
+.events { padding-left: 13px; margin-top: 15px; }
+.event { border-left: 2px solid var(--border-ink); padding: 0 0 14px 16px; position: relative; }
+.event:last-child { padding-bottom: 0; }
+.event::before { content: ""; position: absolute; top: 4px; left: -7px; width: 9px; height: 9px;
+  background: var(--sun); border: 2px solid var(--border-ink); border-radius: 50%; }
+.event small { font-weight: 700; color: var(--muted); }
+@media(max-width: 355px) {
+  nav.tabs label { font-size: 9.5px; letter-spacing: -.045em; }
+  .cycle-row { padding: 9px; }
+  .figures { grid-template-columns: 1fr 1fr; }
+  .figure { padding: 9px 6px; }
 }

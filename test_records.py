@@ -1262,7 +1262,7 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(doc.count('<label for="t-'), 7)  # 5 core tabs + Advanced + All
         self.assertIn('class="kpi-strip"', doc)
         self.assertLess(doc.index("card live-quota"), doc.index("card brief-card"))
-        for sec in ("overview", "usage", "models", "performance", "limits", "advanced"):
+        for sec in ("overview", "value", "activity", "models", "changes", "advanced"):
             self.assertIn(f'id="{sec}"', doc)
         self.assertIn("Live quota", doc)
         for label in ("Day", "5-hour quota", "Weekly quota", "Lifetime", "12 AM"):

@@ -6,11 +6,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PRODUCT = "Antigravity"
-ANCHORS = ("overview", "usage", "models", "performance", "limits", "advanced")
-TAB_IDS = ("t-overview", "t-usage", "t-models", "t-perf", "t-limits")
-NAV_LABELS = ("Overview", "Usage", "Models", "Performance", "Limits")
+ANCHORS = ("overview", "value", "activity", "models", "changes", "advanced")
+TAB_IDS = ("t-overview", "t-value", "t-activity", "t-models", "t-changes")
+NAV_LABELS = ("Overview", "Value", "Activity", "Models", "Changes")
 
 ICONS = {
+    "Value": "M3 6h18v14H3zM3 6l15-3v3M21 11h-6v4h6M17 13h.1",
+    "Activity": "M2 12h5l3-9 4 18 3-9h5",
+    "Changes": "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM15 15l6 6M6 11l3-3 2 2 3-3",
     "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
     "Usage": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
@@ -110,10 +113,8 @@ def header(plan, updated, metadata):
         f'aria-label="{name}"{" checked" if tid == "t-overview" else ""}>'
         for tid, name in tabs + (("t-advanced", "Advanced"), ("t-all", "All"))
     )
-    # Keep the radio's full accessible name when the phone label is shortened.
-    labels = {"Performance": 'Perf<span class="tab-suffix">ormance</span>'}
     nav = "".join(
-        f'<label for="{tid}">{icon(name)}<span>{labels.get(name, name)}</span></label>'
+        f'<label for="{tid}">{icon(name)}<span>{name}</span></label>'
         for tid, name in tabs
     )
     return f"""<style>{(HERE / 'style.css').read_text()}</style></head><body>
@@ -643,7 +644,7 @@ def weekly_cost_chart(bridge):
     )
 
 
-def period_card(periods):
+def period_card(periods, activity=None):
     if not periods:
         return ""
 
@@ -671,6 +672,8 @@ def period_card(periods):
                 cost = periods[key][pool["key"] + "_cost"]
                 body += (f'<div class="row-between kpi-sub"><span>{escape(pool["name"])}</span>'
                          f'<b>{_fmt_usd(cost) if cost else "$0.00"}</b></div>')
+            if activity:
+                body += activity.get(key, "")
         else:
             rows = []
             for pool in periods["pools"]:
@@ -691,9 +694,11 @@ def period_card(periods):
                 else:
                     reason = "Full allowance. No active reset reported." if win["idle"] else "No usable reset time. Local usage for this cycle is unknown."
                     row += f'<p class="kpi-sub">{reason}</p>'
+                if activity:
+                    row += activity.get((pool["key"], key), "")
                 rows.append(f'<div class="cycle-row">{row}</div>')
             body = ('<p class="kpi-sub">Google reports the percentage left and the next reset. '
-                    'We count local calls from the estimated start up to this refresh. Times are local.</p>'
+                    'We count local calls from the estimated start up to this refresh. Only steps with a known pool are included. Times are local.</p>'
                     f'<div class="research-grid">{"".join(rows)}</div>')
         panels.append(f'<div class="period-panel panel-{key}">{body}</div>')
     note = ""
@@ -978,6 +983,9 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
     if wl_entry:
         v = wl_entry["verdict"]
         v_short = {
+            "Over reference": ("Solo over cap", "tag-warn"),
+            "Near reference": ("Solo near cap", "tag-sun"),
+            "Within reference": ("Solo fits", "tag-g"),
             "Fits comfortably": ("Fits well", "tag-g"),
             "Fits with little room": ("Tight fit", "tag-sun"),
             "Heavy sessions can exceed limits": ("5h bursts tight", "tag-warn"),
@@ -1130,8 +1138,15 @@ def chat_fit_visual(chat_fit):
     )
 
 
-def capacity_card(comparisons):
+def capacity_card(comparisons, messages=None):
     """Switch all model estimates together without scripting."""
+    def message_fit(pool, budget, model=None):
+        sample = (messages or {}).get((pool, model))
+        if not sample:
+            return ""
+        n, price = sample
+        return f'<div class="kpi-sub">{_fmt_fit(budget / price)} typical messages · {n:,} linked samples</div>'
+
     pools = []
     for pool in comparisons:
         mix = pool["mix"]
@@ -1144,7 +1159,10 @@ def capacity_card(comparisons):
                 w = mix["windows"][idx]
                 summary = (f'<div class="capacity-total">{_fmt_tok(w["tokens"])} tokens</div>'
                            f'<div class="kpi-sub">{_fmt_fit(w["calls"])} calls at your usual mix '
-                           f'· based on {mix["count"]:,} calls</div>')
+                           f'· based on {mix["count"]:,} calls</div>'
+                           f'<div class="kpi-sub">{_fmt_tok(w["fresh_in"])} fresh · {_fmt_tok(w["cache_read"])} cached · '
+                           f'{_fmt_tok(w["thinking"])} reasoning · {_fmt_tok(w["visible"])} reply</div>')
+                summary += message_fit(pool["pool"], budget)
             else:
                 summary = '<p class="kpi-sub">Pool estimate unavailable due to unpriced calls.</p>'
             rows = []
@@ -1158,6 +1176,7 @@ def capacity_card(comparisons):
                     f'<div class="row-between"><strong>{escape(model["name"])}</strong>'
                     f'<b>{_fmt_tok(w["tokens"])} tokens</b></div>'
                     f'<div class="capacity-count">{_fmt_fit(w["calls"])} calls{chats}</div>'
+                    f'{message_fit(pool["pool"], budget, model["name"])}'
                     f'<div class="kpi-sub">Sample of {model["count"]:,} calls{helper}</div></div>'
                 )
             windows.append(
@@ -1186,7 +1205,7 @@ def capacity_card(comparisons):
         f'<div class="period" role="group" aria-label="Allowance period">{controls}</div>'
         f'{scope}<div class="research-grid">{"".join(pools)}</div>'
         '<p class="kpi-sub research-note">Estimates use public API prices and at least 10 recorded calls. '
-        'Chat counts use the median of at least 3 multi-turn chats on one model, excluding helper runs. '
+        'Message estimates use the median cost of at least 10 single-message executions without helper costs. Chat counts use the median of at least 3 multi-turn chats on one model, excluding helper runs. '
         'Both quota windows still apply.</p></div>'
     )
 
@@ -1469,15 +1488,16 @@ def tools_summary_card(tools):
     err_pct = 100.0 - tools["success_pct"]
     rel_cls = "pill-mint" if err_pct < 2.0 else ("pill-sun" if err_pct < 5.0 else "pill-primary")
     rel_note = (
-        f'Step execution is highly reliable ({tools["success_pct"]:.1f}% error-free across {tools["total_steps"]:,} steps).'
+        f'Recorded steps ({tools["success_pct"]:.1f}% error-free across {tools["total_steps"]:,} steps).'
         if err_pct < 2.0 else
         f'Elevated step error rate ({err_pct:.1f}% — {tools["error_steps"]:,} errors of {tools["total_steps"]:,} steps); review failing tool commands.'
     )
+    duration = f'{tools["med_tool_s"]:.2f}s med' if tools.get("med_tool_s") else "—"
     chips = (
         '<div class="burst-strip">'
-        f'<div class="burst-chip"><span>Work / message</span><strong>{tools["turns_per_prompt"]:.1f}× turns</strong></div>'
+        f'<div class="burst-chip"><span>Turns / input</span><strong>{tools["turns_per_prompt"]:.1f}× turns</strong></div>'
         f'<div class="burst-chip"><span>Tools / AI turn</span><strong>{tools["tools_per_turn"]:.2f}</strong></div>'
-        f'<div class="burst-chip"><span>Tool latency</span><strong>{tools["med_tool_s"]:.2f}s med</strong></div>'
+        f'<div class="burst-chip"><span>Tool runtime</span><strong>{duration}</strong></div>'
         "</div>"
     )
     models = tools.get("models") or []
@@ -1499,7 +1519,7 @@ def tools_summary_card(tools):
         '<div class="viz-sub">'
         '<div class="row-between"><strong>Tool intensity by model</strong>'
         f'<span class="kpi-sub">{tools["compactions"]:,} compactions · p90 tool {tools["p90_tool_s"]:.1f}s</span></div>'
-        '<div class="kpi-sub">Counts actions only — heavier tasks naturally use more tools.</div>'
+        '<div class="kpi-sub">Counts actions only. Heavier tasks can require more tools.</div>'
         f'<div class="depth-list">{"".join(m_rows)}</div></div>'
     ) if m_rows else ""
     return (
@@ -2055,7 +2075,6 @@ def advanced_view(trends, peaks, top_chats, model_changes, speed, ctx_depth, sub
         + (model_changes or "")
         + speed_advanced_cards(speed)
         + deep_card
-        + token_cost_mix_card(stats)
         + all_models_card
         + ledger_card
     )

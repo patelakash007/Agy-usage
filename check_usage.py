@@ -15,9 +15,13 @@ Usage:
 """
 
 import argparse
+import hashlib
+from itertools import count
 import records
+import observations
 import insights
 import dashboard
+import report_views as views
 import math
 import csv
 import glob
@@ -367,6 +371,7 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
         "cache_read": ca_t,
         "out": out_t,
         "thinking": th_t,
+        "split_known": 9 in u_v or 10 in u_v,
         "visible": vi_t,
         "total": in_t + ca_t + out_t,
         "cost": cost_cached,
@@ -382,6 +387,95 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
         "rates": (r_in, r_ca, r_out),
         "timed": False,
     }
+
+
+# Only fixed categories leave the decoder. Never export arbitrary tool names or arguments.
+TOOL_TYPES = {
+    b"run_command": "Terminal", b"read_file": "Read files", b"search_web": "Web research",
+    b"edit_file": "Edit files", b"write_file": "Write files", b"update_steps": "Planning",
+    b"manage_task": "Tasks", b"update_focus": "Planning", b"enter_plan_mode": "Planning",
+    b"exit_plan_mode": "Planning", b"invoke_subagent": "Delegate", b"manage_subagents": "Delegate",
+    b"generate_image": "Images", b"send_message": "Messages", b"ask_question": "Questions",
+    b"schedule": "Scheduling", b"run_workflow": "Workflows",
+}
+CONTEXT_TYPES = ("Other", "System instructions", "Tool definitions", "Rules", "External tools",
+                 "Skills", "Helper definitions", "Messages", "Workflows", "Plugins", "Flows")
+
+
+def _fields(blob):
+    try:
+        return {n: v for n, _, v in _decode_shallow(blob)} if isinstance(blob, bytes) else {}
+    except (ValueError, IndexError):
+        return {}
+
+
+def _optional_time(blob, duration=False):
+    if not isinstance(blob, bytes):
+        return None
+    try:
+        value = (_parse_pb_dur if duration else _parse_pb_ts)(blob)
+        if value and value < (86400 if duration else 4102444800):
+            return value
+    except ValueError:
+        pass
+    return None
+
+
+def _context_split(blob, expected):
+    if not expected or _fields(blob).get(2) != expected:
+        return {}
+    counts = Counter()
+    for n, wt, value in _decode_shallow(blob):
+        if n == 1 and wt == "b":
+            group = _fields(value)
+            code, size = group.get(2, 0), group.get(4, 0)
+            if not isinstance(size, int) or not isinstance(code, int):
+                return {}
+            counts[CONTEXT_TYPES[code] if code < len(CONTEXT_TYPES) else "Other"] += size
+    return dict(counts) if sum(counts.values()) == expected else {}
+
+
+def _assignment(top):
+    # Compare unordered experiment sets. Keep only a short fingerprint in memory.
+    ids = set()
+    for n, wt, v in top:
+        if n != 8:
+            continue
+        if wt == "v":
+            ids.add(v)
+        elif wt == "b":
+            pos = 0
+            while pos < len(v):
+                number, pos = _read_varint(v, pos)
+                ids.add(number)
+    if ids:
+        return hashlib.blake2s(str(sorted(ids)).encode(), digest_size=12).digest()
+
+
+def _enrich(rec, top, inner, ctx, runs, step):
+    """Optional metadata must never cause a billed call to disappear."""
+    run = next((v for n, wt, v in top if n == 4 and wt == "b" and v), None)
+    key = runs[run] if run else step.get("run")
+    if step.get("run") and key != step["run"]:
+        key = None
+    rec.update(run=key, think_s=step.get("think_s"), preceding=step.get("preceding"),
+               stage=step.get("stage"), failed=step.get("failed"), retries=None)
+    if not inner:
+        return
+    rec["retries"] = next((v for n, wt, v in inner if n == 14 and wt == "v"), 0)
+    if rec["is_sub"]:
+        for n, wt, v in inner:
+            if n == 20 and wt == "b":
+                item = _fields(v)
+                if item.get(1) == b"subagent_type":
+                    rec["helper"] = {b"research": "Research", b"self": "General",
+                                     b"image-generator": "Images"}.get(item.get(2), "Other")
+    rec["compressed"] = ctx.get(2) == 2
+    rec["context"] = _context_split(ctx.get(3), rec["ctx_used"])
+    try:
+        rec["assignment"] = _assignment(top)
+    except ValueError:
+        rec["assignment"] = None
 
 
 def scan_all_calls(conv_meta, now=None, windows=None):
@@ -409,12 +503,15 @@ def scan_all_calls(conv_meta, now=None, windows=None):
             intervals.append((pool, "prior", window["old_start"], window["old_stop"]))
             intervals.append((pool, "recent", window["start"], now))
     raw_by_enum = {}
+    run_numbers = count(1)
+    events = []
+    exits = Counter()
     scan_diag = {
         "db_errors": 0,
         "row_errors": 0,
         "skipped_zero_tok": 0,
         "steps_only_calls": 0,
-        "step_stats": step_stats,
+        "step_stats": step_stats, "events": events, "exits": exits,
     }
     db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
 
@@ -425,18 +522,31 @@ def scan_all_calls(conv_meta, now=None, windows=None):
         try:
             with closing(sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)) as conn:
                 resp_ts = {}
+                steps_by_response = {}
+                runs = defaultdict(run_numbers.__next__)
+                previous = None
+                turns = 0
+                if any(r[1] == "data" for r in conn.execute("PRAGMA table_info(executor_metadata)")):
+                    for (blob,) in conn.execute("SELECT data FROM executor_metadata"):
+                        reason = _fields(blob).get(1)
+                        exits[reason if isinstance(reason, int) else 0] += 1
                 step_ts_list = []
                 step_cols = {r[1] for r in conn.execute("PRAGMA table_info(steps)")}
                 has_full_steps = {"step_type", "error_details"}.issubset(step_cols)
-                step_sql = (
-                    "SELECT idx, step_type, error_details IS NOT NULL, metadata FROM steps ORDER BY idx"
-                    if has_full_steps
-                    else "SELECT idx, NULL, 0, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx"
-                )
-                for idx, st_type, has_err, meta in conn.execute(step_sql):
+                kind = "step_type" if "step_type" in step_cols else "NULL"
+                status = "status" if "status" in step_cols else "NULL"
+                error = "error_details IS NOT NULL" if "error_details" in step_cols else "0"
+                payload = ("CASE WHEN step_type=15 THEN step_payload END"
+                           if {"step_payload", "step_type"} <= step_cols else "NULL")
+                step_sql = f"SELECT idx,{kind},{error},metadata,{status},{payload} FROM steps ORDER BY idx"
+                for idx, st_type, has_err, meta, state, data in conn.execute(step_sql):
+                    event = dict(kind=st_type, state=state, cid=cid, sub=is_sub, ts=None, run=None,
+                                 failed=bool(has_err or state == 7))
+                    if st_type is not None:
+                        events.append(event)
                     if has_full_steps:
                         step_stats["total_steps"] += 1
-                        if has_err:
+                        if event["failed"]:
                             step_stats["error_steps"] += 1
                         if st_type == 14:
                             step_stats["user_prompts"] += 1
@@ -472,17 +582,40 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                                     for ufn, uwt, uv in _decode_shallow(v):
                                         if ufn == 7 and uwt == "b":
                                             rid = uv.decode("utf-8", "replace")
+                        fields = {n: v for n, _, v in m}
+                        execution = fields.get(12)
+                        start = _optional_time(fields.get(32))
+                        end = _optional_time(fields.get(8))
                         ts = t7 or t1
+                        event["eid"] = step_eid
+                        event.update(ts=ts or start or end, end=end, run=runs[execution] if execution else None)
+                        if st_type == 14:
+                            previous = "Message"
+                        elif st_type == 132:
+                            previous = TOOL_TYPES.get(_fields(fields.get(4)).get(2), "Other tools")
+                            event["category"] = previous
+                            if start and end and 0 <= end - start <= 86400:
+                                event["duration"] = end - start
+                            if start and t1 and 0 <= start - t1 <= 86400:
+                                event["queue"] = start - t1
+                        elif st_type == 15:
+                            planner = _fields(_fields(data).get(20))
+                            event.update(think_s=_optional_time(planner.get(11), duration=True),
+                                         preceding=previous, stage=0 if not turns else 1 if turns < 10 else 2)
+                            turns += 1
+                            previous = "Continuation"
+                        if rid and (st_type == 15 or rid not in steps_by_response):
+                            steps_by_response[rid] = event
                         if rid and ts:
                             resp_ts[rid] = ts
                         if u_blob and ts:
                             step_ts_list.append(ts)
                         if u_blob:
                             step_usage_candidates.append(
-                                (cid, is_sub, ts or fallback_ts, rid or "", u_blob, bool(ts))
+                                (cid, is_sub, ts or fallback_ts, rid or "", u_blob, bool(ts), event)
                             )
                         if has_full_steps:
-                            dur = (t7 - t1) if (t1 and t7 and 0.0 <= (t7 - t1) <= 600.0) else None
+                            dur = event.get("duration")
                             if st_type == 132 and dur is not None:
                                 step_stats["tool_durs"].append(dur)
                             if step_eid and st_type in (15, 132):
@@ -497,7 +630,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                                     em["tools"] += 1
                                     if dur is not None:
                                         em["tool_durs"].append(dur)
-                                if has_err:
+                                if event["failed"]:
                                     em["errors"] += 1
                             if ts and st_type in (14, 15, 132):
                                 day_key = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
@@ -508,7 +641,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                                     ds["turns"] += 1
                                 elif st_type == 132:
                                     ds["tools"] += 1
-                                if has_err:
+                                if event["failed"]:
                                     ds["errors"] += 1
                     except Exception:
                         scan_diag["row_errors"] += 1
@@ -527,6 +660,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                     slug = ""
                     label = ""
                     u_blob = None
+                    ctx = {}
                     ctx_used = 0
                     ctx_limit = 0
                     ttft_s = None
@@ -545,11 +679,9 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                         elif ifn == 9 and iwt == "b":
                             for cfn, cwt, cv in _decode_shallow(iv):
                                 if cfn == 10 and cwt == "b":
-                                    for kfn, kwt, kv in _decode_shallow(cv):
-                                        if kfn == 1 and kwt == "v":
-                                            ctx_used = kv
-                                        elif kfn == 4 and kwt == "v":
-                                            ctx_limit = kv
+                                    ctx = _fields(cv)
+                                    ctx_used = ctx[1] if isinstance(ctx.get(1), int) else 0
+                                    ctx_limit = ctx[4] if isinstance(ctx.get(4), int) else 0
                     if not u_blob:
                         continue
                     u_v = {}
@@ -593,12 +725,19 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                     )
                     if rec:
                         rec["timed"] = bool(resp_ts.get(rid))
+                        _enrich(rec, top, inner, ctx, runs, steps_by_response.get(rid, {}))
                         calls.append(rec)
                 except Exception:
                     scan_diag["row_errors"] += 1
         except Exception:
             scan_diag["db_errors"] += 1
 
+    for event in events:
+        eid = event.pop("eid", None)
+        ident = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid)
+        if ident and event["kind"] in (15, 132):
+            event["model"] = ident[0] or ident[1]
+            event["pool"] = get_model_price_and_pool(*ident)[1]
     for eid, em in raw_by_enum.items():
         lbl, slg = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid) or (f"Model #{eid}", "")
         mname = lbl or slg or f"Model #{eid}"
@@ -613,7 +752,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                 dst.setdefault(period, Counter()).update(em[pool, period])
 
     # Capture real billed calls recorded only in steps.metadata (e.g. context compaction steps)
-    for cid, is_sub, ts, rid, u_blob, timed in step_usage_candidates:
+    for cid, is_sub, ts, rid, u_blob, timed, event in step_usage_candidates:
         try:
             u_v = {}
             for ufn, uwt, uv in _decode_shallow(u_blob):
@@ -643,6 +782,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
             rec = _build_call_record(ts, cid, is_sub, label, slug, u_v)
             if rec:
                 rec["timed"] = timed
+                _enrich(rec, (), (), {}, {}, event)
                 calls.append(rec)
                 scan_diag["steps_only_calls"] += 1
         except Exception:
@@ -1156,7 +1296,7 @@ def _build_live_quota(quota, now_ts):
 
 
 def _overview_warning_notes(changes, level):
-    """Keep Overview banner focused on actionable warnings/changes (full log lives in Limits)."""
+    """Keep Overview banner focused on actionable warnings/changes (full log lives in Changes)."""
     if not changes or level == "ok":
         return []
     routine = ("limits not re-checked yet", "usage ratio matched", "limits match reference")
@@ -1247,8 +1387,11 @@ def render_html(
         diag_bits.append(f"{scan_diag['steps_only_calls']} steps-only calls")
     diag_note = " · ".join(diag_bits)
 
-    overview_html = dashboard.overview_view(analysis, stats_all, live_quota)
-    usage_html = dashboard.period_card(analysis.get("periods")) + dashboard.usage_view(
+    data = analysis.get("observations", {})
+    overview_html = views.highlights(data, stats_all) + dashboard.overview_view(analysis, stats_all, live_quota)
+    panels = {key: views.activity_panel(a) for key, a in data.get("activity", {}).items()}
+    activity_html = dashboard.period_card(analysis.get("periods"), panels) + views.work_detail(data)
+    activity_html += dashboard.usage_view(
         day_items,
         daily_stats,
         analysis.get("spikes"),
@@ -1259,36 +1402,23 @@ def render_html(
         budget_label,
     )
     comparisons = analysis.get("comparisons", ())
-    models_html = dashboard.capacity_card(comparisons) + dashboard.models_view(
-        by_model,
-        stats_all["cost"],
-        stats_all["calls"],
-        recent_by_model,
-        analysis.get("tradeoffs"),
-        wl_models,
-        analysis.get("chat_fit"),
-    )
-    performance_html = dashboard.performance_view(
-        stats_all,
-        analysis.get("cache_upside"),
-        analysis.get("cache_gaps"),
-        analysis.get("switch_impact"),
-        analysis.get("speed"),
-        analysis.get("tools"),
-        comparisons,
-    )
-    limits_html = dashboard.limits_view(
-        stability,
-        CAPS,
-        analysis.get("forecast"),
-        stats_all["cost"],
-        paid_inr,
-        fx,
-        changes,
-        has_alert,
-        saved_notices_html,
-        comparisons,
-    )
+    value_html = (views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
+                  + dashboard.token_cost_mix_card(stats_all)
+                  + dashboard.plan_value_visual(CAPS, stats_all["cost"], forecast=analysis.get("forecast"))
+                  + views.headroom(data)
+                  + dashboard.capacity_card(comparisons, data.get("messages"))
+                  + dashboard.cache_comparison_card(comparisons))
+    if analysis.get("chat_fit"):
+        value_html += '<div class="card">' + dashboard.chat_fit_visual(analysis["chat_fit"]) + '</div>'
+    models_html = (views.profiles(data, by_model, stats_all, recent_by_model, wl_models)
+                   or dashboard.active_models_card(by_model, stats_all["cost"], recent_by_model, wl_models))
+    models_html += (dashboard.model_tradeoffs_card(analysis.get("tradeoffs")) + views.context(data)
+                    + dashboard.context_cost_card(comparisons)
+                    + dashboard.cache_efficiency_card(stats_all, analysis.get("cache_upside"),
+                                                       analysis.get("cache_gaps"), analysis.get("switch_impact")))
+    changes_html = (views.changes(data) + views.timeline(data, 8)
+                    + dashboard.limit_stability_card(stability, comparisons)
+                    + dashboard.limit_detection_card(changes, has_alert, saved_notices_html))
     advanced_html = dashboard.advanced_view(
         trends,
         analysis.get("peaks"),
@@ -1305,6 +1435,9 @@ def render_html(
         diag_note=diag_note,
     )
 
+    advanced_html = views.evidence(data) + advanced_html
+    advanced_html += dashboard.speed_summary_card(analysis.get("speed"))
+    advanced_html += dashboard.tools_summary_card(analysis.get("tools"))
     metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} subagents"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1316,17 +1449,17 @@ def render_html(
 {dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
 {overview_html}
 </section>
-{dashboard.heading("usage", "Usage & spending changes")}
-{usage_html}
+{dashboard.heading("value", "What do I get for my money?")}
+{value_html}
 </section>
-{dashboard.heading("models", "Models & quota impact")}
+{dashboard.heading("activity", "What did AI do for me?")}
+{activity_html}
+</section>
+{dashboard.heading("models", "How do my models work?")}
 {models_html}
 </section>
-{dashboard.heading("performance", "Performance & efficiency")}
-{performance_html}
-</section>
-{dashboard.heading("limits", "Limits & subscription value")}
-{limits_html}
+{dashboard.heading("changes", "What changed?")}
+{changes_html}
 </section>
 {dashboard.heading("advanced", "Advanced diagnostics")}
 {advanced_html}
@@ -1538,6 +1671,9 @@ def refresh():
         analysis["facts"].insert(0, analysis["summary"][0])
 
     periods = analysis["periods"]
+    data = observations.build(calls, scan_diag, conv_meta, periods, history, now_ts, version, rate, stability, CAPS)
+    observations.journal(data, now_ts, save=will_log and scan_ok and not dropped)
+    analysis["observations"] = data
     usage_rows = [("Today from 12 AM", periods["day"])]
     for pool in periods["pools"]:
         for kind, label in (("5h", "5-hour quota"), ("weekly", "Weekly quota")):
@@ -1566,7 +1702,9 @@ def refresh():
     if args.paid_inr and args.paid_inr > 0:
         value_glance += f" · Lifetime API value ~₹{stats_all['cost'] * args.inr_per_usd:,.0f}"
 
-    top_models = analysis.get("simulations", [])[:2]
+    top_models = [f"{name} · {n:,} calls in active weekly quotas" for name, n in data["active"].most_common(3)]
+    if not top_models:
+        top_models = analysis.get("simulations", [])[:3]
     model_glance = "**Most-used models:** " + (" | ".join(top_models) if top_models else "Not enough recent data yet.")
     change_glance = "**What changed:** " + (analysis["summary"][0] if analysis["summary"] else "Waiting for comparable weekly quota cycles.")
 
@@ -1590,7 +1728,7 @@ def refresh():
             first_day_str, history, changes, points, rate, CAPS, analysis["facts"],
             glance=glance,
             summary_lines=analysis["summary"] + analysis.get("shifts", []),
-            model_lines=analysis.get("simulations", []),
+            model_lines=top_models,
             value_lines=analysis.get("worth", []) + analysis.get("reuse", []),
         )
     html_doc = render_html(

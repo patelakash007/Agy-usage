@@ -1,0 +1,252 @@
+"""Offline fixtures contain made-up bytes, never local conversation data."""
+import json
+import sqlite3
+import tempfile
+import unittest
+from datetime import datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from unittest.mock import patch
+
+import check_usage as tracker
+import dashboard
+import insights
+import observations as obs
+import records
+import report_views as views
+
+
+def varint(num):
+    buf = bytearray()
+    while num > 127:
+        buf.append((num & 127) | 128)
+        num >>= 7
+    return bytes(buf + bytes([num]))
+
+
+def field(key, value):
+    if isinstance(value, int):
+        return varint(key << 3) + varint(value)
+    return varint((key << 3) + 2) + varint(len(value)) + value
+
+
+def call(ts, i, thinking=30):
+    c = tracker._build_call_record(ts, f"private-chat-{i%3}", False, "Gemini 4 Neon (High)",
+                                   "gemini-4-neon", {2: 100, 3: 100, 5: 300, 9: thinking, 10: 100-thinking},
+                                   ttft_s=1, gen_s=2)
+    c.update(timed=True, stage=1, preceding="Terminal", gap="near", run=i+1, failed=False)
+    c["values"] = obs.metrics(c)
+    return c
+
+
+class Structure(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stack, self.parents = [], []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "div":
+            name = dict(attrs).get("class", "")
+            if name.startswith("period-panel"):
+                self.parents.append(self.stack[-1])
+            self.stack.append(name)
+
+    def handle_endtag(self, tag):
+        if tag == "div":
+            self.stack.pop()
+
+
+class ObservationTests(unittest.TestCase):
+    def test_real_schema_and_privacy(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tracker, "AGY_DIR", tmp), patch.object(records, "ROOT", Path(tmp)):
+            folder = Path(tmp) / "conversations"
+            folder.mkdir()
+            db = sqlite3.connect(folder / "secret-chat.db")
+            db.executescript("""
+                CREATE TABLE steps(idx INTEGER, step_type INTEGER, status INTEGER, error_details BLOB,
+                                   metadata BLOB, step_payload BLOB);
+                CREATE TABLE gen_metadata(idx INTEGER, data BLOB);
+                CREATE TABLE executor_metadata(data BLOB);
+            """)
+            usage = field(1, 1532)+field(2, 100)+field(3, 100)+field(9, 30)+field(7, b"secret-response")
+            split = field(1, field(2, 7)+field(4, 88))+field(1, field(2, 2)+field(4, 12))+field(2, 100)
+            ctx = field(1, 100)+field(3, split)+field(4, 512000)
+            inner = (field(1, b"secret-instructions")+field(4, usage)+field(9, field(10, ctx))
+                     +field(14, 2)+field(21, b"Gemini 4 Neon (High)"))
+            gen = field(1, inner)+field(4, b"secret-run")+field(8, varint(2134578)+varint(8))
+            base = field(12, b"secret-run")
+            steps = [(14, field(1, field(1, 100)), field(19, b"secret-message")),
+                     (15, field(7, field(1, 102))+field(9, usage),
+                      field(20, field(1, b"secret-answer")+field(11, field(1, 2)))),
+                     (132, field(1, field(1, 103))+field(32, field(1, 104))+field(8, field(1, 107))
+                      +field(7, field(1, 105))+field(4, field(2, b"run_command")+field(3, b"secret-args")), None)]
+            for i, (kind, meta, blob) in enumerate(steps):
+                db.execute("INSERT INTO steps VALUES(?,?,3,NULL,?,?)", (i, kind, base+meta, blob))
+            db.execute("INSERT INTO gen_metadata VALUES(1,?)", (gen,))
+            db.execute("INSERT INTO executor_metadata VALUES(?)", (field(1, 2),))
+            db.commit()
+            db.close()
+            calls, n, diag = tracker.scan_all_calls({}, 112)
+            self.assertEqual((n, len(calls), diag["row_errors"], diag["db_errors"]), (1, 1, 0, 0))
+            c = calls[0]
+            self.assertEqual(c["think_s"], 2)
+            self.assertEqual(c["context"], {"Messages": 88, "Tool definitions": 12})
+            self.assertEqual(diag["step_stats"]["tool_durs"], [3])
+            periods = insights.usage_periods(calls, 112, None, [], tracker.agg, tracker.CAPS)[0]
+            data = obs.build(calls, diag, {}, periods, [], 112, "1.0", "r")
+            totals = data["activity"]["lifetime"]
+            self.assertEqual((totals["linked"], totals["linked_tools"], totals["retries"]), (1, 1, 2))
+            self.assertEqual(totals["duration"], 7)
+            self.assertEqual(data["exits"]["User cancelled"], 1)
+            self.assertEqual(data["queue"], 1)
+            self.assertEqual(data["sets"], 1)
+            obs.journal(data, 112, save=True)
+            text = (Path(tmp)/"archive"/"changes.json").read_text()
+            rendered = views.activity_panel(totals)+views.evidence(data)+views.changes(data)+views.context(data)
+            self.assertIn("Terminal", rendered)
+            self.assertNotIn("secret", text + rendered + repr(data))
+            self.assertNotIn("2134578", text + rendered)
+            self.assertNotIn("run_command", text + rendered)
+
+    def test_period_markup_is_flat(self):
+        calls = [call(100, 0)]
+        reset = datetime.fromtimestamp(105).isoformat()
+        live = dict(ok=True, pools=[dict(pool="gemini", rem_5h=.9, rem_weekly=.8,
+                                         reset_5h_iso=reset, reset_weekly_iso=reset)])
+        periods = insights.usage_periods(calls, 101, live, [], tracker.agg, tracker.CAPS)[0]
+        steps = [dict(kind=132, run=1, sub=False, ts=100, state=3, failed=False, category="Terminal")]
+        a = obs.activity(calls, steps, set())
+        panel = views.activity_panel(a)
+        parser = Structure()
+        parser.feed(dashboard.period_card(periods, {k: panel for k in
+                    ("day", "lifetime", ("gemini", "5h"), ("gemini", "weekly"))}))
+        self.assertEqual(parser.parents, ["card usage-periods"]*4)
+        self.assertEqual(parser.stack, [])
+
+    def test_assignments_ignore_order_and_missing(self):
+        first = tracker._assignment([(8, "b", b"\x01\x02")])
+        self.assertEqual(first, tracker._assignment([(8, "v", 2), (8, "v", 1)]))
+        self.assertIsNone(tracker._assignment([]))
+        group = [dict(call(100+i, 0), assignment=v) for i, v in enumerate([first, None, first, b"other"])]
+        sets, changes = obs.assignments(group)
+        self.assertEqual((len(sets), sum(changes.values())), (2, 1))
+        group[-1]["slug"] = "different"
+        self.assertFalse(obs.assignments(group)[1])
+
+    def test_no_ambiguous_or_helper_attribution(self):
+        calls = [call(100, i) for i in range(4)]
+        calls[2]["is_sub"] = True
+        steps = [dict(kind=14, run=n, sub=False, ts=99, state=3, failed=False) for n in [1, 1, 2, 3]]
+        keys = obs.prepare(calls, steps)
+        a = obs.activity(calls, steps, keys)
+        self.assertEqual(a["linked"], 1)
+        self.assertAlmostEqual(a["linked_cost"]+a["unlinked_cost"], tracker.agg(calls)["cost"])
+        self.assertIsNone(a["duration"])
+        self.assertEqual(obs.activity(calls, [], keys)["linked"], 0)
+
+    def test_missing_measurements(self):
+        self.assertFalse(tracker._context_split(field(2, 100), 100))
+        self.assertFalse(tracker._context_split(b"\x80", 100))
+        self.assertIsNone(tracker._optional_time(b"\x80"))
+        c = call(100, 0)
+        c.update(split_known=False, known_price=False)
+        for key in ("Thinking time", "Reasoning tokens", "API value"):
+            self.assertIsNone(obs.metrics(c)[key])
+        tracker._enrich(c, [(8, "b", b"\x80")], [(1, "v", 1)], {}, {}, {})
+        self.assertIsNone(c["assignment"])
+
+    def test_matching_excludes_outcome_and_controls_work(self):
+        a = [call(i, i, 20) for i in range(12)]
+        b = [call(i+100, i, 70) for i in range(12)]
+        result = obs.compare(a, b)
+        self.assertEqual(result["Reasoning tokens"]["new"], 70)
+        self.assertNotIn("Thinking time", result)
+        self.assertFalse(list(obs.signals(result)))
+        for key, value in [("preceding", "Web research"), ("stage", 2), ("slug", "different"),
+                           ("gap", "break"), ("is_sub", True), ("failed", True), ("timed", False)]:
+            self.assertFalse(obs.compare(a, [dict(c, **{key: value}) for c in b]))
+        self.assertFalse(obs.compare(a, b[:9]))
+        self.assertFalse(obs.compare(a, [dict(c, cid="same") for c in b]))
+        for c in b:
+            c.update(cache_read=0)
+            c["values"] = obs.metrics(c)
+        self.assertEqual(list(obs.compare(a, b)), ["Input reused"])
+
+    def test_no_overlapping_cycles_or_undated_calls(self):
+        group = [call(1, 1), call(18100, 2)]
+        results = obs.near_limits(group, [18001, 19000, 36001], "5h", 1)
+        self.assertEqual([end for end, _ in results], [18001, 36001])
+        group[1]["timed"] = False
+        periods = insights.usage_periods(group, 18200, None, [], tracker.agg, tracker.CAPS)[0]
+        data = obs.build(group, {}, {}, periods, [], 18200, "1", "r")
+        self.assertEqual(data["timed"], 1)
+        self.assertEqual(data["activity"]["lifetime"]["calls"], 2)
+
+    def test_journal_preview_and_deduplication(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(records, "ROOT", Path(tmp)):
+            path = Path(tmp)/"archive"/"changes.json"
+            def report():
+                return dict(alerts=[("Model", "Speed", "-25%")], timeline=[])
+            obs.journal(report(), 1)
+            self.assertFalse(path.exists())
+            obs.journal(report(), 1, save=True)
+            obs.journal(report(), 60, save=True)
+            self.assertEqual(len(json.loads(path.read_text())["events"]), 1)
+            path.write_text("unreadable")
+            obs.journal(report(), 70, save=True)
+            self.assertEqual(path.read_text(), "unreadable")
+
+    def test_version_and_price_timeline(self):
+        timeline = []
+        history = [dict(timestamp_local=datetime.fromtimestamp(i*600).isoformat(), cli_version=v, rate_id=v)
+                   for i, v in enumerate(("1", "1", "2", "2"), 1)]
+        self.assertEqual(obs.versions(history, 3000, "2", "2", timeline),
+                         [["1", 600, 1200], ["2", 1800, 3000]])
+        self.assertEqual([x[1] for x in timeline], ["Pricing", "CLI"])
+
+    def test_message_capacity_requires_single_model_sample(self):
+        group = [call(i, i) for i in range(10)]
+        runs = set(range(1, 11))
+        model = group[0]["model"]
+        self.assertFalse(obs.message_samples(group[:-1], runs))
+        self.assertIn(("gemini", model), obs.message_samples(group, runs))
+        group.append(dict(group[-1], model="Another model"))
+        sample = obs.message_samples(group, runs)
+        self.assertNotIn(("gemini", model), sample)
+        self.assertEqual(sample["gemini", None][0], 10)
+        group[-1]["known_price"] = False
+        self.assertFalse(obs.message_samples(group, runs))
+
+    def test_highlights_require_multiple_days_and_directions(self):
+        sample = dict(days=[2, 2], chats=[3, 3], groups=3, agreeing=2, old=100, new=75)
+        self.assertEqual(list(obs.signals({"Speed": sample})), [("Speed", "-25%")])
+        for adjustment in (dict(days=[1, 2]), dict(chats=[2, 4]), dict(agreeing=1), dict(new=85)):
+            self.assertFalse(list(obs.signals({"Speed": dict(sample, **adjustment)})))
+
+    def test_rank_by_active_calls_and_fill_from_lifetime(self):
+        now = 2*insights.WEEK
+        reset = datetime.fromtimestamp(now+insights.WEEK-15).isoformat()
+        live = dict(ok=True, pools=[dict(pool="gemini", rem_weekly=.9, reset_weekly_iso=reset)])
+        calls = [dict(call(i, i), model=m) for i, m in enumerate("AAAAABBBCC")]
+        calls += [dict(call(now-i, i), model="New") for i in range(2)]
+        periods = insights.usage_periods(calls, now, live, [], tracker.agg, tracker.CAPS)[0]
+        data = obs.build(calls, {}, {}, periods, [], now, "1", "rates")
+        self.assertEqual(list(data["profiles"]), ["New", "A", "B"])
+        self.assertIn("no linked step records", views.activity_panel(data["activity"]["gemini", "weekly"]))
+        self.assertIn("No recorded steps", views.activity_panel(obs.activity([], [], set())))
+
+    def test_repeated_day_in_journal_updates_counts(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(records, "ROOT", Path(tmp)):
+            for n in (1, 3):
+                data = dict(alerts=[], timeline=[("2026-01-02", "Experiments", f"Model · {n} changes")])
+                obs.journal(data, 100, save=True)
+            self.assertEqual(data["timeline"], [("2026-01-02", "Experiments", "Model · 3 changes")])
+
+    def test_unmatched_cycles_and_missing_data_suppress_alerts(self):
+        group = [call(100+i, i) for i in range(30)]
+        periods = insights.usage_periods(group, 200, None, [], tracker.agg, tracker.CAPS, False)[0]
+        data = obs.build(group, {}, {}, periods, [], 200, "1", "rates")
+        self.assertFalse(data["alerts"])
+        self.assertIn("Comparisons are paused", views.changes(data))
+        self.assertNotIn("weekly", next(iter(data["investigations"].values())))
+        self.assertNotIn("Typical linked message", views.activity_panel(data["activity"]["lifetime"]))
