@@ -502,9 +502,7 @@ section > .banner,
 .kpi-tile-sub {
   font: 650 11.2px/1.3 var(--mono);
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: pretty;
 }
 .kpi-tile.tone-mint { --tile-bg: var(--tint-mint); }
 .kpi-tile.tone-amber { --tile-bg: var(--tint-sun); }
@@ -947,6 +945,7 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
   vertical-align: 1px;
   white-space: nowrap;
 }
+.explain-tags .tag { white-space: normal; max-width: 100%; }
 .tag-g { background: var(--tint-mint); color: var(--txt-mint); }
 .tag-p { background: var(--tint-lav); color: var(--txt-lav); }
 .tag-est { background: var(--tint-pink); color: var(--txt-pink); }
@@ -1317,7 +1316,7 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
 .ledger-day span { display: block; font-size: 9.8px; color: var(--muted); }
 .ledger-mid { min-width: 0; }
 .ledger-mid .stack-bar { margin: 0 0 3px; height: 9px; border-width: 1.6px; background: var(--surface); }
-.ledger-split { font-size: 9.8px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ledger-split { font-size: 10.5px; color: var(--muted); }
 .ledger-amt { text-align: right; white-space: nowrap; }
 .ledger-amt strong { display: block; font-size: 13px; font-weight: 900; color: var(--ink); }
 .ledger-amt .saved-tag {
@@ -1465,35 +1464,32 @@ code {
 @media (max-width: 760px) {
   .grid-2, .wk-grid, .overview-grid, .stab-grid, .reuse-pair { grid-template-columns: minmax(0, 1fr); }
 
-  /* Single-row touch-scrollable Neobrutalist tab rail on phones */
+  /* Keep every destination visible, including the selected tab. */
   nav.tabs { padding: 5px 0 8px; }
   .tabs-rail {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 5px;
-    padding: 5px;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    scroll-snap-type: x proximity;
+    grid-template-columns: 1.35fr 1fr 1.1fr 1.8fr 1fr;
+    gap: 3px;
+    padding: 4px;
   }
-  .tabs-rail::-webkit-scrollbar { display: none; }
   nav.tabs label {
-    flex: 0 0 auto;
-    padding: 6px 11px;
-    min-height: 36px;
-    font-size: 12px;
-    scroll-snap-align: start;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 0;
+    min-height: 46px;
+    font-size: clamp(10px, 3vw, 12px);
+    line-height: 1.15;
   }
-  nav.tabs svg { width: 14px; height: 14px; }
+  nav.tabs svg { width: 17px; height: 17px; }
   .card { padding: 14px; }
 }
 @media (max-width: 480px) {
+  .tabs-rail { grid-template-columns: 1.35fr 1fr 1.1fr 1fr 1fr; }
+  .tab-suffix { display: none; }
   header.hero { padding: 11px 12px; gap: 9px 10px; }
   header.hero::before { width: 52px; height: 12px; top: -7px; left: 16px; }
   .hero-art { width: 46px; height: 46px; }
-  .hero-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
-  .adv-btn, .all-btn, .theme-btn { padding: 0 9px; font-size: 11px; height: 34px; }
+  .hero-actions { width: 100%; flex-wrap: wrap; }
+  .adv-btn, .all-btn, .theme-btn { flex: 1 0 auto; padding: 0 6px; font-size: 11px; height: 42px; }
   .stab-stats { grid-template-columns: 1fr; }
   .pill { white-space: normal; max-width: 100%; line-height: 1.25; }
   .kpi-val { font-size: clamp(20px, 5.4vw, 25px); }
@@ -1502,7 +1498,8 @@ code {
   .cache-hero, .mix-hero { grid-template-columns: 1fr; justify-items: center; }
   .cache-bars, .mix-ranks { width: 100%; }
   .banner-sub { margin-left: 0; }
-  .ledger-row { grid-template-columns: 74px minmax(0, 1fr) auto; gap: 6px 8px; padding: 6px 8px; }
+  .ledger-row { grid-template-columns: 1fr auto; gap: 6px 8px; padding: 6px 8px; }
+  .ledger-mid { grid-column: 1 / -1; order: 3; }
   .burst-strip { gap: 5px; }
   .burst-chip strong { font-size: 15px; }
 }
@@ -1514,8 +1511,6 @@ code {
 @media (max-width: 350px) {
   .shift-metrics { grid-template-columns: 1fr; }
   .kpi-tile-sub { font-size: 10.2px; }
-  .ledger-row { grid-template-columns: 1fr auto; }
-  .ledger-mid { grid-column: 1 / -1; order: 3; }
 }
 
 @media print {

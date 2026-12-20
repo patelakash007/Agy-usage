@@ -103,13 +103,17 @@ def _fmt_rate(r):
 
 def header(plan, updated, metadata):
     art = (HERE / "mascot.svg").read_text()
+    tabs = tuple(zip(TAB_IDS, NAV_LABELS))
     radios = "".join(
-        f'<input type="radio" name="tab" id="{tid}" class="sr-only"{" checked" if i == 0 else ""}>'
-        for i, tid in enumerate(TAB_IDS + ("t-advanced", "t-all"))
+        f'<input type="radio" name="tab" id="{tid}" class="sr-only" '
+        f'aria-label="{name}"{" checked" if tid == "t-overview" else ""}>'
+        for tid, name in tabs + (("t-advanced", "Advanced"), ("t-all", "All"))
     )
+    # Keep the radio's full accessible name when the phone label is shortened.
+    labels = {"Performance": 'Perf<span class="tab-suffix">ormance</span>'}
     nav = "".join(
-        f'<label for="{tid}">{icon(name)}<span>{name}</span></label>'
-        for tid, name in zip(TAB_IDS, NAV_LABELS)
+        f'<label for="{tid}">{icon(name)}<span>{labels.get(name, name)}</span></label>'
+        for tid, name in tabs
     )
     return f"""<style>{(HERE / 'style.css').read_text()}</style></head><body>
 <input type="checkbox" id="theme-flip" class="sr-only">
