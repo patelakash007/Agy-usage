@@ -1,5 +1,6 @@
 """Aggregate-only analysis for the local CLI report."""
 import json
+from bisect import bisect_left, bisect_right
 import re
 import statistics
 from collections import defaultdict
@@ -406,7 +407,7 @@ def model_tables(agg, prior, recent, complete, by_model, step_stats=None):
                 x, y = per(a, field), per(b, field)
                 if x and abs(y/x-1) >= .25:
                     highlights.append((abs(b["cost"]-a["cost"]), f'{name} averaged {change(x,y)} '
-                                       f'{label} per call versus the previous week '
+                                       f'{label} per call versus the same point in the previous observed cycle '
                                        f'({a["calls"]} → {b["calls"]} calls).'))
     shift.sort(key=lambda row: -row[2]["calls"])
     return shift, [t for _, t in sorted(highlights, reverse=True)]
@@ -492,7 +493,7 @@ def _build_chat_fit(pool, chats, caps):
     return dict(pool=pool, pool_label=label, chat_count=len(chats), cap_5h=c5, cap_weekly=cw, tiers=tiers)
 
 
-def chat_fit_stats(calls, caps, pool=None):
+def chat_fit_stats(calls, caps, pool=None, short_ends=None):
     """Estimate how many typical, heavy, and biggest chats fit in 5h & weekly caps.
 
     Defaults to whichever pool has the most qualifying multi-turn chat calls (no pool lock-in),
@@ -519,7 +520,12 @@ def chat_fit_stats(calls, caps, pool=None):
             if tot <= 0:
                 continue
             dated = sorted((c for c in grp if c.get("timed")), key=lambda c: c["ts"])
-            peak_5h = peak_value(dated, 5 * 3600)[0] if dated else tot
+            if short_ends is not None:
+                peak_5h = chat_quota_peak(dated, short_ends.get(p, ()))
+                if not peak_5h or len(dated) != len(grp):
+                    continue
+            else:
+                peak_5h = peak_value(dated, 5 * 3600)[0] if dated else tot
             if peak_5h <= 0:
                 peak_5h = tot
             chats.append((tot, peak_5h))
@@ -536,7 +542,7 @@ def chat_fit_stats(calls, caps, pool=None):
     return primary
 
 
-def top_chats_data(calls, caps, limit=5):
+def top_chats_data(calls, caps, limit=5, short_ends=None):
     """Anonymous leaderboard of heaviest main chats (zero titles or IDs stored)."""
     by_cid = defaultdict(list)
     for c in calls:
@@ -557,10 +563,13 @@ def top_chats_data(calls, caps, limit=5):
         for p in sorted({c["pool"] for c in cs if c.get("pool") in ("gemini", "3p")}):
             p_cost = sum(c["cost"] for c in cs if c["pool"] == p)
             p_dated = [c for c in dated if c["pool"] == p]
-            p_peak, _ = peak_value(p_dated, 18000)
+            if short_ends is None:
+                p_peak, _ = peak_value(p_dated, 18000)
+            else:
+                p_peak = chat_quota_peak(p_dated, short_ends.get(p, ()))
             p_cap = caps.get(p + "_5h", 0.0)
             p_pct = (p_peak / p_cap * 100.0) if (p_dated and p_cap > 0) else 0.0
-            pool_candidates.append((p_pct, p_cost, p, p_peak, bool(p_dated)))
+            pool_candidates.append((p_pct, p_cost, p, p_peak, bool(p_peak)))
         if pool_candidates:
             pct_5h, _, pool, peak, has_dated = max(pool_candidates, key=lambda x: (x[0], x[1]))
         else:
@@ -936,7 +945,7 @@ def allowance_comparisons(calls, prior, recent, complete, agg, caps):
         group = [c for c in calls if c["pool"] == key]
         if not group or min(short, week) <= 0:
             continue
-        budgets = (short, week, week * 30 / 7)
+        budgets = (short, week)
         models = defaultdict(list)
         for c in group:
             models[c["model"]].append(c)
@@ -1122,10 +1131,9 @@ def cache_panel(calls, stats, agg):
 
 
 def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0):
-    lines = [f'Your 30-day pace is ${pace:.2f} at API rates ({pace/plan_cost:.1f}× the ${plan_cost:g}/mo reference plan).']
-    lines.append(f'Retained local usage (${stats["cost"]:.2f}) equals {stats["cost"]/plan_cost:.1f} months of a ${plan_cost:g} plan at API rates.')
-    if paid:
-        lines.append(f'Against your ₹{paid:g} bill (at ₹{fx:g}/USD), that pace is {pace*fx/paid:.1f}× what you pay.')
+    lines = [f'Lifetime API value on this device · ${stats["cost"]:,.2f}']
+    if paid and paid > 0:
+        lines.append(f'At ₹{fx:g}/USD, lifetime API value is about ₹{stats["cost"]*fx:,.0f}.')
     if stats["total"] and stats["cost"]:
         output = stats["cost_thinking"]+stats["cost_visible"]
         lines.append(f'Output + thinking is just {stats["out"]/stats["total"]:.2%} of your tokens, but {output/stats["cost"]:.1%} of estimated cost.')
@@ -1461,10 +1469,10 @@ def spending_spikes(days, calls, daily_budget=None, today_excluded=False):
 def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True):
     """Plain-English explanation of what changed week over week, why, and what it means for quota."""
     if not complete:
-        return dict(complete=False, headline="Two full weeks of local history are needed to explain week-over-week changes.", pools=[])
+        return dict(complete=False, headline="Waiting for a current reset and a previous weekly cycle with dated records.", pools=[])
     tot_a, tot_b = agg(prior), agg(recent)
     if not tot_a["calls"] and not tot_b["calls"]:
-        return dict(complete=True, headline="No recorded calls in the last two weeks.", pools=[])
+        return dict(complete=True, headline="No recorded calls in the matched periods.", pools=[])
 
     pools = []
     for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
@@ -1515,11 +1523,11 @@ def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True
 
         if cap_wk > 0:
             if cap_pct > 100.0:
-                meaning = f'Last 7 days (${b["cost"]:.2f}) exceeded the ${cap_wk:g}/wk reference ({cap_pct:.0f}%). A rolling week can cross a reset.'
+                meaning = f'Local API value so far (${b["cost"]:.2f}) exceeded the ${cap_wk:g}/wk reference ({cap_pct:.0f}%).'
             elif cap_pct >= 80.0:
-                meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference — running near weekly capacity.'
+                meaning = f'Local API value so far equals {cap_pct:.0f}% of the ${cap_wk:g}/wk reference — running near weekly capacity.'
             else:
-                meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference.'
+                meaning = f'Local API value so far equals {cap_pct:.0f}% of the ${cap_wk:g}/wk reference.'
         else:
             meaning = ""
         pools.append(dict(
@@ -1537,13 +1545,13 @@ def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True
     if tot_a["cost"] > 0:
         tot_chg = (tot_b["cost"] / tot_a["cost"] - 1.0) * 100.0
         if abs(tot_chg) < 5:
-            headline = f'Total 7-day API value stayed steady (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
+            headline = f'API value across matched pools stayed steady (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
         elif tot_chg > 0:
-            headline = f'Total 7-day API value rose {tot_chg:+.0f}% (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
+            headline = f'API value across matched pools rose {tot_chg:+.0f}% (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
         else:
-            headline = f'Total 7-day API value fell {tot_chg:+.0f}% (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
+            headline = f'API value across matched pools fell {tot_chg:+.0f}% (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
     else:
-        headline = f'Last 7 days totaled ${tot_b["cost"]:.2f} (no spend in prior 7 days).'
+        headline = f'Matched pools totaled ${tot_b["cost"]:.2f} (no earlier calls).'
     return dict(complete=True, headline=headline, total_prior=tot_a, total_recent=tot_b, pools=pools)
 
 
@@ -1589,7 +1597,6 @@ def model_tradeoffs(calls, by_model, recent, caps, now):
     anchor_rates = m_rates.get(anchor_name, (0, 0, 0))
     anchor_tps = statistics.median(m_speed[anchor_name]) if len(m_speed[anchor_name]) >= 10 else None
     anchor_ttft = statistics.median(m_wait[anchor_name]) if len(m_wait[anchor_name]) >= 10 else None
-    full_week = bool(calls and calls[0]["ts"] <= now - WEEK)
     cap_wk = float(caps.get(dom_pool + "_weekly", 0.0))
 
     alts = []
@@ -1608,7 +1615,7 @@ def model_tradeoffs(calls, by_model, recent, caps, now):
         est_wk_save = None
         est_wk_cap_pct = None
         shift_calls = 0
-        if full_week and recent_anchor_calls >= 20 and cap_wk > 0:
+        if recent_anchor_calls >= 20 and cap_wk > 0:
             shift_calls = max(1, round(recent_anchor_calls * 0.25))
             est_wk_save = shift_calls * (anchor_avg - alt_avg)
             est_wk_cap_pct = est_wk_save / cap_wk * 100.0
@@ -1730,7 +1737,7 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
     # 2. Usage change & spikes
     if week_explain and week_explain.get("complete") and week_explain.get("pools"):
         top_pool = max(week_explain["pools"], key=lambda x: x["recent"]["cost"])
-        bullets.append(("Usage", top_pool["sentence"]))
+        bullets.append(("Usage", "Weekly quota vs. the previous recorded cycle at the same point · " + top_pool["sentence"]))
     elif stats and stats.get("calls"):
         bullets.append(("Usage", f'Recorded {stats["calls"]:,} calls totaling ${stats["cost"]:,.2f} API-equivalent value ({stats["cache_hit_pct"]:.1f}% cached).'))
     else:
@@ -1752,7 +1759,7 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
         if alt.get("est_wk_save") and alt["est_wk_save"] >= 2.0:
             actions.append(
                 f'To stretch {tradeoffs["pool_label"]} quota, start routine chats on {alt["model"]} '
-                f'(shifting 25% of {tradeoffs["anchor"]} calls saves ~${alt["est_wk_save"]:.0f}/wk est.).'
+                f'(shifting 25% of {tradeoffs["anchor"]} calls saves ~${alt["est_wk_save"]:.0f} this cycle so far, est.).'
             )
     if len(actions) < 2 and switch_impact and switch_impact.get("ready") and switch_impact["est_extra_usd"] >= 1.0 and switch_impact["hit_drop_pts"] >= 20:
         actions.append("Pick your model at the start of a chat instead of switching mid-conversation to keep prompt caching warm.")
@@ -1770,18 +1777,139 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
     return dict(bullets=bullets[:3], actions=actions[:2])
 
 
+QUOTA_LENGTHS = {"5h": 18000, "weekly": WEEK}
+
+
+def quota_windows(now, live, history):
+    """Match each live reset with earlier, non-overlapping observations for its pool."""
+    readings = {p["pool"]: p for p in live["pools"]} if live and live.get("ok") else {}
+    observed = defaultdict(set)
+    for row in history:
+        stamp = _parse_iso_ts(row.get("timestamp_local"))
+        if stamp is None or stamp > now or row.get("quality") == "partial":
+            continue
+        for key in ("gemini", "3p"):
+            for kind, duration in QUOTA_LENGTHS.items():
+                end = _parse_iso_ts(row.get(f"{key}_{kind}_reset"))
+                if end and end - duration <= stamp < end <= now:
+                    observed[key, kind].add(end)
+
+    windows = {}
+    for key in ("gemini", "3p"):
+        reading = readings.get(key, {})
+        for kind, duration in QUOTA_LENGTHS.items():
+            raw = reading.get(f"reset_{kind}_iso")
+            end = _parse_iso_ts(raw)
+            rem = reading.get("rem_" + kind)
+            active = rem is not None and end is not None and end - duration <= now < end
+            ends = sorted(e for e in observed[key, kind] if not active or e <= end - duration)
+            window = windows[key, kind] = dict(left=rem, idle=rem == 1 and not raw, ends=ends)
+            if active:
+                window.update(start=end-duration, end=end)
+                if ends:
+                    window.update(old_start=ends[-1]-duration, old_stop=ends[-1]-(end-now))
+    return windows
+
+
+def usage_periods(calls, now, live, history, agg, caps, history_ok=True):
+    """Use local midnight for Day and reset-derived, per-pool intervals for quotas."""
+    midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    timed = [c for c in calls if c.get("timed") and c["ts"] <= now]
+    periods = dict(day=agg([c for c in timed if c["ts"] >= midnight]), lifetime=agg(calls),
+                   excluded=len(calls)-len(timed), history_ok=history_ok, pools=[])
+    windows = quota_windows(now, live, history)
+    prior, matched, current, peaks = [], [], [], []
+    short_ends = {}
+    for key in ("gemini", "3p"):
+        group = sorted((c for c in timed if c["pool"] == key), key=lambda c: c["ts"])
+        times = [c["ts"] for c in group]
+        pool = dict(key=key, name=_pool_label(key))
+        periods["pools"].append(pool)
+        for kind, duration in QUOTA_LENGTHS.items():
+            window = pool[kind] = windows[key, kind]
+            ends = window.pop("ends")
+            if kind == "5h":
+                short_ends[key] = ends + ([window["end"]] if "end" in window else [])
+            cap = caps.get(key + "_" + kind, 0)
+            if ends and cap > 0 and history_ok:
+                best = 0
+                for stop in ends:
+                    batch = group[bisect_left(times, stop-duration):bisect_left(times, stop)]
+                    value = sum(c["cost"] for c in batch)
+                    if value > best and all(c.get("known_price") for c in batch):
+                        best, best_end = value, stop
+                if best:
+                    peaks.append(dict(name=pool["name"], period="5 hours" if kind == "5h" else "Weekly",
+                                      cost=best, cap=cap, end=datetime.fromtimestamp(best_end).strftime("%d %b %Y %H:%M")))
+            if "start" not in window:
+                continue
+            batch = group[bisect_left(times, window["start"]):]
+            window.update(stats=agg(batch), priced=all(c.get("known_price") for c in batch))
+            if kind == "weekly":
+                current.extend(batch)
+            if not history_ok or "old_start" not in window or not times or times[0] > window["old_start"]:
+                continue
+            before = group[bisect_left(times, window["old_start"]):bisect_right(times, window["old_stop"])]
+            window["previous"] = agg(before)
+            if kind == "weekly":
+                prior.extend(before)
+                matched.extend(batch)
+    return periods, prior, matched, current, peaks, short_ends
+
+
+def quota_model_fit(by_model, periods, caps):
+    """Price the calls so far in each independent quota using a model's average."""
+    pools = {p["key"]: p for p in periods["pools"]}
+    entries = {}
+    for name, stats in by_model:
+        key = stats["pool"]
+        if key not in pools or not stats["known_price"] or stats["calls"] < 10:
+            continue
+        shares = []
+        for kind in ("5h", "weekly"):
+            cap = caps.get(key + "_" + kind, 0)
+            usage = pools[key][kind].get("stats")
+            shares.append(usage["calls"] * per(stats, "cost") / cap if usage and cap else None)
+        short, week = shares
+        if not any(shares):
+            continue
+        peak = max(short or 0, week or 0)
+        verdict = "Over reference" if peak > 1 else "Near reference" if peak >= .85 else "Within reference"
+        entries[name] = dict(model=name, calls=stats["calls"], peak_5h=short, last_wk=week, verdict=verdict)
+    top = [e for e in entries.values() if None not in (e["peak_5h"], e["last_wk"])]
+    return dict(by_name=entries, top=sorted(top, key=lambda e: -e["calls"])[:3])
+
+
+def chat_quota_peak(group, ends):
+    totals = defaultdict(float)
+    for c in group:
+        idx = bisect_right(ends, c["ts"])
+        if idx < len(ends) and ends[idx] - 18000 <= c["ts"]:
+            totals[idx] += c["cost"]
+    return max(totals.values(), default=0)
+
+
 def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None, plan_cost=20.0,
-            live_quota=None, today_excluded=False, daily_budget=None, stability=None, history_ok=True):
+            live_quota=None, today_excluded=False, daily_budget=None, stability=None, history_ok=True, history=()):
     stats = agg(calls)
-    prior, recent, complete, summary, _ = weekly(calls, now, agg)
-    week_viz = weekly_summary(calls, now, agg, prior=prior, recent=recent, complete=complete)
-    dated_history = any(c.get("timed") and c["ts"] <= now - 2 * WEEK for c in calls)
-    week_explain = weekly_explanations(prior, recent, complete, agg, caps, explain_cost=history_ok and dated_history)
-    overview = overview_week(calls, prior, recent, now, caps, agg)
-    overview["history_ok"] = history_ok
+    periods, prior, matched, recent, peaks, short_ends = usage_periods(
+        calls, now, live_quota, history, agg, caps, history_ok)
+    complete = bool(prior or matched)
+    week_viz = weekly_summary(calls, now, agg, prior=prior, recent=matched, complete=complete)
+    week_explain = weekly_explanations(prior, matched, complete, agg, caps)
+    summary = ["Weekly quota at the same point · " + p["sentence"] for p in week_explain["pools"]]
+    fit = []
+    for pool in periods["pools"]:
+        short, weekly = pool["5h"], pool["weekly"]
+        key = pool["key"]
+        if (short.get("priced") and weekly.get("priced")
+                and min(caps[key+"_5h"], caps[key+"_weekly"]) > 0):
+            fit.append(dict(name=pool["name"], burst=short["stats"]["cost"], cost=weekly["stats"]["cost"],
+                            short=caps[key+"_5h"], weekly=caps[key+"_weekly"]))
+    overview = dict(today=periods["day"], history_ok=history_ok, pools=fit, full_week=bool(fit))
     spikes = spending_spikes(days, calls, daily_budget=daily_budget, today_excluded=today_excluded)
-    chat_fit = chat_fit_stats(calls, caps)
-    top_chats = top_chats_data(calls, caps)
+    chat_fit = chat_fit_stats(calls, caps, short_ends=short_ends)
+    top_chats = top_chats_data(calls, caps, short_ends=short_ends)
     sub_split = subagent_split_data(calls)
     ctx_depth = context_depth_data(calls)
     speed = speed_stats(calls)
@@ -1790,11 +1918,12 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     cache_gaps = cache_gap_stats(calls, agg)
     switch_impact = switch_impact_stats(calls, agg)
     tradeoffs = model_tradeoffs(calls, by_model, recent, caps, now)
-    wl_models = workload_models(calls, days, caps, by_model, recent, now)
-    score, simulations = workload(calls, days, caps, by_model, recent, now)
-    model_changes, shifts = model_tables(agg, prior, recent, complete, by_model, step_stats)
+    wl_models = quota_model_fit(by_model, periods, caps) if history_ok else {}
+    simulations = [f'{name} · {s["calls"]:,} lifetime calls' for name, s in
+                   sorted(by_model, key=lambda item: -item[1]["calls"])[:3]]
+    model_changes, shifts = model_tables(agg, prior, matched, complete, by_model, step_stats)
     cache, reuse = cache_panel(calls, stats, agg)
-    value, worth = value_panel(days, stats, pace, caps, paid, fx, plan_cost=plan_cost)
+    value, worth = value_panel(days, stats, pace, caps, paid, fx)
     forecast = quota_forecast(live_quota, caps, now) if live_quota else None
     brief = overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, stability, by_model, stats)
     facts = summary + worth + reuse + simulations + shifts[:3]
@@ -1804,13 +1933,13 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         recent_by_model[c["model"]] += c["cost"]
 
     return dict(
-        score=score,
+        periods=periods,
         workload_models=wl_models,
         overview=overview,
         forecast=forecast,
         brief=brief,
         model_changes=model_changes,
-        peaks=usage_peaks(calls, caps),
+        peaks=peaks,
         week_viz=week_viz,
         week_explain=week_explain,
         spikes=spikes,
@@ -1818,7 +1947,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         switch_impact=switch_impact,
         chat_fit=chat_fit,
         top_chats=top_chats,
-        comparisons=allowance_comparisons(calls, prior, recent, dated_history, agg, caps) if history_ok else [],
+        comparisons=allowance_comparisons(calls, prior, recent, complete, agg, caps) if history_ok else [],
         sub_split=sub_split,
         ctx_depth=ctx_depth,
         speed=speed,

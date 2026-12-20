@@ -384,7 +384,7 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
     }
 
 
-def scan_all_calls(conv_meta, now=None):
+def scan_all_calls(conv_meta, now=None, windows=None):
     calls = []
     seen_resp = set()
     seen_unkeyed = Counter()
@@ -401,6 +401,13 @@ def scan_all_calls(conv_meta, now=None):
         "by_day": {},
         "by_model": {},
     }
+    # A step's model may only be identified later. Count against both pool
+    # windows now and retain the matching counts when its model is resolved.
+    intervals = []
+    for (pool, kind), window in (windows or {}).items():
+        if kind == "weekly" and "old_start" in window:
+            intervals.append((pool, "prior", window["old_start"], window["old_stop"]))
+            intervals.append((pool, "recent", window["start"], now))
     raw_by_enum = {}
     scan_diag = {
         "db_errors": 0,
@@ -480,10 +487,10 @@ def scan_all_calls(conv_meta, now=None):
                                 step_stats["tool_durs"].append(dur)
                             if step_eid and st_type in (15, 132):
                                 em = raw_by_enum.setdefault(step_eid, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
-                                if now is not None and ts and now - 2 * insights.WEEK < ts <= now:
-                                    period = "prior" if ts <= now - insights.WEEK else "recent"
-                                    bucket = em.setdefault(period, Counter())
-                                    bucket["turns" if st_type == 15 else "tools"] += 1
+                                for pool, period, start, stop in intervals:
+                                    if ts and start <= ts <= stop:
+                                        bucket = em.setdefault((pool, period), Counter())
+                                        bucket["turns" if st_type == 15 else "tools"] += 1
                                 if st_type == 15:
                                     em["turns"] += 1
                                 elif st_type == 132:
@@ -600,9 +607,10 @@ def scan_all_calls(conv_meta, now=None):
         dst["tools"] += em["tools"]
         dst["errors"] += em["errors"]
         dst["tool_durs"].extend(em["tool_durs"])
+        _, pool, _ = get_model_price_and_pool(lbl, slg)
         for period in ("prior", "recent"):
-            if period in em:
-                dst.setdefault(period, Counter()).update(em[period])
+            if (pool, period) in em:
+                dst.setdefault(period, Counter()).update(em[pool, period])
 
     # Capture real billed calls recorded only in steps.metadata (e.g. context compaction steps)
     for cid, is_sub, ts, rid, u_blob, timed in step_usage_candidates:
@@ -1240,7 +1248,7 @@ def render_html(
     diag_note = " · ".join(diag_bits)
 
     overview_html = dashboard.overview_view(analysis, stats_all, live_quota)
-    usage_html = dashboard.usage_view(
+    usage_html = dashboard.period_card(analysis.get("periods")) + dashboard.usage_view(
         day_items,
         daily_stats,
         analysis.get("spikes"),
@@ -1273,11 +1281,9 @@ def render_html(
         stability,
         CAPS,
         analysis.get("forecast"),
-        monthly_pace_usd,
-        monthly_pace_pools,
+        stats_all["cost"],
         paid_inr,
         fx,
-        PLAN_USD,
         changes,
         has_alert,
         saved_notices_html,
@@ -1341,7 +1347,7 @@ def refresh():
     parser = argparse.ArgumentParser(description="Antigravity CLI Usage & Quota Checker")
     parser.add_argument("--no-log", action="store_true", help="Do not append a row to history.csv")
     parser.add_argument("--changelog", action="store_true", help="Also fetch latest Antigravity CLI changelog headings")
-    parser.add_argument("--paid-inr", type=float, default=None, help="Optional: your personal monthly bill in INR to show custom value multiple")
+    parser.add_argument("--paid-inr", type=float, default=None, help="Optional: your bill in INR to show alongside lifetime API value")
     parser.add_argument("--inr-per-usd", type=float, default=85, help="INR conversion assumption for --paid-inr")
     args = parser.parse_args()
     if any(v is not None and (not math.isfinite(v) or v <= 0) for v in (args.inr_per_usd,args.paid_inr)):
@@ -1352,20 +1358,16 @@ def refresh():
     now_dt = datetime.now().astimezone()
     now_ts = now_dt.timestamp()
     conv_meta, meta_error = load_conversation_meta()
-    calls, db_count, scan_diag = scan_all_calls(conv_meta, now_ts)
+    history = load_history()
+    live_quota_ctx = _build_live_quota(quota, now_ts)
+    windows = insights.quota_windows(now_ts, live_quota_ctx, history)
+    calls, db_count, scan_diag = scan_all_calls(conv_meta, now_ts, windows)
 
     stats_all = agg(calls)
+    # Keep historical CSV fields comparable. Dashboard periods come from reset times.
     stats_5h = agg([c for c in calls if c["ts"] > now_ts - 5 * 3600])
     stats_7d = agg([c for c in calls if c["ts"] > now_ts - 7 * 86400])
     stats_30d = agg([c for c in calls if c["ts"] > now_ts - 30 * 86400])
-
-    first_ts = calls[0]["ts"] if calls else now_ts
-    span_days = min(30.0, max(1.0, (now_ts - first_ts) / 86400.0))
-    monthly_pace_usd = stats_30d["cost"] * (30.0 / span_days)
-    monthly_pace_pools = (
-        stats_30d["gemini_cost"] * (30.0 / span_days),
-        stats_30d["3p_cost"] * (30.0 / span_days),
-    )
 
     root_chats = len({c["cid"] for c in calls if not c["is_sub"]})
     sub_chats = len({c["cid"] for c in calls if c["is_sub"]})
@@ -1389,6 +1391,8 @@ def refresh():
     # Group by local day (avoid partial-day bias before 18:00 when today's spend is still a small stub)
     d_buckets = defaultdict(list)
     for c in calls:
+        if not c.get("timed") or c["ts"] > now_ts:
+            continue
         day = datetime.fromtimestamp(c["ts"], tz=timezone.utc).astimezone().strftime("%Y-%m-%d")
         d_buckets[day].append(c)
     by_day = {day: agg(dc) for day, dc in d_buckets.items()}
@@ -1471,7 +1475,6 @@ def refresh():
     }
 
     rate, rate_text = records.rates(CAPS, MODEL_PRICES, EXACT_SLUG_PRICES, MODEL_ENUM_FALLBACK)
-    history = load_history()
     prev = history[-1] if history else None
     scan_ok = bool(db_count and calls and not scan_diag["row_errors"] and not scan_diag["db_errors"])
     dropped = bool(prev and len(calls) < (_safe_float(prev.get("lifetime_calls")) or 0))
@@ -1522,18 +1525,24 @@ def refresh():
 
     points = list(records.comparisons(history, CAPS))
     stability = records.limit_stability(points, CAPS, rate_id=rate)
-    live_quota_ctx = _build_live_quota(quota, now_ts)
     active_budget_pools = [p for p in ("gemini", "3p") if CAPS[p + "_weekly"] > 0]
     daily_budget = sum(CAPS[p + "_weekly"] for p in active_budget_pools) / 7.0 if active_budget_pools else 0.0
     analysis = insights.analyze(
-        calls, by_day, by_model, now_ts, agg, CAPS, monthly_pace_usd,
+        calls, by_day, by_model, now_ts, agg, CAPS, None,
         args.paid_inr, args.inr_per_usd, step_stats=scan_diag.get("step_stats"),
         plan_cost=PLAN_USD, live_quota=live_quota_ctx, today_excluded=today_excluded,
-        daily_budget=daily_budget, stability=stability, history_ok=scan_ok and not dropped,
+        daily_budget=daily_budget, stability=stability, history_ok=scan_ok and not dropped, history=history,
     )
     if not scan_ok or dropped:
         analysis["summary"].insert(0, "Some records are missing. Interpret local comparisons cautiously.")
         analysis["facts"].insert(0, analysis["summary"][0])
+
+    periods = analysis["periods"]
+    usage_rows = [("Today from 12 AM", periods["day"])]
+    for pool in periods["pools"]:
+        for kind, label in (("5h", "5-hour quota"), ("weekly", "Weekly quota")):
+            if "stats" in pool[kind]:
+                usage_rows.append((pool["name"] + " · " + label + " so far (est.)", pool[kind]["stats"]))
 
     status_verdict = records.verdict(
         quota, has_alert, verified, points, CAPS, rate_id=rate,
@@ -1553,14 +1562,13 @@ def refresh():
 
     cache_mult = (stats_all["cost_uncached"] / stats_all["cost"]) if stats_all["cost"] else 1.0
     value_glance = (f"**Value & cache:** {fmt_num(stats_all['total'])} tokens · ${stats_all['cost']:,.2f} API value "
-                    f"(${monthly_pace_usd:,.0f}/mo pace = {monthly_pace_usd/PLAN_USD:.1f}× ${PLAN_USD:g} plan) · "
                     f"{stats_all['cache_hit_pct']:.1f}% cache saved ${stats_all['cache_saved']:,.2f} ({cache_mult:.1f}× budget stretch)")
     if args.paid_inr and args.paid_inr > 0:
-        value_glance += f" · {monthly_pace_usd * args.inr_per_usd / args.paid_inr:.1f}× ₹{args.paid_inr:g}"
+        value_glance += f" · Lifetime API value ~₹{stats_all['cost'] * args.inr_per_usd:,.0f}"
 
     top_models = analysis.get("simulations", [])[:2]
     model_glance = "**Most-used models:** " + (" | ".join(top_models) if top_models else "Not enough recent data yet.")
-    change_glance = "**What changed:** " + (analysis["summary"][0] if analysis["summary"] else "Waiting for two full weeks of history.")
+    change_glance = "**What changed:** " + (analysis["summary"][0] if analysis["summary"] else "Waiting for comparable weekly quota cycles.")
 
     glance = [
         f"**Status:** {v_title} — {v_detail}",
@@ -1578,7 +1586,7 @@ def refresh():
                          json.dumps(dict(reading=row, notes=changes), indent=2))
         records.findings(
             stamp, version, quota, stats_all,
-            [("Last 5 hours", stats_5h), ("Last 7 days", stats_7d), ("Last 30 days", stats_30d)],
+            usage_rows,
             first_day_str, history, changes, points, rate, CAPS, analysis["facts"],
             glance=glance,
             summary_lines=analysis["summary"] + analysis.get("shifts", []),
@@ -1590,7 +1598,7 @@ def refresh():
         version,
         quota,
         stats_all,
-        monthly_pace_usd,
+        None,
         root_chats,
         sub_chats,
         by_model,
@@ -1606,7 +1614,6 @@ def refresh():
         paid_inr=args.paid_inr,
         status_verdict=status_verdict,
         all_calls=calls,
-        monthly_pace_pools=monthly_pace_pools,
         stability=stability,
         rate_id=rate,
         db_count=db_count,
@@ -1632,7 +1639,9 @@ def refresh():
         print("Live quota: unavailable (skipped appending to history.csv)")
 
     print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% cache (saved ${stats_all['cache_saved']:,.2f}, {cache_mult:.1f}× stretch)")
-    print(f"Recent: 5h ${stats_5h['cost']:.2f} ({stats_5h['calls']} calls) | 7d ${stats_7d['cost']:.2f} ({stats_7d['calls']} calls) | 30d pace ${monthly_pace_usd:,.0f}/mo ({monthly_pace_usd/PLAN_USD:.1f}× ${PLAN_USD:g})")
+    for label, usage in usage_rows:
+        print(f"{label} · ${usage['cost']:.2f} ({usage['calls']} calls)")
+
 
     if analysis["summary"]:
         print("\nWhat changed:")

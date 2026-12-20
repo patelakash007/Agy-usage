@@ -1234,7 +1234,7 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
 /* Allowance comparisons and cache scenarios */
 .period {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
   max-width: 460px;
   margin: 12px auto;
@@ -1271,8 +1271,7 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
 .model-scope:not(:has(:checked)) ~ .research-grid .extra-model { display: none; }
 .window { display: none; border-radius: var(--r-sm); }
 .period:has(#period-0:checked) ~ .research-grid .window-0,
-.period:has(#period-1:checked) ~ .research-grid .window-1,
-.period:has(#period-2:checked) ~ .research-grid .window-2 { display: block; }
+.period:has(#period-1:checked) ~ .research-grid .window-1 { display: block; }
 .research-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
@@ -1646,4 +1645,15 @@ code {
     break-inside: avoid;
     box-shadow: none;
   }
+}
+
+.period-panel { display: none; }
+.period:has(#usage-day:checked) ~ .panel-day,
+.period:has(#usage-5h:checked) ~ .panel-5h,
+.period:has(#usage-weekly:checked) ~ .panel-weekly,
+.period:has(#usage-lifetime:checked) ~ .panel-lifetime { display: block; }
+.cycle-row { padding: 12px; background: var(--well); border-radius: var(--r-sm); }
+.period-value { font-size: 1.6rem; margin: 6px 0; }
+@media (min-width: 620px) {
+  .usage-periods .period { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 680px; }
 }

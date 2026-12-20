@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 import csv
 import tempfile
 import unittest
@@ -157,17 +158,53 @@ class AnalysisTests(unittest.TestCase):
         brief = insights.overview_brief(None, None, None, None, None, None, [], tracker.agg([]))
         self.assertIn("Refresh when connected", brief["actions"][0])
 
-    def test_partial_history_pauses_workload_and_weekly_breakdown(self):
-        now = 2 * insights.WEEK
-        calls = [self.call(0)] + [self.call(t) for t in range(1, 11)]
-        calls += [self.call(now - t, fresh=2000) for t in range(10, 0, -1)]
+    def test_midnight_and_independent_quota_boundaries(self):
+        start = datetime(2026, 12, 20).timestamp()
+        now = start + 3600
+        iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
+        live = dict(ok=True, pools=[
+            dict(pool="gemini", rem_5h=.6, reset_5h_iso=iso(now+17990),
+                 rem_weekly=.7, reset_weekly_iso=iso(start-1+insights.WEEK)),
+            dict(pool="3p", rem_5h=.8, reset_5h_iso=iso(now+17995), rem_weekly=1)])
+        calls = [self.call(t) for t in (start-2, start-1, start, now-11, now-10, now, now+1)]
+        calls += [dict(self.call(now), timed=False), dict(self.call(now-10), pool="3p")]
+        result = insights.usage_periods(calls, now, live, [], tracker.agg, tracker.CAPS)[0]
+        self.assertEqual(result["day"]["calls"], 5)
+        self.assertEqual(result["lifetime"]["calls"], 9)
+        gem, other = result["pools"]
+        self.assertEqual(gem["5h"]["stats"]["calls"], 2)
+        self.assertEqual(gem["weekly"]["stats"]["calls"], 5)
+        self.assertEqual(other["5h"]["stats"]["calls"], 0)
+        self.assertTrue(other["weekly"]["idle"])
+        self.assertNotIn("stats", other["weekly"])
+        self.assertEqual(insights.usage_periods(calls, start, None, [], tracker.agg, tracker.CAPS)[0]["day"]["calls"], 1)
+
+    def test_no_rolling_fallback(self):
+        for reset in ("", "invalid", "1970-01-01T00:01:00Z", "1970-01-02T00:00:00Z"):
+            for ok in (True, False):
+                live = dict(ok=ok, pools=[dict(pool="gemini", rem_5h=.3, reset_5h_iso=reset)])
+                result = insights.usage_periods([self.call(60)], 60, live, [], tracker.agg, tracker.CAPS)[0]
+                self.assertNotIn("stats", result["pools"][0]["5h"])
+                self.assertIn("No usable reset time", dashboard.period_card(result))
+
+    def test_weekly_matches_same_elapsed_time_and_pauses_on_partial_history(self):
+        start = 2 * insights.WEEK
+        now = start + 10
+        iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
+        calls = [self.call(t) for t in range(12)] + [self.call(start+t, fresh=2000) for t in range(11)]
+        live = dict(ok=True, pools=[dict(pool="gemini", name="Gemini", rem_weekly=.9,
+                                        reset_weekly_iso=iso(start+insights.WEEK))])
+        history = [dict(timestamp_local=iso(20), gemini_weekly_reset=iso(insights.WEEK))]
         for ok in (True, False):
             analysis = insights.analyze(calls, {}, [], now, tracker.agg, tracker.CAPS,
-                                        20, None, 85, history_ok=ok)
-            chart = analysis["week_explain"]["pools"][0]["bridge"]
-            self.assertEqual(bool(chart), ok)
+                                        20, None, 85, history_ok=ok, live_quota=live, history=history)
             self.assertEqual(bool(analysis["comparisons"]), ok)
-            self.assertEqual("Comparison paused" in dashboard.workload_fit_card(analysis["overview"]), not ok)
+            self.assertEqual(analysis["week_viz"]["complete"], ok)
+            if ok:
+                pool = analysis["week_explain"]["pools"][0]
+                self.assertTrue(pool["bridge"])
+                self.assertEqual(pool["prior"]["calls"], 11)
+                self.assertEqual(pool["recent"]["calls"], 11)
 
     def test_capacity_uses_separate_pool_budgets_and_single_model_chats(self):
         calls = [self.call(cid=f"private-{n // 2}") for n in range(10)]
@@ -177,7 +214,8 @@ class AnalysisTests(unittest.TestCase):
         for pool, sample in zip(pools, (calls, others)):
             key = pool["pool"]
             short, week = tracker.CAPS[key + "_5h"], tracker.CAPS[key + "_weekly"]
-            for w, budget in zip(pool["mix"]["windows"], (short, week, week * 30 / 7)):
+            self.assertEqual(len(pool["mix"]["windows"]), 2)
+            for w, budget in zip(pool["mix"]["windows"], (short, week)):
                 self.assertAlmostEqual(w["calls"], budget / sample[0]["cost"])
                 self.assertAlmostEqual(w["tokens"], w["calls"] * sample[0]["total"])
         self.assertAlmostEqual(pools[0]["models"][0]["windows"][1]["chats"],
@@ -264,9 +302,9 @@ class AnalysisTests(unittest.TestCase):
         analysis = insights.analyze(group, {}, by_model, 2*insights.WEEK, tracker.agg, tracker.CAPS, 20, 500, 85)
         ov_text = dashboard.overview_view(analysis, stats, {"ok": False, "pools": []})
         self.assertIn("&lt;top&gt;", ov_text)
-        pv_text = dashboard.plan_value_visual(tracker.CAPS, 20.0, paid_inr=500, fx=85, plan_cost=20.0)
-        self.assertIn("3.4×", pv_text)
-        self.assertIn("₹500/mo", pv_text)
+        pv_text = dashboard.plan_value_visual(tracker.CAPS, 20.0, paid_inr=500, fx=85)
+        self.assertIn("₹1,700", pv_text)
+        self.assertIn("₹500 per bill", pv_text)
 
     def test_overview_warning_is_visible_when_collapsed(self):
         view = dashboard.overview("banner-warn", "Offline", "Missing readings", "<li>Note</li>")
@@ -338,7 +376,9 @@ class AnalysisTests(unittest.TestCase):
                 db.execute("INSERT INTO steps VALUES(?,?,NULL,?)", (i, 132 if i==1 else 15, meta))
             db.commit()
             db.close()
-            _, _, diag = tracker.scan_all_calls({}, now)
+            windows = {("gemini", "weekly"): dict(start=now-insights.WEEK+1,
+                        old_start=now-2*insights.WEEK+1, old_stop=now-insights.WEEK)}
+            _, _, diag = tracker.scan_all_calls({}, now, windows)
             data = diag["step_stats"]["by_model"]["Model #1"]
             self.assertEqual(data["recent"], {"turns": 1, "tools": 1})
             self.assertEqual(data["prior"], {"turns": 1})
@@ -459,7 +499,7 @@ class AnalysisTests(unittest.TestCase):
 
     def test_empty_and_escaped(self):
         a=insights.analyze([],{},[],0,tracker.agg,tracker.CAPS,0,None,85)
-        self.assertIn("No observations",a["score"])
+        self.assertEqual(a["periods"]["day"]["calls"], 0)
         self.assertNotIn("<script>",insights.table(["Name"],[["<script>"]]))
 
 
@@ -802,7 +842,7 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIsNone(insights.cache_upside_data([], tracker.agg([])))
         self.assertEqual(dashboard.chat_fit_visual(None), "")
         self.assertIn("first recorded calls", dashboard.cache_efficiency_card(tracker.agg([]), None, [], None))
-        self.assertIn("Two full weeks", dashboard.weekly_visual(insights.weekly_summary([], 0, tracker.agg)))
+        self.assertIn("Waiting for a live weekly reset", dashboard.weekly_visual(insights.weekly_summary([], 0, tracker.agg)))
 
     def test_v02_edge_cases(self):
         import dashboard
@@ -1087,29 +1127,12 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("Model 0", [m["model"] for m in sp_many["models"]])
         self.assertEqual(len(sp_many["models"]), 8)
 
-    def test_v081_plan_value_and_subsidy(self):
-        import dashboard
-        html = dashboard.plan_value_visual(
-            tracker.CAPS, 400.0, monthly_pace_pools=(382.0, 18.0), paid_inr=489, fx=85, plan_cost=20.0
-        )
-        self.assertIn("Observed allowances &amp; remaining headroom", html)
-        self.assertIn("~$32.22", html)
-        self.assertIn("~$124.45", html)
-        self.assertIn("~$533", html)
-        self.assertIn("20.0×", html)
-        self.assertIn("95% below public API cost", html)
-        self.assertIn("26.7×", html)
-        self.assertIn("₹489/mo", html)
-        self.assertIn("Gemini pool", html)
-        self.assertIn("Claude &amp; GPT pool", html)
-        self.assertNotIn("Yearly view", html)
-        self.assertNotIn("uncached work", html.lower())
-
-        # Edge cases: zero pace, below-plan pace, empty caps
-        zero_html = dashboard.plan_value_visual(tracker.CAPS, 0.0)
-        self.assertIn("waiting for local usage", zero_html)
-        low_html = dashboard.plan_value_visual(tracker.CAPS, 10.0)
-        self.assertIn("below $20/mo list price", low_html)
+    def test_plan_value_without_monthly_projection(self):
+        html = dashboard.plan_value_visual(tracker.CAPS, 400.0, paid_inr=489, fx=85)
+        for label in ("Gemini pool", "Claude &amp; GPT pool", "₹34,000", "₹489", "$400.00"):
+            self.assertIn(label, html)
+        self.assertNotIn("monthly", html.lower())
+        self.assertNotIn("30-day", html)
         self.assertEqual(dashboard.plan_value_visual(None, 0.0), "")
 
     def test_overview_live_quota_and_tokens(self):
@@ -1242,6 +1265,10 @@ class QuotaRegressionTests(unittest.TestCase):
         for sec in ("overview", "usage", "models", "performance", "limits", "advanced"):
             self.assertIn(f'id="{sec}"', doc)
         self.assertIn("Live quota", doc)
+        for label in ("Day", "5-hour quota", "Weekly quota", "Lifetime", "12 AM"):
+            self.assertIn(label, doc)
+        for label in ("Last 7 days", "Rolling 7d", "30 days", "30-day", "Monthly pace"):
+            self.assertNotIn(label, doc)
         self.assertIn("Plain-English summary", doc)
         self.assertIn("Video", doc)
 
@@ -1294,7 +1321,7 @@ class QuotaRegressionTests(unittest.TestCase):
 
         # 4. plan_value_visual handles a zero pool cap without dividing by zero
         zero_caps = dict(tracker.CAPS, **{"3p_5h": 0.0, "3p_weekly": 0.0})
-        pv = dashboard.plan_value_visual(zero_caps, 50.0, monthly_pace_pools=(40.0, 10.0))
+        pv = dashboard.plan_value_visual(zero_caps, 50.0)
         self.assertIn("Gemini pool", pv)
         self.assertNotIn("Claude &amp; GPT pool", pv)
 

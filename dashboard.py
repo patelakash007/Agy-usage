@@ -1,5 +1,6 @@
 """Self-contained, offline Color Sketchbook × Neobrutalism HTML for the usage report."""
 import math
+from datetime import datetime
 from html import escape
 from pathlib import Path
 
@@ -214,19 +215,10 @@ def _overview_kpi_strip(week, stats, live_quota, forecast):
     elif live_quota and not live_quota.get("ok"):
         tiles.append(_kpi_tile("tone-blue", "Safe daily budget", "Target", "—", "Needs live quota"))
 
-    # 3. Last 7 days spend
-    if week and week.get("totals", {}).get("calls"):
-        cur = week["totals"]
-        prior = week.get("before")
-        if prior and prior.get("cost", 0) > 0:
-            chg = cur["cost"] / prior["cost"] - 1
-            sub = f"{chg:+.1%} vs prior 7d"
-            tone = "tone-primary" if chg >= 0.40 else ("tone-mint" if chg <= -0.10 else "tone-blue")
-        else:
-            sub = f'{_fmt_tok(cur["total"])} · {cur["calls"]:,} calls'
-            tone = "tone-blue"
-        lbl = "Last 7 days" if week.get("full_week") else "History so far"
-        tiles.append(_kpi_tile(tone, lbl, "Usage", f'${cur["cost"]:,.2f}', sub))
+    if week and "today" in week:
+        cur = week["today"]
+        sub = f'From 12 AM · {cur["calls"]:,} calls'
+        tiles.append(_kpi_tile("tone-blue", "Today", "Usage", f'${cur["cost"]:,.2f}', sub))
 
     # 4. Cache efficiency
     if stats and stats.get("calls"):
@@ -401,12 +393,12 @@ def situation_brief_card(brief):
 
 
 def workload_fit_card(week):
-    """Compare a complete rolling week with both references, independently of live meters."""
+    """Compare local activity in active quota cycles with the full references."""
     if not week or not week.get("full_week"):
         return ""
     if week.get("excluded") or not week.get("history_ok", True):
         return ('<div class="card"><strong>Does your workload fit?</strong>'
-                '<p class="kpi-sub">Comparison paused until the last 7 days have complete, dated and priced records.</p></div>')
+                '<p class="kpi-sub">Comparison paused while local records are incomplete.</p></div>')
     tiles = []
     for pool in week["pools"]:
         burst, weekly = pool["burst"] / pool["short"], pool["cost"] / pool["weekly"]
@@ -430,7 +422,7 @@ def workload_fit_card(week):
             if abs(burst - weekly) < .01:
                 tip = "Both windows used a similar share of their allowance."
         bars = []
-        for name, share, cost in (("Busiest 5h", burst, pool["burst"]), ("Last 7 days", weekly, pool["cost"])):
+        for name, share, cost in (("5-hour quota", burst, pool["burst"]), ("Weekly quota", weekly, pool["cost"])):
             color = "primary" if share > 1 + 1e-9 else ("amber" if share >= .85 else "mint")
             bars.append(
                 f'<div class="row-between kpi-sub"><strong>{name}</strong><span>${cost:.2f} · <b>{share:.1%}</b></span></div>'
@@ -446,10 +438,10 @@ def workload_fit_card(week):
         return ""
     return (
         '<div class="card workload-fit"><div class="row-between"><strong>Does your workload fit?</strong>'
-        '<span class="pill pill-blue">Last 7 days</span></div>'
+        '<span class="pill pill-blue">Active quotas</span></div>'
         f'<div class="research-grid">{"".join(tiles)}</div>'
         '<p class="kpi-sub research-note">Phone usage at API prices vs. full reference allowances. '
-        'Rolling windows can cross resets. Remaining quota depends on the live meters.</p></div>'
+        'Starts are estimated from Google’s reset times. Check the live meters for remaining quota.</p></div>'
     )
 
 
@@ -552,12 +544,12 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
 
 
 def weekly_visual(week_viz):
-    """Side-by-side comparison of last 7 days vs prior 7 days with single-chat spike callout."""
+    """Compare the same elapsed time across two weekly quotas."""
     if not week_viz or not week_viz.get("complete"):
-        return '<p class="kpi-sub">Two full weeks of local history are needed to compare week-over-week changes.</p>'
+        return '<p class="kpi-sub">Waiting for a live weekly reset and enough dated records from an earlier cycle.</p>'
     pools = week_viz.get("pools") or []
     if not pools:
-        return '<p class="kpi-sub">No calls recorded in the last two weeks.</p>'
+        return '<p class="kpi-sub">No calls recorded in the matched periods.</p>'
     cards = []
     for item in pools:
         label = item["label"]
@@ -610,8 +602,8 @@ def weekly_visual(week_viz):
             f'<div class="row-between"><strong>{escape(label)}</strong>'
             f'<span class="pill {pill_cls}">{escape(pill_txt)}</span></div>'
             '<div class="wk-bars">'
-            f'{week_bar("Prior 7d", old_c, "bar-prior", impact["before"] if impact else 0)}'
-            f'{week_bar("Last 7d", new_c, bar_col, impact["after"] if impact else 0)}'
+            f'{week_bar("Earlier", old_c, "bar-prior", impact["before"] if impact else 0)}'
+            f'{week_bar("Now", new_c, bar_col, impact["after"] if impact else 0)}'
             "</div>"
             '<div class="wk-meta">'
             f'<span>Calls: <strong>{a["calls"]:,} → {b["calls"]:,}</strong></span>'
@@ -648,6 +640,73 @@ def weekly_cost_chart(bridge):
         f'<span class="tag">{signed(bridge["delta"])}</span></div>{"".join(rows)}'
         '<p class="kpi-sub">Estimated effects, applied from top to bottom. New and dropped models count '
         'toward model mix. Totals may differ by pennies after rounding.</p></div>'
+    )
+
+
+def period_card(periods):
+    if not periods:
+        return ""
+
+    def stamp(ts):
+        return datetime.fromtimestamp(ts).strftime("%d %b, %I:%M %p")
+
+    def totals(stats):
+        value = _fmt_usd(stats["cost"]) if stats["cost"] else "$0.00"
+        cache = f' · {stats["cache_hit_pct"]:.1f}% input reused' if stats["total_in"] else ""
+        return (
+            f'<div class="row-between"><b class="period-value">{value}</b>'
+            f'<strong>{_fmt_tok(stats["total"])} tokens</strong></div>'
+            f'<div class="kpi-sub">{stats["calls"]:,} calls · {stats["chats"]:,} chats{cache}</div>'
+        )
+
+    controls, panels = [], []
+    for key, label in (("day", "Day"), ("5h", "5-hour quota"), ("weekly", "Weekly quota"), ("lifetime", "Lifetime")):
+        controls.append(
+            f'<input class="sr-only" type="radio" name="usage-period" id="usage-{key}"'
+            f'{" checked" if key == "day" else ""}><label for="usage-{key}">{label}</label>')
+        if key in ("day", "lifetime"):
+            title = "Today from 12 AM local time" if key == "day" else "All calls saved on this device"
+            body = f'<strong>{title}</strong>{totals(periods[key])}'
+            for pool in periods["pools"]:
+                cost = periods[key][pool["key"] + "_cost"]
+                body += (f'<div class="row-between kpi-sub"><span>{escape(pool["name"])}</span>'
+                         f'<b>{_fmt_usd(cost) if cost else "$0.00"}</b></div>')
+        else:
+            rows = []
+            for pool in periods["pools"]:
+                win = pool[key]
+                left = f'{win["left"]:.1%} left' if win["left"] is not None else "Unavailable"
+                row = (f'<div class="row-between"><strong>{escape(pool["name"])}</strong>'
+                       f'<span class="pill pill-blue">{left}</span></div>')
+                if "stats" in win:
+                    row += (f'<div class="kpi-sub">Estimated start · {stamp(win["start"])}<br>'
+                            f'Resets · {stamp(win["end"])}</div>{totals(win["stats"])}')
+                    if "previous" in win:
+                        old = win["previous"]
+                        row += (f'<p class="kpi-sub">Previous recorded cycle at the same point · '
+                                f'${old["cost"]:.2f} from {old["calls"]:,} calls<br>'
+                                f'{stamp(win["old_start"])} – {stamp(win["old_stop"])}</p>')
+                    else:
+                        row += '<p class="kpi-sub">No earlier cycle with enough records to compare.</p>'
+                else:
+                    reason = "Full allowance. No active reset reported." if win["idle"] else "No usable reset time. Local usage for this cycle is unknown."
+                    row += f'<p class="kpi-sub">{reason}</p>'
+                rows.append(f'<div class="cycle-row">{row}</div>')
+            body = ('<p class="kpi-sub">Google reports the percentage left and the next reset. '
+                    'We count local calls from the estimated start up to this refresh. Times are local.</p>'
+                    f'<div class="research-grid">{"".join(rows)}</div>')
+        panels.append(f'<div class="period-panel panel-{key}">{body}</div>')
+    note = ""
+    if periods["excluded"]:
+        note += f' {periods["excluded"]:,} calls without a reliable time at refresh appear only in Lifetime here.'
+    if not periods["history_ok"]:
+        note += " Local history is incomplete. Comparisons are paused."
+    return (
+        '<div class="card usage-periods"><div class="row-between"><strong>What did I use?</strong>'
+        '<span class="pill pill-sun">On this device</span></div>'
+        f'<div class="period" role="group" aria-label="Usage period">{"".join(controls)}</div>'
+        f'{"".join(panels)}<p class="kpi-sub research-note">Dollar amounts estimate what this work '
+        f'would cost at public API prices. Your subscription is billed separately.{note}</p></div>'
     )
 
 
@@ -723,8 +782,8 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
     wk_headline = escape(week_explain.get("headline", "")) if week_explain else ""
     weekly_card = (
         '<div class="card">'
-        '<div class="row-between"><strong>Weekly comparison (prior 7d vs. last 7d)</strong>'
-        '<span class="pill pill-lav">Rolling 7d</span></div>'
+        '<div class="row-between"><strong>Weekly quota comparison</strong>'
+        '<span class="pill pill-lav">Same elapsed time</span></div>'
         f'{f"<p class=\"kpi-sub\" style=\"margin-bottom:10px\">{wk_headline}</p>" if wk_headline else ""}'
         f"{wk_bars_html}{explain_html}</div>"
     )
@@ -756,13 +815,13 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
         )
     extra_days = max(0, len(ordered_days) - len(recent_7))
     more_note = (
-        f'<p class="kpi-sub" style="margin-top:8px">Showing latest {len(recent_7)} days · {extra_days} earlier {"day" if extra_days == 1 else "days"} and all-time rolling peaks are in Advanced.</p>'
+        f'<p class="kpi-sub" style="margin-top:8px">{extra_days} earlier {"day" if extra_days == 1 else "days"} and recorded quota peaks are in Advanced.</p>'
         if extra_days > 0 else ""
     )
     ledger_card = (
         '<div class="card">'
         '<div class="row-between"><strong>Recent daily breakdown</strong>'
-        f'<span class="pill pill-mint">Last {len(recent_7)} {"day" if len(recent_7) == 1 else "days"}</span></div>'
+        '<span class="pill pill-mint">Local dates</span></div>'
         '<div class="legend" style="margin-top:6px">'
         '<span><span class="dot" style="background:var(--mint)"></span>Gemini</span>'
         '<span><span class="dot" style="background:var(--lav)"></span>Claude &amp; GPT</span></div>'
@@ -876,10 +935,10 @@ def model_tradeoffs_card(tradeoffs):
         if alt["est_wk_save"] is not None and alt["est_wk_cap_pct"] is not None:
             save_html = (
                 f'<div class="to-save"><strong>Est. savings (25% shift · {alt["shift_calls"]:,} calls/wk):</strong> '
-                f'~${alt["est_wk_save"]:.2f}/wk (~{alt["est_wk_cap_pct"]:.0f}% of {escape(tradeoffs["pool_label"])} weekly cap)</div>'
+                f'~${alt["est_wk_save"]:.2f} so far this cycle (~{alt["est_wk_cap_pct"]:.0f}% of {escape(tradeoffs["pool_label"])} weekly cap)</div>'
             )
         else:
-            save_html = '<div class="to-save">Need a full week of recent calls on your top model to estimate weekly savings.</div>'
+            save_html = '<div class="to-save">Need 20 calls on this model in the current weekly quota to estimate savings.</div>'
 
         cards.append(
             '<div class="tradeoff-card">'
@@ -911,7 +970,7 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
     pool_badge = '<span class="tag tag-g">Gemini</span>' if is_gem else '<span class="tag tag-p">Claude/GPT</span>'
     est_badge = "" if ms.get("known_price", True) else '<span class="tag tag-est">Est. rate</span>'
     c7 = recent_by_model.get(mname, 0.0)
-    c7_badge = f'<span class="tag">7d ${c7:.2f}</span>' if c7 >= 0.005 else ""
+    c7_badge = f'<span class="tag">Weekly quota ${c7:.2f}</span>' if c7 >= 0.005 else ""
 
     verdict_badge = ""
     wk_fit_s = "—"
@@ -929,7 +988,8 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
         verdict_badge = f'<span class="tag {v_short[1]}">{escape(v_short[0])}</span>'
         if wl_entry["last_wk"] is not None:
             wk_fit_s = f'{wl_entry["last_wk"]:.0%}'
-        p5_fit_s = f'{wl_entry["peak_5h"]:.0%}'
+        if wl_entry["peak_5h"] is not None:
+            p5_fit_s = f'{wl_entry["peak_5h"]:.0%}'
 
     rates = ms.get("rates")
     price_line = (
@@ -955,7 +1015,7 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
         f'<div><span>Avg/Call</span><b>${avg_cost:.4f}</b></div>'
         f'<div><span>Cache</span><b>{ms["cache_hit_pct"]:.1f}%</b></div>'
         f"<div><span>{out_lbl}</span><b>{out_val}</b></div>"
-        f"<div><span>Solo 7d</span><b>{wk_fit_s}</b></div>"
+        f"<div><span>Solo week</span><b>{wk_fit_s}</b></div>"
         f"<div><span>Solo 5h</span><b>{p5_fit_s}</b></div>"
         '</div>'
         f'<p class="kpi-sub model-tokens"><strong>{_fmt_tok(ms["total"])} tokens</strong> · '
@@ -983,25 +1043,19 @@ def active_models_card(by_model, total_cost, recent_by_model, wl_models):
             bar_w = min(last / 1.2, 1.0)
             rows.append(
                 f'<div class="row-between"><strong>{escape(entry["model"])}</strong>'
-                f'<span>{last:.0%} wk cap · {burst:.0%} peak 5h · <span class="muted-sm">{escape(entry["verdict"])}</span></span></div>'
+                f'<span>{last:.0%} wk cap · {burst:.0%} 5h quota · <span class="muted-sm">{escape(entry["verdict"])}</span></span></div>'
                 f'<div class="bar-wrap bar-cap"><div class="bar-fill" style="width:{bar_w:.1%};background:var(--{color})"></div>'
                 '<span class="cap-mark" title="100% weekly limit"></span></div>'
             )
         fit_bars = (
             '<div class="viz-box">'
-            '<div class="row-between"><strong>Workload suitability (if all recent calls ran on one model)</strong>'
+            '<div class="row-between"><strong>Workload suitability (if one model handled its pool’s calls so far)</strong>'
             '<span class="kpi-sub"><strong>┆ 100% weekly limit</strong></span></div>'
             f'{"".join(rows)}'
             '<p class="kpi-sub">Estimate at each model’s observed avg $/call; tasks and call counts vary.</p></div>'
         )
 
-    # Focus main deck on key active models (>=1% lifetime spend or >=$0.50 in last 7d, up to 8); full archive lives in Advanced
-    active = [
-        (m, ms) for m, ms in by_model
-        if (total_cost > 0 and ms["cost"] / total_cost >= 0.01) or recent_by_model.get(m, 0.0) >= 0.50
-    ][:8]
-    if not active:
-        active = list(by_model[:6])
+    active = sorted(by_model, key=lambda item: -item[1]["calls"])[:3]
     active_names = {m for m, _ in active}
     rest = [(m, ms) for m, ms in by_model if m not in active_names]
 
@@ -1014,7 +1068,7 @@ def active_models_card(by_model, total_cost, recent_by_model, wl_models):
         rest_cost = sum(ms["cost"] for _, ms in rest)
         rest_calls = sum(ms["calls"] for _, ms in rest)
         rest_note = (
-            f'<p class="kpi-sub" style="margin-top:10px">Plus <strong>{len(rest)}</strong> lightly used '
+            f'<p class="kpi-sub" style="margin-top:10px">Plus <strong>{len(rest)}</strong> other '
             f'{"model" if len(rest) == 1 else "models"} (${rest_cost:.2f} across {rest_calls:,} calls combined) — '
             "open <strong>Advanced</strong> for the full model archive.</p>"
         )
@@ -1022,9 +1076,9 @@ def active_models_card(by_model, total_cost, recent_by_model, wl_models):
         '<div class="card">'
         f"{fit_bars}"
         f'<div class="{"viz-sub" if fit_bars else "viz-box"}">'
-        '<div class="row-between"><strong>Active models · usage, pricing &amp; fit</strong>'
+        '<div class="row-between"><strong>Most used by lifetime calls</strong>'
         f'<span class="pill pill-sun">{len(active)} of {len(by_model)} {"model" if len(by_model) == 1 else "models"}</span></div>'
-        '<div class="kpi-sub">Public API list prices per 1M tokens (Fresh / Cache / Output+Thinking). Solo 7d &amp; 5h show est. cap share if used alone.</div>'
+        '<div class="kpi-sub">Public API list prices per 1M tokens (Fresh / Cache / Output+Thinking). Solo estimates use calls so far in each active quota.</div>'
         f'<div class="model-deck">{"".join(cards)}</div>{rest_note}</div></div>'
     )
 
@@ -1123,7 +1177,7 @@ def capacity_card(comparisons):
     controls = "".join(
         f'<input class="sr-only" type="radio" id="period-{i}" name="capacity-period"'
         f'{" checked" if i == 1 else ""}><label for="period-{i}">{label}</label>'
-        for i, label in enumerate(("5 hours", "Week", "30 days"))
+        for i, label in enumerate(("5-hour quota", "Weekly quota"))
     )
     return (
         '<div class="card capacity"><div class="row-between"><strong>How far does one allowance go?</strong>'
@@ -1133,7 +1187,7 @@ def capacity_card(comparisons):
         f'{scope}<div class="research-grid">{"".join(pools)}</div>'
         '<p class="kpi-sub research-note">Estimates use public API prices and at least 10 recorded calls. '
         'Chat counts use the median of at least 3 multi-turn chats on one model, excluding helper runs. '
-        '30 days scales the weekly reference by 30/7. Both quota windows still apply.</p></div>'
+        'Both quota windows still apply.</p></div>'
     )
 
 
@@ -1169,7 +1223,7 @@ def cache_comparison_card(comparisons):
         return ""
     return (
         '<div class="card"><div class="row-between"><strong>What if Google improved caching?</strong>'
-        '<span class="pill pill-blue">Last 7 days</span></div>'
+        '<span class="pill pill-blue">Weekly quota so far</span></div>'
         '<p class="kpi-sub">Same calls, models and output. Only input reuse changes.</p>'
         f'<div class="research-grid">{"".join(blocks)}</div>'
         '<p class="kpi-sub research-note">Optimistic estimate after a complete cache miss or model change in the same chat. '
@@ -1183,13 +1237,13 @@ def efficiency_note(s, comparisons):
         return ""
     ratio = s["ref_wk"] / s["ref_5h"]
     data = next((p.get("efficiency") for p in comparisons if p["pool"] == s["pool"]), None)
-    note = '<p class="kpi-sub">Need two full weeks with at least 10 priced calls each to compare.</p>'
+    note = '<p class="kpi-sub">Need 10 priced calls in each matched weekly period.</p>'
     if data:
         change = data["call_change"]
         direction = "more" if change > 0 else "fewer"
         result = (f'{abs(change):.1%} {direction} calls' if abs(change) >= .001 else "about as many calls")
         note = (
-            '<p class="kpi-sub">Previous 7 days → last 7 days</p>'
+            '<p class="kpi-sub">Weekly quota · previous cycle → now at the same point</p>'
             f'<p><strong>${data["old"]:.4f} → ${data["new"]:.4f}</strong> per call</p>'
             f'<p class="kpi-sub">Input cached {data["old_hit"]:.1f}% → {data["new_hit"]:.1f}%</p>'
             f'<p class="kpi-sub">At the same allowance, the newer workload would fit <strong>{result}</strong>. '
@@ -1547,7 +1601,6 @@ def limit_stability_card(stability, comparisons=()):
     blocks = []
     for s in stability:
         st_cls = "pill-primary" if s["level"] == "warn" else ("pill-mint" if s["level"] == "ok" else "pill-sun")
-        conf_cls = "tag-g" if s["confidence"] == "High" else ("tag-sun" if s["confidence"] == "Medium" else "")
         if s["med_5h_cur"] is not None:
             obs_lbl = f'~${s["med_5h_cur"]:.2f}/5h · ~${s["med_wk_cur"]:.2f}/wk'
             obs_sub = f'{s["cur_count"]} current'
@@ -1561,7 +1614,7 @@ def limit_stability_card(stability, comparisons=()):
             f'<div class="stab-card stab-{s["level"]}">'
             f'<div class="row-between"><strong>{escape(s["label"])}</strong>'
             f'<div class="mc-badges"><span class="pill {st_cls}">{escape(s["status"])}</span>'
-            f'<span class="tag {conf_cls}">{escape(s["confidence"])} confidence</span></div></div>'
+            '</div></div>'
             '<div class="stab-stats">'
             f'<div><span>Reference</span><b>${s["ref_5h"]:g}/5h · ${s["ref_wk"]:g}/wk</b></div>'
             f'<div><span>Observed med ({escape(obs_sub)})</span><b>{escape(obs_lbl)}</b></div>'
@@ -1575,27 +1628,21 @@ def limit_stability_card(stability, comparisons=()):
     hdr_pill = '<span class="pill pill-primary">Shift detected</span>' if overall_warn else '<span class="pill pill-mint">No confirmed cut</span>'
     return (
         '<div class="card">'
-        f'<div class="row-between"><strong>Limit stability &amp; confidence</strong>{hdr_pill}</div>'
+        f'<div class="row-between"><strong>Limit stability</strong>{hdr_pill}</div>'
         '<div class="kpi-sub">Distinguishes genuine repeated shifts (2+ consecutive same-direction checks) from isolated meter lag or Cloud Agent usage.</div>'
         f'<div class="stab-grid">{"".join(blocks)}</div></div>'
     )
 
 
-def plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=None, paid_inr=None, fx=85, plan_cost=20.0, forecast=None):
-    """Observed plan allowances, remaining headroom, and grounded subscription value (zero vanity yearly math)."""
+def plan_value_visual(caps, lifetime, paid_inr=None, fx=85, forecast=None):
     if not caps:
         return ""
-    g5, gw = float(caps["gemini_5h"]), float(caps["gemini_weekly"])
-    p5, pw = float(caps["3p_5h"]), float(caps["3p_weekly"])
-    g_mo = gw * 30.0 / 7.0
-    p_mo = pw * 30.0 / 7.0
-    tot_5h = g5 + p5
-    tot_wk = gw + pw
-    tot_mo = g_mo + p_mo
-    g_ratio = gw / g5 if g5 > 0 else 0.0
-    p_ratio = pw / p5 if p5 > 0 else 0.0
-    max_mult = tot_mo / plan_cost if plan_cost > 0 else 0.0
-
+    refs = []
+    for key, label in (("gemini", "Gemini"), ("3p", "Claude &amp; GPT")):
+        short, weekly = caps[key + "_5h"], caps[key + "_weekly"]
+        if min(short, weekly) > 0:
+            refs.append(f'<div class="row-between"><strong>{label} pool</strong>'
+                        f'<span>5h ~${short:g} · Weekly ~${weekly:g}</span></div>')
     # Live remaining headroom rows (when online)
     live_rows = []
     if forecast and forecast.get("ok"):
@@ -1618,104 +1665,16 @@ def plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=None, paid_inr=
         f'<div class="depth-list">{"".join(live_rows)}</div></div>'
     ) if live_rows else ""
 
-    pace = max(0.0, float(monthly_pace_usd or 0.0))
-    used_pct = (pace / tot_mo * 100.0) if tot_mo > 0 else 0.0
-    headroom = max(0.0, tot_mo - pace)
-    used_rows = [
-        (
-            "Combined monthly ceiling", pace, tot_mo, "var(--blue)",
-            f"<strong>{used_pct:.0f}%</strong> used · ${headroom:,.0f}/mo headroom" if pace <= tot_mo else f"<strong>{used_pct:.0f}%</strong> of combined reference",
-        ),
-    ]
-    if monthly_pace_pools and len(monthly_pace_pools) == 2:
-        g_pace, p_pace = max(0.0, float(monthly_pace_pools[0])), max(0.0, float(monthly_pace_pools[1]))
-        if g_mo > 0:
-            used_rows.append(("Gemini pool", g_pace, g_mo, "var(--mint)", f"<strong>{g_pace/g_mo*100:.0f}%</strong> (${g_pace:,.0f} / ~${g_mo:,.0f})"))
-        if p_mo > 0:
-            used_rows.append(("Claude & GPT pool", p_pace, p_mo, "var(--lav)", f"<strong>{p_pace/p_mo*100:.0f}%</strong> (${p_pace:,.0f} / ~${p_mo:,.0f})"))
-    used_html = "".join(
-        '<div class="mrank-row">'
-        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:{col}"></span>'
-        f"<strong>{escape(lbl)}</strong></span><span>{meta}</span></div>"
-        f'<div class="stack-bar stack-sm"><div style="width:{min(100.0, max(0.0 if val <= 0 else 3.0, val / max(1.0, cap) * 100.0)):.1f}%;background:{col}"></div></div></div>'
-        for lbl, val, cap, col, meta in used_rows
+    bill = ""
+    if paid_inr and paid_inr > 0:
+        bill = (f'<p class="kpi-sub">At ₹{fx:g} per dollar, lifetime API value is about ₹{lifetime*fx:,.0f}. '
+                f'Your entered subscription payment is ₹{paid_inr:g} per bill.</p>')
+    return (
+        '<div class="card"><strong>What the allowances are worth</strong>'
+        '<p class="kpi-sub">Each pool has two limits. These estimates use public API prices.</p>'
+        f'{"".join(refs)}{live_block}<div class="research-note">Lifetime API value on this device '
+        f'<strong>${lifetime:,.2f}</strong></div>{bill}</div>'
     )
-
-    allow_card = (
-        '<div class="card">'
-        '<div class="row-between"><strong>Observed allowances &amp; remaining headroom</strong>'
-        f'<span class="pill pill-mint">~${tot_mo:,.0f}/mo · {max_mult:.1f}× ${plan_cost:g} plan</span></div>'
-        '<div class="kpi-sub">Observed reference caps at public API list prices (monthly = weekly × 30/7).</div>'
-        '<div class="fit-grid">'
-        '<div class="fit-tile" style="--tile-top:var(--blue);--tile-bg:var(--tint-blue)">'
-        '<div class="kpi-lbl">5-hour window</div>'
-        f'<div class="kpi-val">~${tot_5h:.2f}</div>'
-        f'<div class="kpi-sub">Gemini ${g5:g} · Claude &amp; GPT ~${p5:.2f}</div></div>'
-        '<div class="fit-tile" style="--tile-top:var(--lav);--tile-bg:var(--tint-lav)">'
-        '<div class="kpi-lbl">Weekly (7 days)</div>'
-        f'<div class="kpi-val">~${tot_wk:.2f}</div>'
-        f'<div class="kpi-sub">Gemini ${gw:g} ({g_ratio:g}:1) · Claude &amp; GPT ~${pw:.2f} ({p_ratio:.0f}:1)</div></div>'
-        '<div class="fit-tile" style="--tile-top:var(--mint);--tile-bg:var(--tint-mint)">'
-        '<div class="kpi-lbl">30-day allowance</div>'
-        f'<div class="kpi-val">~${tot_mo:,.0f}</div>'
-        f'<div class="kpi-sub">Gemini ~${g_mo:,.0f} · Claude &amp; GPT ~${p_mo:,.0f}</div></div>'
-        "</div>"
-        f"{live_block}"
-        '<div class="viz-sub">'
-        '<div class="row-between"><strong>Monthly pace vs. allowance ceiling</strong></div>'
-        f'<div class="depth-list">{used_html}</div></div></div>'
-    )
-
-    # Grounded subscription value card (no yearly hype)
-    pace_mult = pace / plan_cost if plan_cost > 0 else 0.0
-    if pace > plan_cost:
-        sub_usd = pace - plan_cost
-        sub_pct = sub_usd / pace * 100.0
-        pace_tag = f"<strong>${pace:,.0f}/mo</strong> · {pace_mult:.1f}× plan ({sub_pct:.0f}% below public API cost)"
-        hdr_pill = f"{pace_mult:.1f}× plan value"
-    elif pace > 0:
-        pace_tag = f"<strong>${pace:,.0f}/mo</strong> · {pace_mult:.1f}× plan (below ${plan_cost:g}/mo list price)"
-        hdr_pill = f"{pace_mult:.1f}× ${plan_cost:g} plan"
-    else:
-        pace_tag = "<strong>$0/mo</strong> · waiting for local usage"
-        hdr_pill = f"Up to {max_mult:.1f}× ${plan_cost:g} plan"
-
-    scale_max = max(tot_mo, pace, plan_cost, 1.0)
-    w_pay = max(4.0, plan_cost / scale_max * 100.0)
-    w_pace = 0.0 if pace <= 0 else max(4.0, pace / scale_max * 100.0)
-    w_cap = max(4.0, tot_mo / scale_max * 100.0)
-
-    inr_note = ""
-    if paid_inr and paid_inr > 0 and fx and fx > 0:
-        paid_usd = paid_inr / fx
-        inr_pace_x = pace / paid_usd if paid_usd > 0 else 0.0
-        inr_cap_x = tot_mo / paid_usd if paid_usd > 0 else 0.0
-        inr_note = (
-            f'<div class="impact"><strong>Against your ₹{paid_inr:g}/mo bill (~${paid_usd:.2f}/mo at ₹{fx:g}/USD)</strong>'
-            f"<div>Your 30-day pace is <strong>{inr_pace_x:.1f}×</strong> your bill · full allowance is <strong>{inr_cap_x:.0f}×</strong>.</div></div>"
-        )
-
-    sub_card = (
-        '<div class="card">'
-        '<div class="row-between"><strong>Subscription value (30-day pace)</strong>'
-        f'<span class="pill pill-sun">{escape(hdr_pill)}</span></div>'
-        '<div class="kpi-sub">Monthly reference plan price vs. your observed 30-day API-value pace and allowance ceiling.</div>'
-        '<div class="depth-list">'
-        '<div class="mrank-row">'
-        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:var(--amber)"></span><strong>Plan price</strong></span>'
-        f"<span><strong>${plan_cost:g}/mo</strong> (Google AI Pro list price)</span></div>"
-        f'<div class="stack-bar stack-sm"><div style="width:{w_pay:.1f}%;background:var(--amber)"></div></div></div>'
-        '<div class="mrank-row">'
-        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:var(--blue)"></span><strong>Your 30-day pace (est.)</strong></span>'
-        f"<span>{pace_tag}</span></div>"
-        f'<div class="stack-bar stack-sm">{f"<div style=\"width:{w_pace:.1f}%;background:var(--blue)\"></div>" if w_pace > 0 else ""}</div></div>'
-        '<div class="mrank-row">'
-        f'<div class="row-between kpi-sub"><span><span class="dot" style="background:var(--mint)"></span><strong>Full monthly allowance</strong></span>'
-        f"<span><strong>~${tot_mo:,.0f}/mo</strong> · {max_mult:.1f}× plan</span></div>"
-        f'<div class="stack-bar stack-sm"><div style="width:{w_cap:.1f}%;background:var(--mint)"></div></div></div>'
-        f"</div>{inr_note}</div>"
-    )
-    return allow_card + sub_card
 
 
 def limit_detection_card(changes, has_alert, saved_notices_html):
@@ -1734,10 +1693,10 @@ def limit_detection_card(changes, has_alert, saved_notices_html):
     )
 
 
-def limits_view(stability, caps, forecast, monthly_pace_usd, monthly_pace_pools, paid_inr, fx, plan_cost, changes, has_alert, saved_notices_html, comparisons=()):
+def limits_view(stability, caps, forecast, lifetime, paid_inr, fx, changes, has_alert, saved_notices_html, comparisons=()):
     return (
         limit_stability_card(stability, comparisons)
-        + plan_value_visual(caps, monthly_pace_usd, monthly_pace_pools=monthly_pace_pools, paid_inr=paid_inr, fx=fx, plan_cost=plan_cost, forecast=forecast)
+        + plan_value_visual(caps, lifetime, paid_inr, fx, forecast)
         + limit_detection_card(changes, has_alert, saved_notices_html)
     )
 
@@ -1761,9 +1720,9 @@ def peak_visual(peaks):
             f'<div class="kpi-sub">Ended {escape(p["end"])}</div></div>'
         )
     return (
-        '<div class="peak-box"><div class="row-between"><strong>All-time rolling peaks by pool</strong>'
+        '<div class="peak-box"><div class="row-between"><strong>Highest recorded quota usage</strong>'
         '<span class="pill pill-sun">Peak window</span></div>'
-        '<p class="kpi-sub">Highest local API value in any rolling 5h or 7d window (may cross a reset).</p>'
+        '<p class="kpi-sub">Local API value in completed cycles estimated from saved resets. Unobserved cycles are omitted.</p>'
         f'<div class="peak-grid">{"".join(tiles)}</div></div>'
     )
 
@@ -1787,8 +1746,8 @@ def top_chats_visual(top_chats):
             minutes = int(span // 60)
             elapsed = f" · {minutes//60}h {minutes%60}m" if minutes >= 60 else (f" · {minutes}m" if minutes else " · &lt;1m")
         cap_note = (
-            f'Peak 5h · ${r["peak"]:.2f} · {r["pct_5h"]:.0f}% of {escape(pool_lbl)} 5h ref'
-            if r["peak"] is not None else "Peak unavailable without call times"
+            f'Peak recorded 5h quota · ${r["peak"]:.2f} · {r["pct_5h"]:.0f}% of {escape(pool_lbl)} 5h ref'
+            if r["peak"] is not None else "Peak unavailable without matching 5-hour reset and call times"
         )
         items.append(
             '<div class="chat-row">'
@@ -1839,9 +1798,9 @@ def model_changes_visual(changes):
             f'<div class="shift-metrics">{"".join(cells)}</div></div>'
         )
     return (
-        '<div class="card"><div class="row-between"><strong>Same model, week-over-week matrix</strong>'
+        '<div class="card"><div class="row-between"><strong>Same model across weekly quotas</strong>'
         f'<span class="pill pill-blue">{len(cards)} {"model" if len(cards) == 1 else "models"}</span></div>'
-        '<p class="kpi-sub">Prior 7 days → last 7 days (wait, speed, and tools require ≥10 samples/week).</p>'
+        '<p class="kpi-sub">Earlier cycle → current cycle at the same point. Wait and speed need 10 samples each.</p>'
         f'<div class="shift-grid">{"".join(cards)}</div></div>'
     )
 
