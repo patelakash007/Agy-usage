@@ -395,8 +395,9 @@ TOOL_TYPES = {
     b"edit_file": "Edit files", b"write_file": "Write files", b"update_steps": "Planning",
     b"manage_task": "Tasks", b"update_focus": "Planning", b"enter_plan_mode": "Planning",
     b"exit_plan_mode": "Planning", b"invoke_subagent": "Delegate", b"manage_subagents": "Delegate",
-    b"generate_image": "Images", b"send_message": "Messages", b"ask_question": "Questions",
-    b"schedule": "Scheduling", b"run_workflow": "Workflows",
+    b"define_subagent": "Delegate", b"generate_image": "Images", b"send_message": "Messages",
+    b"ask_question": "Questions", b"schedule": "Scheduling", b"run_workflow": "Workflows",
+    b"list_plugin_accounts": "Plugins", b"search_marketplace": "Plugins",
 }
 CONTEXT_TYPES = ("Other", "System instructions", "Tool definitions", "Rules", "External tools",
                  "Skills", "Helper definitions", "Messages", "Workflows", "Plugins", "Flows")
@@ -1788,6 +1789,9 @@ def refresh():
         print("Live quota: unavailable (skipped appending to history.csv)")
 
     print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% cache (saved ${stats_all['cache_saved']:,.2f}, {cache_mult:.1f}× stretch)")
+    if args.total_paid_inr and args.total_paid_inr > 0 and args.inr_per_usd > 0:
+        inr_val = stats_all["cost"] * args.inr_per_usd
+        print(f"Total paid ₹{args.total_paid_inr:,.2f} vs ~₹{inr_val:,.0f} API value (est. ₹{inr_val / args.total_paid_inr:,.2f} per ₹1 paid)")
     for label, usage in usage_rows:
         print(f"{label} · ${usage['cost']:.2f} ({usage['calls']} calls)")
 

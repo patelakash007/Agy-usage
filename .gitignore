@@ -11,3 +11,7 @@ __pycache__/
 *.py[cod]
 *.lock
 .DS_Store
+
+# Exported AI chat logs (never commit chat text)
+codex-thread-*
+.codex-attachments/

@@ -311,3 +311,65 @@ class ObservationTests(unittest.TestCase):
         totals = obs.activity(calls, events, set())
         self.assertEqual(totals["affected"], 1)
         self.assertEqual(totals["affected_cost"], calls[0]["cost"])
+
+    def test_steady_metrics_are_not_marked_fragile_unless_coverage_or_outlier_masks_shift(self):
+        def batch(day, thinking, cache=300):
+            out = []
+            for i in range(60):
+                c = tracker._build_call_record(
+                    (day + i % 3) * 86400, f"c{i % 6}", False, "Gemini 4 Neon (High)",
+                    "gemini-4-neon", {2: 100, 3: 100, 5: cache, 9: thinking, 10: 100 - thinking},
+                    ttft_s=1, gen_s=2,
+                )
+                c.update(timed=True, stage=i % 2, preceding="Terminal", gap="near", run=i + 1, failed=False)
+                c["values"] = obs.metrics(c)
+                out.append(c)
+            return out
+
+        before = batch(2, 50, cache=300)
+        after = batch(10, 51, cache=295)
+        result = obs.reviewed(before, after)
+        self.assertTrue(result["Reasoning tokens"]["steady"])
+        self.assertFalse(result["Reasoning tokens"]["fragile"])
+        self.assertTrue(result["Input reused"]["steady"])
+        self.assertFalse(result["Input reused"]["fragile"])
+        html = views.comparison(result, ("Earlier", "Now"))
+        self.assertIn("Steady", html)
+        self.assertNotIn("Depends on sample", html)
+        self.assertIn("Earlier", html)
+        self.assertIn("Now", html)
+
+        # If a dominant chat masks a real >=20% shift, it must still flag fragile.
+        shifted = batch(10, 80) + [dict(c, cid="mask") for c in batch(10, 35) * 2]
+        masked = obs.reviewed(before, shifted)
+        self.assertTrue(masked["Reasoning tokens"]["fragile"])
+
+    def test_caution_explains_coverage_shift_and_shows_all_in_changes(self):
+        data = {
+            "cautions": [("M1", "Thinking time", -25.0), ("M2", "Speed", -30.0)],
+            "investigations": {
+                "M1": {"weekly": {"Thinking time": {"checks": [], "coverage": [0.8, 0.3]}}},
+                "M2": {"weekly": {"Speed": {"checks": [("Later · busiest day", 40, -5.0)], "coverage": [1.0, 1.0]}}},
+            },
+        }
+        one = views.caution(data, limit=1)
+        self.assertIn("80% to 30%", one)
+        self.assertNotIn("M2", one)
+        all_cautions = views.caution(data, limit=None)
+        self.assertIn("80% to 30%", all_cautions)
+        self.assertIn("busiest day", all_cautions)
+
+    def test_overview_brief_uses_changes_tab_name_and_plugin_tools_map(self):
+        stats = {"calls": 10, "cost": 1.0, "cache_hit_pct": 90.0}
+        brief = insights.overview_brief(
+            {"ok": True, "pools": [], "headline": None}, None, None, None, None,
+            [{"level": "warn", "label": "Gemini", "streak": ("down", 2)}], [], stats,
+        )
+        self.assertTrue(any("Review Changes" in a for a in brief["actions"]))
+        self.assertFalse(any("Limits" in a for a in brief["actions"]))
+        calm = insights.overview_brief({"ok": True, "pools": [], "headline": None}, None, None, None, None, [], [], stats)
+        self.assertTrue(any("See Changes" in a for a in calm["actions"]))
+        self.assertFalse(any("Limits" in a for a in calm["actions"]))
+        self.assertEqual(tracker.TOOL_TYPES[b"list_plugin_accounts"], "Plugins")
+        self.assertEqual(tracker.TOOL_TYPES[b"search_marketplace"], "Plugins")
+        self.assertEqual(tracker.TOOL_TYPES[b"define_subagent"], "Delegate")

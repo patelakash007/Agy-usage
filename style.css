@@ -1683,6 +1683,8 @@ code {
 .meter .reading, .delta .reading { padding: 2px 0; border: none; }
 .delta .reading { font-weight: 800; margin-bottom: 6px; }
 .delta b { border-radius: 6px; padding: 1px 6px; color: var(--ink-on-marker); background: var(--lav); }
+.delta b.delta-steady { background: var(--surface); color: var(--ink); border: 1.5px solid var(--border-ink); }
+.delta b.delta-sensitive { background: var(--sun); color: var(--ink-on-marker); }
 .deltas { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px),1fr)); }
 .delta { border-radius: 10px; background: var(--well); padding: 10px 12px; }
 .insight .delta p { margin-bottom: 0; }

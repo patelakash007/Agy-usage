@@ -67,21 +67,34 @@ def signed(key, value):
     return f"{value:+.1f}" + (" points" if key == "Input reused" else "%")
 
 
-def caution(data):
-    if not data.get("cautions"):
+def caution(data, limit=1):
+    items = data.get("cautions") or []
+    if not items:
         return ""
-    name, key, delta = data["cautions"][0]
-    result = data["investigations"][name]["weekly"][key]
-    tests = [t for t in result["checks"] if t[2] is not None and t[1] and "chat" in t[0]]
-    reason = "The result depends on the sample or on which measurements were available."
-    if tests:
-        title, n, value = min(tests, key=lambda t: t[2] / delta)
-        if value / delta < .5:
-            sample = {"Earlier": "earlier", "Later": "later", "Both": "shared"}[title.split()[0]]
-            reason = (f"Removing the busiest chat in the {sample} sample ({n:,} calls) changes the result "
-                      f"from {signed(key, delta)} to {signed(key, value)}.")
-    return ('<div class="signal-note sensitive"><b>' + escape(f"{name} · {key}") + '</b>'
-            + note(reason + " We can’t tell whether the model changed.") + '</div>')
+    if limit:
+        items = items[:limit]
+    blocks = []
+    for name, key, delta in items:
+        result = data["investigations"][name]["weekly"][key]
+        reason = "The result depends on the sample or on which measurements were available."
+        if delta:
+            for kind, noun in (("chat", "chat"), ("day", "day")):
+                tests = [t for t in result["checks"] if t[2] is not None and t[1] and kind in t[0]]
+                if tests:
+                    title, n, value = min(tests, key=lambda t: t[2] / delta)
+                    if value / delta < .5:
+                        sample = {"Earlier": "earlier", "Later": "later", "Both": "shared"}[title.split()[0]]
+                        reason = (f"Removing the busiest {noun} in the {sample} sample ({n:,} calls) changes the result "
+                                  f"from {signed(key, delta)} to {signed(key, value)}.")
+                        break
+            else:
+                cov = result.get("coverage")
+                if cov and abs(cov[1] - cov[0]) >= .15:
+                    reason = (f"Measurement coverage shifted from {cov[0]:.0%} to {cov[1]:.0%}, "
+                              "so the two samples are not directly comparable.")
+        blocks.append('<div class="signal-note sensitive"><b>' + escape(f"{name} · {key}") + '</b>'
+                      + note(reason + " We can’t tell whether the model changed.") + '</div>')
+    return "".join(blocks)
 
 
 def study_card(study):
@@ -154,7 +167,7 @@ def highlights(data, stats):
         more = (f'<div class="signal-note"><b>{escape(name)} · {escape(label)} {escape(delta)}</b>'
                 + note(detail) + "</div>")
     elif data.get("cautions"):
-        more = caution(data)
+        more = caution(data, limit=1)
     elif data["active"]:
         top, n = data["active"].most_common(1)[0]
         more = line("Most used in active weekly quotas", f"{top} · {n:,} calls")
@@ -287,12 +300,20 @@ def profiles(data, by_model, stats, recent, fit):
         return ""
     totals = dict(by_model)
     cards = []
+    metric_labels = {
+        "Speed": "Median speed",
+        "First token": "Median start wait",
+        "Thinking time": "Median thinking time",
+        "Reasoning tokens": "Median reasoning",
+        "Input reused": "Median cache / call",
+        "API value": "Median cost / call",
+    }
     for name, p in data["profiles"].items():
         n = data["active"][name]
         intro = line("Weekly calls so far", f"{n:,}" if n else "Lifetime selection")
         intro += line("Lifetime", f'{p["n"]:,} calls · {p["chats"]:,} chats')
         for key in METRICS:
-            intro += line(f'{key} · {p["coverage"][key]:,} calls', metric(key, p["values"][key]))
+            intro += line(f'{metric_labels[key]} · {p["coverage"][key]:,} calls', metric(key, p["values"][key]))
         intro += line(f'Per linked message · {p["messages"]:,}', amount(p["per_message"]))
         intro += line("Tool actions", fmt(p["tools"])) + line("Step errors / retries", f'{p["errors"]} / {p["retries"]}')
         if p["breaks"][1] is not None:
@@ -307,10 +328,11 @@ def profiles(data, by_model, stats, recent, fit):
             tiers += line(label + " input", f'{tier["n"]:,} calls')
             tiers += note(" · ".join(metric(k, v[k]) for k in ("API value", "Speed", "First token", "Input reused"))
                           + f' · {fmt(v["Reasoning tokens"])} reasoning tokens')
-        cards.append('<div class="profile">' + nameplate + '<h4>Usage and typical call</h4>' + intro
+        cards.append('<div class="profile">' + nameplate + '<h4>Typical call (median)</h4>' + intro
                      + '<h4>As input grows</h4>' + tiers + '</div>')
-    intro = note("Ranked by calls in active weekly quotas. Lifetime fills empty places. Each profile shows lifetime medians "
-                 "and sample counts. Per message covers only that model’s linked work. A dash means unavailable.")
+    intro = note("Ranked by calls in active weekly quotas. Lifetime fills empty places. The summary box shows overall totals "
+                 "and averages; the lines below show the middle (median) call so one huge turn doesn’t skew them. "
+                 "Per message covers only that model’s linked work. A dash means unavailable.")
     intro += note("Breaks are gaps of five minutes or longer. Tool-heavy calls belong to runs with at least five tool actions. "
                   "Their value is the typical price per call.")
     intro += note("Solo estimates show the share of each quota if one model handled its pool’s calls so far at its usual price.")
@@ -337,9 +359,9 @@ def context(data):
     return card("What takes up space besides my chat?", body, "Lifetime", "sun")
 
 
-def comparison(rows):
+def comparison(rows, labels=("Earlier", "Now"), empty_note=None):
     if not rows:
-        return note("Too few comparable calls across separate chats to measure a difference.")
+        return note(empty_note or "Too few comparable calls across separate chats to measure a difference.")
     result = []
     for key in METRICS:
         if key not in rows:
@@ -352,18 +374,25 @@ def comparison(rows):
                 f'<rect y="1" width="{220*old/scale:.2f}" height="5" rx="2" fill="var(--lav)"/>'
                 f'<rect y="9" width="{220*new/scale:.2f}" height="6" rx="2" fill="var(--blue)"/></svg>')
         qualification = ""
+        badge_cls = "delta-steady" if r.get("steady") else ("delta-sensitive" if r.get("fragile") else "")
         if r.get("fragile"):
             qualification = '<span class="tag tag-sun">Depends on sample</span>'
+        elif r.get("steady"):
+            qualification = '<span class="tag">Steady</span>'
         if "coverage" in r and abs(r["coverage"][0]-r["coverage"][1]) >= .15:
             qualification += note("Measurement coverage changed from {:.0%} to {:.0%}.".format(*r["coverage"]))
-        result.append('<div class="delta">' + line(key, delta) + qualification
+        cls_attr = f' class="{badge_cls}"' if badge_cls else ""
+        result.append('<div class="delta">'
+                      f'<div class="reading"><span>{escape(key)}</span><b{cls_attr}>{escape(delta)}</b></div>'
+                      + qualification
                       + f'<strong>{metric(key, old)} → {metric(key, new)}</strong>'
                       + bars
                       + note(f'{r["calls"][0]:,} → {r["calls"][1]:,} calls · {r["chats"][0]} → {r["chats"][1]} chats · '
                              f'{r["days"][0]} → {r["days"][1]} days · {r["agreeing"]}/{r["groups"]} groups moved this way')
                       + '</div>')
-    return ('<div class="legend"><span><span class="dot" style="background:var(--lav)"></span>First sample</span>'
-            '<span><span class="dot" style="background:var(--blue)"></span>Second sample</span></div>'
+    first_lbl, second_lbl = labels
+    return (f'<div class="legend"><span><span class="dot" style="background:var(--lav)"></span>{escape(first_lbl)}</span>'
+            f'<span><span class="dot" style="background:var(--blue)"></span>{escape(second_lbl)}</span></div>'
             '<div class="deltas">' + "".join(result) + '</div>')
 
 
@@ -373,7 +402,7 @@ def changes(data):
     intro = note("We compare the same model at the same point in two weekly quotas. "
                  "We group similar calls and check what happens when we leave out busy chats and days.")
     intro += note("Task difficulty and network conditions can still differ. These numbers cannot measure answer quality.")
-    intro += caution(data)
+    intro += caution(data, limit=None)
     if not data["history_ok"]:
         intro += note("The local scan was incomplete. Comparisons are paused.")
     elif data["alerts"]:
@@ -382,6 +411,7 @@ def changes(data):
         intro += note("No repeated shift met the reporting rules. Some comparisons may have too few observations.")
     output = card("Does the same model feel different?", intro, "Matched work", "lav")
     experiments, versions = [], []
+    ver_labels = (f'CLI {data["versions"][-2][0]}', f'CLI {data["versions"][-1][0]}') if len(data.get("versions", ())) >= 2 else ("Earlier", "Later")
     for name, info in data["investigations"].items():
         if "dates" in info:
             start, stop, current = info["dates"]
@@ -389,7 +419,11 @@ def changes(data):
             detail = note(f'{start} to {stop} · {a:,} calls. From {current} through refresh · {b:,} calls.')
             switches = info["switches"]
             detail += line("Experiment switches within chats", f"{switches[0]} → {switches[1]}")
-            detail += comparison(info["weekly"])
+            empty_msg = (
+                "No calls in the earlier cycle yet — comparison starts once two cycles have calls."
+                if a == 0 else None
+            )
+            detail += comparison(info["weekly"], ("Earlier", "Now"), empty_note=empty_msg)
         else:
             detail = note("Waiting for a weekly reset and an earlier recorded cycle with enough local history.")
         output += card(name, detail, "Earlier → now")
@@ -397,11 +431,11 @@ def changes(data):
         if "pair" in info:
             i, j = info["pair"]
             text += note(f'Two most observed sets, ordered by first appearance. Set {i} → set {j}.')
-            text += comparison(info["experiment"])
+            text += comparison(info["experiment"], (f"Set {i}", f"Set {j}"))
         experiments.append(text + study_card(info.get("study")))
         if "version" in info:
             a, b = info["version_counts"]
-            versions.append(line(name, f'{a:,} → {b:,} calls') + comparison(info["version"]))
+            versions.append(line(name, f'{a:,} → {b:,} calls') + comparison(info["version"], ver_labels))
     output += workload_changes(data)
     output += card("Did experiment assignments change?",
                    note(f'{data["sets"]:,} different sets of experiment IDs across {data["experiments"]:,} calls. '

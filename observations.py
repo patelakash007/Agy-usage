@@ -178,6 +178,10 @@ def change_size(key, r):
     return 100 * (r["new"]/r["old"] - 1) if r["old"] else None
 
 
+def _thresholds(key):
+    return (2.5, 5.0) if key == "Input reused" else (10.0, 20.0)
+
+
 def reviewed(before, after):
     """Rebuild the matching groups after each exclusion. No IDs leave this function."""
     rows = compare(before, after)
@@ -200,14 +204,26 @@ def reviewed(before, after):
     variants.append(("One vote per chat in each group", None, compare(before, after, balanced=True)))
     for key, r in rows.items():
         delta = change_size(key, r)
+        steady_limit, alert_limit = _thresholds(key)
         checks = [(name, n, change_size(key, test.get(key))) for name, n, test in variants]
         r["checks"] = checks
-        r["fragile"] = any(v is None or delta is None or v*delta <= 0 or abs(v) < abs(delta)/2
-                           for _, _, v in checks)
         r["coverage"] = [sum(c["values"][key] is not None for c in batch)/len(batch)
                          for batch in (before, after)]
-        if abs(r["coverage"][1]-r["coverage"][0]) >= .15:
+        cov_gap = abs(r["coverage"][1]-r["coverage"][0]) >= .15
+        if delta is None:
+            r["steady"] = False
             r["fragile"] = True
+        elif abs(delta) < steady_limit:
+            # Tiny shifts near zero naturally flip sign on resamples; only flag if coverage
+            # shifted sharply or removing an outlier uncovers a large hidden shift.
+            masked = any(v is not None and abs(v) >= alert_limit for _, _, v in checks)
+            r["steady"] = not (cov_gap or masked)
+            r["fragile"] = cov_gap or masked
+        else:
+            r["steady"] = False
+            r["fragile"] = cov_gap or any(
+                v is None or v*delta <= 0 or abs(v) < abs(delta)/2 for _, _, v in checks
+            )
     return rows
 
 
@@ -520,8 +536,9 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     for name, row in investigations.items():
         for label, result in row.get("weekly", {}).items():
             delta = change_size(label, result)
-            if result["fragile"] and delta is not None and abs(delta) >= (5 if label=="Input reused" else 20):
+            if result["fragile"] and delta is not None and abs(delta) >= (5 if label == "Input reused" else 20):
                 cautions.append((name, label, delta))
+    cautions.sort(key=lambda item: -abs(item[2]) / (5.0 if item[1] == "Input reused" else 20.0))
     return dict(cautions=cautions, history_ok=periods["history_ok"], activity=periods_activity, pressure=pressure, workload=workload, profiles=profiles,
                 active=counts, investigations=investigations, version_samples=version_samples,
                 messages=message_samples(calls, direct) if periods["history_ok"] else {},

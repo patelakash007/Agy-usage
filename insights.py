@@ -1767,14 +1767,14 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
     if stability:
         shifted = [s for s in stability if s["level"] == "warn"]
         if shifted:
-            actions.insert(0, f'Review Limits: {shifted[0]["label"]} showed a repeated shift across {shifted[0]["streak"][1]} checks.')
+            actions.insert(0, f'Review Changes: {shifted[0]["label"]} showed a repeated shift across {shifted[0]["streak"][1]} checks.')
     if not actions:
         if not forecast or not forecast.get("ok"):
             actions.append("Refresh when connected to check remaining quota and reset times.")
         elif not stats or not stats.get("calls"):
             actions.append("Refresh after a few chats to see usage and caching patterns.")
         else:
-            actions.append("Check the live meters before a long session. See Limits for allowance changes.")
+            actions.append("Check the live meters before a long session. See Changes for allowance changes.")
     return dict(bullets=bullets[:3], actions=actions[:2])
 
 
