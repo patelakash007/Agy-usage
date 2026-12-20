@@ -458,7 +458,7 @@ def _enrich(rec, top, inner, ctx, runs, step):
     key = runs[run] if run else step.get("run")
     if step.get("run") and key != step["run"]:
         key = None
-    rec.update(run=key, think_s=step.get("think_s"), preceding=step.get("preceding"),
+    rec.update(run=key, started=step.get("started"), think_s=step.get("think_s"), preceding=step.get("preceding"),
                stage=step.get("stage"), failed=step.get("failed"), retries=None)
     if not inner:
         return
@@ -600,7 +600,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                                 event["queue"] = start - t1
                         elif st_type == 15:
                             planner = _fields(_fields(data).get(20))
-                            event.update(think_s=_optional_time(planner.get(11), duration=True),
+                            event.update(started=start or t1, think_s=_optional_time(planner.get(11), duration=True),
                                          preceding=previous, stage=0 if not turns else 1 if turns < 10 else 2)
                             turns += 1
                             previous = "Continuation"
@@ -1403,6 +1403,7 @@ def render_html(
     )
     comparisons = analysis.get("comparisons", ())
     value_html = (views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
+                  + views.room_left(data, analysis.get("forecast"))
                   + dashboard.token_cost_mix_card(stats_all)
                   + dashboard.plan_value_visual(CAPS, stats_all["cost"], forecast=analysis.get("forecast"))
                   + views.headroom(data)
@@ -1481,9 +1482,10 @@ def refresh():
     parser.add_argument("--no-log", action="store_true", help="Do not append a row to history.csv")
     parser.add_argument("--changelog", action="store_true", help="Also fetch latest Antigravity CLI changelog headings")
     parser.add_argument("--paid-inr", type=float, default=None, help="Optional: your bill in INR to show alongside lifetime API value")
+    parser.add_argument("--total-paid-inr", type=float, help="Total paid across the retained history. Shown in the report.")
     parser.add_argument("--inr-per-usd", type=float, default=85, help="INR conversion assumption for --paid-inr")
     args = parser.parse_args()
-    if any(v is not None and (not math.isfinite(v) or v <= 0) for v in (args.inr_per_usd,args.paid_inr)):
+    if any(v is not None and (not math.isfinite(v) or v <= 0) for v in (args.inr_per_usd, args.paid_inr, args.total_paid_inr)):
         parser.error("Prices and conversion rates must be positive finite numbers.")
 
     version = get_agy_version()
@@ -1673,7 +1675,16 @@ def refresh():
     periods = analysis["periods"]
     data = observations.build(calls, scan_diag, conv_meta, periods, history, now_ts, version, rate, stability, CAPS)
     observations.journal(data, now_ts, save=will_log and scan_ok and not dropped)
+    data["total_paid"] = args.total_paid_inr
     analysis["observations"] = data
+    # Keep raw per-model averages in Advanced. Only reviewed shifts enter summaries.
+    if analysis["shifts"]:
+        analysis["facts"] = [fact for fact in analysis["facts"] if fact not in analysis["shifts"]]
+    analysis["shifts"] = [f"{name} · {metric} {change} across matched weekly samples."
+                          for name, metric, change in data["alerts"] if metric != "Allowance"]
+    for name, metric, _ in data["cautions"]:
+        analysis["shifts"].append(f"{name} · {metric} depends on the sample. See Changes for repeat checks.")
+    analysis["facts"].extend(analysis["shifts"])
     usage_rows = [("Today from 12 AM", periods["day"])]
     for pool in periods["pools"]:
         for kind, label in (("5h", "5-hour quota"), ("weekly", "Weekly quota")):

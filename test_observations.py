@@ -250,3 +250,64 @@ class ObservationTests(unittest.TestCase):
         self.assertIn("Comparisons are paused", views.changes(data))
         self.assertNotIn("weekly", next(iter(data["investigations"].values())))
         self.assertNotIn("Typical linked message", views.activity_panel(data["activity"]["lifetime"]))
+
+    def test_one_large_chat_cannot_drive_a_weekly_alert(self):
+        def batch(day, thinking):
+            return [dict(call((day+i%4)*86400, i, thinking), cid=f"c{i%7}", stage=i%2)
+                    for i in range(100)]
+        before = batch(2, 80)
+        after = batch(10, 80) + [dict(c, cid="dominant") for c in batch(10, 10) * 3]
+        self.assertIn("Reasoning tokens", dict(obs.signals(obs.compare(before, after))))
+        result = obs.reviewed(before, after)
+        self.assertTrue(result["Reasoning tokens"]["fragile"])
+        self.assertFalse(list(obs.signals(result)))
+        text = views.caution(dict(cautions=[("M", "Reasoning tokens", -87.5)],
+                                  investigations={"M": {"weekly": result}}))
+        self.assertIn("300 calls", text)
+        self.assertIn("+0.0%", text)
+        self.assertNotIn("dominant", text)
+        robust = obs.reviewed(before, batch(10, 40))
+        self.assertEqual(dict(obs.signals(robust))["Reasoning tokens"], "-50%")
+
+    def test_speed_and_latency_have_specific_controls(self):
+        a = [call(i, i) for i in range(20)]
+        b = [dict(c, ts=c["ts"]+43200, out=3000) for c in a]
+        comparison = obs.compare(a, b)
+        self.assertNotIn("Speed", comparison)
+        self.assertNotIn("First token", comparison)
+        self.assertIn("Reasoning tokens", comparison)
+
+    def test_transition_study_counts_one_switch_per_chat(self):
+        group = []
+        for i in range(4):
+            for assignment, amount in [(b"first",20), (b"second",60), (b"first",20), (b"second",80)]:
+                for _ in range(10):
+                    group.append(dict(call(len(group), i, amount), cid=str(i), assignment=assignment))
+        study = obs.switch_study(group, [("1",0,9), ("2",10,150)])
+        self.assertEqual(study["chats"], 4)
+        self.assertEqual(study["upgrades"], 1)
+        self.assertEqual(study["results"]["Reasoning tokens"]["persisted"], (4, 4))
+        self.assertEqual(study["results"]["Reasoning tokens"]["reversed"], (4, 4))
+        self.assertEqual(study["results"]["Reasoning tokens"]["delta"], 40)
+        self.assertNotIn("b'first'", views.study_card(study))
+
+    def test_payment_comparison_requires_total_and_uses_tighter_quota(self):
+        stats = tracker.agg([call(0, 1)])
+        stats["cost"] = 20
+        self.assertNotIn("×", views.statement(stats, 500, 80, 20, {}))
+        total_only = views.statement(stats, None, 80, 20, dict(total_paid=1000))
+        self.assertIn("₹1.60", total_only)
+        self.assertIn("₹80 per dollar", total_only)
+        self.assertIn("₹1,600 lifetime", total_only)
+        data = dict(messages={("gemini", None): (30, .5)})
+        forecast = dict(pools=[dict(pool="gemini", name="Gemini", rem_5h_usd=10, rem_wk_usd=4)])
+        self.assertIn("About 8 typical messages", views.room_left(data, forecast))
+        forecast["pools"][0]["rem_5h_usd"] = None
+        self.assertFalse(views.room_left(data, forecast))
+
+    def test_interrupted_retry_is_counted_once(self):
+        calls = [dict(call(0, 1), retries=2)]
+        events = [dict(run=2, kind=132, sub=False, failed=False, state=6)]
+        totals = obs.activity(calls, events, set())
+        self.assertEqual(totals["affected"], 1)
+        self.assertEqual(totals["affected_cost"], calls[0]["cost"])

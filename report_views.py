@@ -61,6 +61,75 @@ def bars(items, shares=False):
     return "".join(out)
 
 
+def signed(key, value):
+    if value is None:
+        return "Too few matches"
+    return f"{value:+.1f}" + (" points" if key == "Input reused" else "%")
+
+
+def caution(data):
+    if not data.get("cautions"):
+        return ""
+    name, key, delta = data["cautions"][0]
+    result = data["investigations"][name]["weekly"][key]
+    tests = [t for t in result["checks"] if t[2] is not None and t[1] and "chat" in t[0]]
+    reason = "The result depends on the sample or on which measurements were available."
+    if tests:
+        title, n, value = min(tests, key=lambda t: t[2] / delta)
+        if value / delta < .5:
+            sample = {"Earlier": "earlier", "Later": "later", "Both": "shared"}[title.split()[0]]
+            reason = (f"Removing the busiest chat in the {sample} sample ({n:,} calls) changes the result "
+                      f"from {signed(key, delta)} to {signed(key, value)}.")
+    return ('<div class="signal-note sensitive"><b>' + escape(f"{name} · {key}") + '</b>'
+            + note(reason + " We can’t tell whether the model changed.") + '</div>')
+
+
+def study_card(study):
+    if not study:
+        return ""
+    a, b = study["pair"]
+    text = f'<h4>After a switch from set {a} to set {b}</h4>'
+    text += note(f'This switch appeared in {study["chats"]} chats. We checked the first switch in each chat. '
+                 f'First sightings ranged from {study["dates"][0]} to {study["dates"][1]}. '
+                 f'In {study["upgrades"]} of those chats, a CLI version change was recorded between calls.')
+    if not study["results"]:
+        return text + note("We need readings on both sides in at least three chats.")
+    text += note("Typical change across chats, comparing up to five calls on each side. Tasks may change too.")
+    for key, r in study["results"].items():
+        change = metric(key, abs(r["delta"]))
+        if key == "Input reused":
+            change = change.replace("%", " points")
+        sign = "+" if r["delta"] > 0 else "−" if r["delta"] < 0 else ""
+        text += line(key, sign + change)
+        parts = [f'{r["n"]} chats · {r["up"]} up · {r["down"]} down']
+        for field, label in (("persisted", "still moved the same way during calls 6–10"),
+                             ("reversed", "moved closer to the starting value when the old set returned")):
+            count, total = r[field]
+            if total:
+                parts.append(f"{count}/{total} {label}")
+        text += note(" · ".join(parts))
+    return text
+
+
+def room_left(data, forecast):
+    rows = []
+    for pool in (forecast or {}).get("pools", []):
+        sample = data.get("messages", {}).get((pool["pool"], None))
+        if not sample or None in (pool["rem_5h_usd"], pool["rem_wk_usd"]):
+            continue
+        n, typical = sample
+        left = min(pool["rem_5h_usd"], pool["rem_wk_usd"])
+        limit = "5-hour" if pool["rem_5h_usd"] <= pool["rem_wk_usd"] else "Weekly"
+        rows.append(line(pool["name"], f'About {int(left/typical):,} typical messages')
+                    + note(f"{limit} allowance is tighter at {amount(left)} left. "
+                           f"Based on {n:,} linked messages at {amount(typical)} each."))
+    if not rows:
+        return ""
+    return card("How much more can I do right now?", "".join(rows)
+                + note("Uses the smaller remaining allowance and median API value per message. "
+                       "Long tasks, helper work and cloud activity can use more."), "Estimate", "mint")
+
+
 def highlights(data, stats):
     if not data or not stats["calls"]:
         return ""
@@ -84,6 +153,8 @@ def highlights(data, stats):
             detail = "See Changes for the repeated allowance checks."
         more = (f'<div class="signal-note"><b>{escape(name)} · {escape(label)} {escape(delta)}</b>'
                 + note(detail) + "</div>")
+    elif data.get("cautions"):
+        more = caution(data)
     elif data["active"]:
         top, n = data["active"].most_common(1)[0]
         more = line("Most used in active weekly quotas", f"{top} · {n:,} calls")
@@ -130,24 +201,26 @@ def workload_changes(data):
 
 def statement(stats, paid, fx, plan, observations):
     a = observations.get("activity", {}).get("lifetime")
+    total_paid = observations.get("total_paid")
     bill = f"₹{paid:,.0f}" if paid and paid > 0 else f"${plan:g}"
     source = "Your payment" if paid and paid > 0 else "Plan reference"
     body = figures((bill, source + " per bill"), (amount(stats["cost"]), "Lifetime API value"))
     if paid and paid > 0:
         body += line("Plan reference", f"${plan:g} per bill")
-        if fx > 0:
-            body += line(f"At ₹{fx:g} per dollar", f'₹{stats["cost"]*fx:,.0f} lifetime')
+    if (paid or total_paid) and fx > 0:
+        body += line(f"At ₹{fx:g} per dollar", f'₹{stats["cost"]*fx:,.0f} lifetime')
     body += note("The CLI does not give billing dates. Lifetime covers all retained calls and may span several bills. "
                  "API value estimates what these calls would cost at public prices. Your actual savings are unknown.")
-    multiple = stats["cost"] * fx / paid if paid and paid > 0 and fx > 0 else stats["cost"] / plan if plan else 0
-    if multiple:
-        body += line("Lifetime value in units of one bill", f"{multiple:,.1f}×")
+    if total_paid and fx > 0:
+        body += line("Total paid for this history", f"₹{total_paid:,.2f}")
+        body += line("Estimated API value per ₹1 paid", f'₹{stats["cost"]*fx/total_paid:,.2f}')
+    else:
+        body += note("Value per rupee is unknown without the total you paid over the same history.")
     if stats["total"] and stats["cost"]:
         body += (f'<div class="signal-note">Reasoning and replies account for <b>{stats["out"]/stats["total"]:.1%}</b> '
                  f'of tokens and <b>{(stats["cost_thinking"]+stats["cost_visible"])/stats["cost"]:.1%}</b> of API value.</div>')
     if a and a["interactions"]:
         body += line("Typical linked message", amount(a["median_cost"]))
-    body += note("The multiplier uses one payment as a unit. The dashboard does not know how many bills you paid.")
     return card("What did my payment cover?", body, "Estimated", "sun")
 
 
@@ -182,6 +255,9 @@ def activity_panel(a):
     body += line("Reasoning tokens", fmt(a["thinking"])) + line("Reply tokens", fmt(a["replies"]))
     body += line("Checkpoints", a["checkpoints"]) + line("Recorded retries", a["retries"] if a["retries_sample"] else "—")
     body += line("Steps with errors", a["errors"]) + line("Cancelled or interrupted", a["interruptions"])
+    if a["affected"]:
+        body += line("Calls with retries or in interrupted runs", f'{a["affected"]:,} · {amount(a["affected_cost"])}')
+        body += note("This counts the full value of those calls. The records cannot isolate the cost of retrying or show how much work was wasted.")
     return '<div class="activity-panel">' + body + '</div>'
 
 
@@ -248,6 +324,11 @@ def context(data):
     body = note(f'{p["splits"]:,} of {p["n"]:,} calls reported a complete context breakdown. '
                 'These are shares of estimated context across those calls. They can differ from billed tokens.')
     body += bars(p["context"], shares=True)
+    if p["priced_splits"]:
+        body += line("Outside messages", f'{p["support"]:,} tokens')
+        body += note(f'At fresh input prices this amount would cost {amount(p["proxy"])} across '
+                     f'{p["priced_splits"]:,} priced samples. We cannot tell how much was reused or billed. '
+                     'This illustration adds nothing to your total.')
     for name, r in data["profiles"].items():
         if r["splits"]:
             fraction = r["context"]["Messages"] / sum(r["context"].values())
@@ -270,7 +351,12 @@ def comparison(rows):
         bars = (f'<svg viewBox="0 0 220 16" width="100%" aria-hidden="true">'
                 f'<rect y="1" width="{220*old/scale:.2f}" height="5" rx="2" fill="var(--lav)"/>'
                 f'<rect y="9" width="{220*new/scale:.2f}" height="6" rx="2" fill="var(--blue)"/></svg>')
-        result.append('<div class="delta">' + line(key, delta)
+        qualification = ""
+        if r.get("fragile"):
+            qualification = '<span class="tag tag-sun">Depends on sample</span>'
+        if "coverage" in r and abs(r["coverage"][0]-r["coverage"][1]) >= .15:
+            qualification += note("Measurement coverage changed from {:.0%} to {:.0%}.".format(*r["coverage"]))
+        result.append('<div class="delta">' + line(key, delta) + qualification
                       + f'<strong>{metric(key, old)} → {metric(key, new)}</strong>'
                       + bars
                       + note(f'{r["calls"][0]:,} → {r["calls"][1]:,} calls · {r["chats"][0]} → {r["chats"][1]} chats · '
@@ -284,10 +370,10 @@ def comparison(rows):
 def changes(data):
     if not data:
         return ""
-    intro = note("We compare the same model and effort at the same point in two weekly quotas. We match input size, "
-                 "chat stage, preceding activity, breaks, helper role and cache range. To measure cache reuse we leave cache range out.")
-    intro += note("Tasks can still differ in difficulty. Network conditions, tool activity and server load can affect timings. "
-                  "These measurements cannot establish a downgrade or an improvement in answer quality.")
+    intro = note("We compare the same model at the same point in two weekly quotas. "
+                 "We group similar calls and check what happens when we leave out busy chats and days.")
+    intro += note("Task difficulty and network conditions can still differ. These numbers cannot measure answer quality.")
+    intro += caution(data)
     if not data["history_ok"]:
         intro += note("The local scan was incomplete. Comparisons are paused.")
     elif data["alerts"]:
@@ -312,7 +398,7 @@ def changes(data):
             i, j = info["pair"]
             text += note(f'Two most observed sets, ordered by first appearance. Set {i} → set {j}.')
             text += comparison(info["experiment"])
-        experiments.append(text)
+        experiments.append(text + study_card(info.get("study")))
         if "version" in info:
             a, b = info["version_counts"]
             versions.append(line(name, f'{a:,} → {b:,} calls') + comparison(info["version"]))
@@ -333,6 +419,11 @@ def changes(data):
                          f'({fmt(sample["overhead"], ".1f", "%")} outside messages).')
         if len(data["version_samples"]) == 2:
             old, new = data["version_samples"]
+            if old["n"] and new["n"]:
+                for field, title in (("think", "Calls with thinking time"), ("coverage", "Calls with context breakdown")):
+                    text += line(title, f'{old[field]/old["n"]:.1%} → {new[field]/new["n"]:.1%}')
+            if old["tools"] and new["tools"]:
+                text += line("Tool error rate", f'{old["errors"]/old["tools"]:.1%} → {new["errors"]/new["tools"]:.1%}')
             added = sorted(new["models"] - old["models"])
             if added:
                 text += note("Only observed in the later sample · " + ", ".join(added))
@@ -364,13 +455,23 @@ def evidence(data):
     body += '<h4>How calls are compared</h4>'
     body += note("Each group matches model variant, role, previous action, first / next nine / later responses, "
                  "first call or gap below / above five minutes, input bands at 50k, 100k and 200k, and reuse bands at 50% and 90%. "
-                 "Only dated responses without recorded failures qualify. Each group needs three readings per side.")
+                 "Speed also matches output sizes at 100, 500 and 2,000 tokens. Wait times match six-hour local time bands. Only dated responses without recorded failures qualify. Each group needs three readings per side.")
     body += note("We average group medians with equal weights across periods using each group’s smaller sample. "
                  "The smaller counts must add to at least ten, with two chats per side. Highlights need two days and three chats per side, "
                  "two groups and at least two thirds moving together, plus a 20% shift or five cache points. These are display rules.")
     body += '<h4>How executions ended</h4>' + bars(data["exits"])
     output = card("What could be measured?", body, "Lifetime")
     for name, info in data["investigations"].items():
+        checks = ""
+        for key, r in info.get("weekly", {}).items():
+            checks += f"<h4>{escape(key)}</h4>"
+            for title, n, v in r.get("checks", []):
+                checks += line(title + (f" ({n:,} calls)" if n else ""), signed(key, v))
+        if checks:
+            output += card(name + " · Does the change hold up?",
+                           note("We repeat the weekly comparison excluding the busiest chat or date from both periods, then try narrower input ranges and equal votes within groups. "
+                                "We withhold highlights when a check loses enough data, reverses direction, shrinks by over half, or measurement coverage changes by 15 points.") + checks,
+                           "Repeat checks", "sun")
         if not info["sets"]:
             continue
         rows = "".join(line(f"Set {i} · {n:,} calls", f"{first} – {last}")

@@ -1700,3 +1700,5 @@ code {
   .figures { grid-template-columns: 1fr 1fr; }
   .figure { padding: 9px 6px; }
 }
+.signal-note.sensitive { border-color: var(--sun); background: var(--tint-sun); }
+.delta .tag { display: block; width: fit-content; margin-bottom: 5px; }

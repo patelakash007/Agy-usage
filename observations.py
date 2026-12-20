@@ -58,7 +58,13 @@ def prepare(calls, events):
         if not c.get("timed"):
             continue
         prev = last.get(c["cid"])
-        c["gap"] = "first" if prev is None else "near" if c["ts"] - prev < 300 else "break"
+        start = c.get("started")
+        if prev is None:
+            c["gap"] = "first"
+        elif start is None or start > c["ts"]:
+            c["gap"] = "unknown"
+        else:
+            c["gap"] = "near" if start - prev < 300 else "break"
         last[c["cid"]] = c["ts"]
     return {key for key, n in inputs.items() if n == 1}
 
@@ -82,7 +88,10 @@ def activity(group, steps, direct):
             ends[e["run"]] = max(ends.get(e["run"], 0), e["end"])
     durations = [ends[e["run"]] - e["ts"] for e in messages if e.get("ts") and
                  e["run"] in ends and ends[e["run"]] >= e["ts"]]
-    return dict(steps=len(steps), messages=len(messages), responses=sum(e["kind"] == 15 for e in steps),
+    interrupted = {e["run"] for e in steps if e.get("run") and e["state"] in (6, 12)}
+    affected = [c for c in group if c.get("retries") or c.get("run") in interrupted]
+    return dict(affected=len(affected), affected_cost=sum(c["cost"] for c in affected),
+                steps=len(steps), messages=len(messages), responses=sum(e["kind"] == 15 for e in steps),
                 tools=len(tools), calls=len(group), chats=len({c["cid"] for c in group if not c["is_sub"]}),
                 helpers=len({c["cid"] for c in group if c["is_sub"]}),
                 linked=linked, linked_tools=linked_tools, linked_cost=sum(costs), interactions=len(runs),
@@ -112,46 +121,156 @@ def workload(c, match_cache):
             c["preceding"], c["gap"], band(c), (reuse >= .5, reuse >= .9) if match_cache else None)
 
 
-def compare(before, after):
+def compare(before, after, narrow=False, balanced=False):
     """Average within-group medians with identical weights in both samples."""
     result = {}
-    for match_cache in (True, False):
+    for metric in METRICS:
         groups = defaultdict(lambda: ([], []))
         for side, sample in enumerate((before, after)):
             for c in sample:
                 if (c.get("timed") and c.get("preceding") and c.get("stage") is not None
                         and c.get("failed") is False and c.get("gap")):
-                    groups[workload(c, match_cache)][side].append(c)
-        for metric in METRICS:
-            if match_cache == (metric == "Input reused"):
+                    key = workload(c, metric != "Input reused")
+                    if narrow:
+                        key += ((c["fresh_in"] + c["cache_read"]) // 25000,)
+                    if metric == "Speed":
+                        key += (sum(c["out"] >= n for n in (100, 500, 2000)),)
+                    if metric == "First token":
+                        key += (datetime.fromtimestamp(c["ts"]).hour // 6,)
+                    groups[key][side].append(c)
+        sums, weight, diffs = [0., 0.], 0, []
+        samples = [[], []]
+        for pair in groups.values():
+            valid = [[c for c in batch if c["values"][metric] is not None] for batch in pair]
+            w = min(map(len, valid))
+            if w < 3:
                 continue
-            sums, weight, diffs = [0., 0.], 0, []
-            samples = [[], []]
-            for pair in groups.values():
-                valid = [[c for c in batch if c["values"][metric] is not None] for batch in pair]
-                w = min(map(len, valid))
-                if w < 3:
-                    continue
+            if balanced:
+                mids = []
+                for batch in valid:
+                    by_chat = defaultdict(list)
+                    for c in batch:
+                        by_chat[c["cid"]].append(c["values"][metric])
+                    mids.append(median(median(values) for values in by_chat.values()))
+            else:
                 mids = [median(c["values"][metric] for c in batch) for batch in valid]
-                weight += w
-                diffs.append(mids[1]-mids[0])
-                for i in range(2):
-                    sums[i] += w * mids[i]
-                    samples[i].extend(valid[i])
-            chats = [len({c["cid"] for c in batch}) for batch in samples]
-            if weight < 10 or min(chats) < 2:
-                continue
-            old, new = [v/weight for v in sums]
-            days = [len({stamp(c["ts"])[:10] for c in batch}) for batch in samples]
-            agreeing = sum(diff * (new-old) > 0 for diff in diffs)
-            result[metric] = dict(old=old, new=new, groups=len(diffs), agreeing=agreeing,
-                                  calls=list(map(len, samples)), chats=chats, days=days)
+            weight += w
+            diffs.append(mids[1]-mids[0])
+            for i in range(2):
+                sums[i] += w * mids[i]
+                samples[i].extend(valid[i])
+        chats = [len({c["cid"] for c in batch}) for batch in samples]
+        if weight < 10 or min(chats) < 2:
+            continue
+        old, new = [v/weight for v in sums]
+        days = [len({stamp(c["ts"])[:10] for c in batch}) for batch in samples]
+        agreeing = sum(diff * (new-old) > 0 for diff in diffs)
+        result[metric] = dict(old=old, new=new, groups=len(diffs), agreeing=agreeing,
+                              calls=list(map(len, samples)), chats=chats, days=days)
     return result
+
+
+def change_size(key, r):
+    if not r:
+        return None
+    if key == "Input reused":
+        return r["new"] - r["old"]
+    return 100 * (r["new"]/r["old"] - 1) if r["old"] else None
+
+
+def reviewed(before, after):
+    """Rebuild the matching groups after each exclusion. No IDs leave this function."""
+    rows = compare(before, after)
+    if not rows:
+        return rows
+    variants = []
+    for get, label in ((lambda c: c["cid"], "chat"), (lambda c: stamp(c["ts"])[:10], "day")):
+        leaders = [Counter(map(get, batch)).most_common(1)[0] for batch in (before, after)]
+        for side, (leader, n) in enumerate(leaders):
+            if side and leader == leaders[0][0]:
+                continue
+            reduced = [[c for c in batch if get(c) != leader] for batch in (before, after)]
+            title = "Both" if leaders[0][0] == leaders[1][0] else ("Earlier" if not side else "Later")
+            variants.append((f"{title} · busiest {label}", n, compare(*reduced)))
+        if leaders[0][0] != leaders[1][0]:
+            reduced = [[c for c in batch if get(c) not in {leaders[0][0], leaders[1][0]}]
+                       for batch in (before, after)]
+            variants.append((f"Both busiest {label}s", None, compare(*reduced)))
+    variants.append(("25k input groups", None, compare(before, after, narrow=True)))
+    variants.append(("One vote per chat in each group", None, compare(before, after, balanced=True)))
+    for key, r in rows.items():
+        delta = change_size(key, r)
+        checks = [(name, n, change_size(key, test.get(key))) for name, n, test in variants]
+        r["checks"] = checks
+        r["fragile"] = any(v is None or delta is None or v*delta <= 0 or abs(v) < abs(delta)/2
+                           for _, _, v in checks)
+        r["coverage"] = [sum(c["values"][key] is not None for c in batch)/len(batch)
+                         for batch in (before, after)]
+        if abs(r["coverage"][1]-r["coverage"][0]) >= .15:
+            r["fragile"] = True
+    return rows
+
+
+def switch_study(batch, spans):
+    """Compare adjacent runs of a specific pair of assignments inside each chat."""
+    chats = defaultdict(list)
+    for c in batch:
+        if c.get("assignment"):
+            chats[c["cid"], c.get("slug")].append(c)
+    edges = defaultdict(list)
+    for chat, calls in chats.items():
+        segments = []
+        for c in calls:
+            if not segments or segments[-1][0]["assignment"] != c["assignment"]:
+                segments.append([])
+            segments[-1].append(c)
+        for i, (left, right) in enumerate(zip(segments, segments[1:])):
+            pair = left[0]["assignment"], right[0]["assignment"]
+            back = segments[i+2] if i+2 < len(segments) and segments[i+2][0]["assignment"] == pair[0] else []
+            edges[pair].append((chat[0], left, right, back))
+    if not edges:
+        return {}
+    pair = max(edges, key=lambda p: len({e[0] for e in edges[p]}))
+    switches = edges[pair]
+    seen = set()
+    changes = defaultdict(list)
+    upgrades = 0
+    switch_dates = []
+    for cid, left, right, back in switches:
+        if cid in seen:
+            continue
+        seen.add(cid)
+        switch_dates.append(stamp(right[0]["ts"]))
+        upgrades += any(left[-1]["ts"] < t <= right[0]["ts"] for _, t, _ in spans[1:])
+        for key in METRICS:
+            def typical(group):
+                return med(c["values"][key] for c in group if c.get("failed") is False)
+            a, b = typical(left[-5:]), typical(right[:5])
+            if a is None or b is None:
+                continue
+            later, returned = typical(right[5:10]), typical(back[:5])
+            changes[key].append((a, b, later, returned))
+    result = {}
+    for key, values in changes.items():
+        if len(values) < 3:
+            continue
+        delta = med(b-a for a,b,_,_ in values)
+        keep = [(a,b,v) for a,b,v,_ in values if v is not None]
+        reverse = [(a,b,v) for a,b,_,v in values if v is not None]
+        result[key] = dict(n=len(values), delta=delta, up=sum(b>a for a,b,_,_ in values),
+                           down=sum(b<a for a,b,_,_ in values),
+                           persisted=(sum((b-a)*(v-a)>0 for a,b,v in keep), len(keep)),
+                           reversed=(sum(abs(v-a)<abs(b-a) for a,b,v in reverse), len(reverse)))
+    order = list(dict.fromkeys(c["assignment"] for c in batch if c.get("assignment")))
+    return dict(pair=[order.index(k)+1 for k in pair], chats=len(seen), upgrades=upgrades, results=result,
+                dates=(min(switch_dates), max(switch_dates)))
 
 
 def signals(comparison):
     """Only surface broad changes in multiple groups, days and chats."""
     for key, r in comparison.items():
+        if r.get("fragile"):
+            continue
         if min(r["days"]) < 2 or min(r["chats"]) < 3 or r["agreeing"] < 2 or r["agreeing"]*3 < r["groups"]*2:
             continue
         delta = r["new"] - r["old"]
@@ -164,9 +283,16 @@ def signals(comparison):
 
 def profile(batch, direct, steps):
     split = Counter()
+    support, proxy, priced_splits = 0, 0., 0
     linked = defaultdict(float)
     for c in batch:
-        split.update(c.get("context", {}))
+        parts = c.get("context", {})
+        split.update(parts)
+        if parts and c["known_price"]:
+            extra = sum(parts.values()) - parts.get("Messages", 0)
+            support += extra
+            proxy += extra * c["rates"][0] / 1_000_000
+            priced_splits += 1
         if c.get("run") in direct and not c["is_sub"]:
             linked[c["run"]] += c["cost"]
     def summary(group):
@@ -177,7 +303,7 @@ def profile(batch, direct, steps):
                               ("busy", lambda c: c["tool_heavy"], "API value")):
         values = [c["values"][metric] for c in batch if flag(c) and c["values"][metric] is not None]
         stats[key] = (len(values), med(values) if len(values) >= 10 else None)
-    stats.update(chats=len({c["cid"] for c in batch}), messages=len(linked), per_message=med(linked.values()),
+    stats.update(support=support, proxy=proxy, priced_splits=priced_splits, chats=len({c["cid"] for c in batch}), messages=len(linked), per_message=med(linked.values()),
                  tools=sum(e["kind"] == 132 for e in steps), errors=sum(e["failed"] for e in steps),
                  retries=sum(c.get("retries") or 0 for c in batch),
                  context=split, splits=sum(bool(c.get("context")) for c in batch),
@@ -260,7 +386,7 @@ def investigate(batch, pool, spans, ok):
     if ok and "previous" in win:
         a = [c for c in batch if win["old_start"] <= c["ts"] <= win["old_stop"]]
         b = [c for c in batch if win["start"] <= c["ts"]]
-        row["weekly"] = compare(a, b)
+        row["weekly"] = reviewed(a, b)
         row["dates"] = [stamp(win[k]) for k in ("old_start", "old_stop", "start")]
         row["counts"] = (len(a), len(b))
         row["switches"] = tuple(sum(assignments(group)[1].values()) for group in (a, b))
@@ -270,11 +396,12 @@ def investigate(batch, pool, spans, ok):
     largest = sorted(range(len(sets)), key=lambda i: -len(sets[i]))[:2]
     if ok and len(largest) == 2:
         i, j = sorted(largest)
-        row["experiment"] = compare(sets[i], sets[j])
+        row["study"] = switch_study(batch, spans)
+        row["experiment"] = reviewed(sets[i], sets[j])
         row["pair"] = (i+1, j+1)
     if ok and len(spans) >= 2:
         groups = [[c for c in batch if start <= c["ts"] <= end] for _, start, end in spans[-2:]]
-        row["version"] = compare(*groups)
+        row["version"] = reviewed(*groups)
         row["version_counts"] = list(map(len, groups))
     return row
 
@@ -389,7 +516,13 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     for reason, n in diag.get("exits", {}).items():
         exits[EXIT_LABELS.get(reason, "Other")] += n
     tools = [e for e in events if e["kind"] == 132]
-    return dict(history_ok=periods["history_ok"], activity=periods_activity, pressure=pressure, workload=workload, profiles=profiles,
+    cautions = []
+    for name, row in investigations.items():
+        for label, result in row.get("weekly", {}).items():
+            delta = change_size(label, result)
+            if result["fragile"] and delta is not None and abs(delta) >= (5 if label=="Input reused" else 20):
+                cautions.append((name, label, delta))
+    return dict(cautions=cautions, history_ok=periods["history_ok"], activity=periods_activity, pressure=pressure, workload=workload, profiles=profiles,
                 active=counts, investigations=investigations, version_samples=version_samples,
                 messages=message_samples(calls, direct) if periods["history_ok"] else {},
                 versions=spans, timeline=timeline, alerts=alerts, helpers=helper_stats(calls, meta), exits=exits,
@@ -432,5 +565,9 @@ def journal(data, now, save=False):
         return event
     combined = sorted({event_key(event): event for event in notices + data["timeline"]}.values())
     data["timeline"] = combined
+    for name, metric, _ in data.get("cautions", []):
+        data["timeline"] = [(ts, "Sample sensitive", text + " · see current checks")
+                            if kind == "Observed" and text.startswith(f"{name} · {metric} ") else (ts, kind, text)
+                            for ts, kind, text in data["timeline"]]
     if save:
         records.save(file, json.dumps(dict(events=combined, active=active), ensure_ascii=False))
