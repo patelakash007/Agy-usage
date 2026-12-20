@@ -8,7 +8,7 @@ Read this before working on `Agy-usage`.
 
 ## What shouldn't change
 - **Manual-only & lightweight:** Built for a phone running Termux — no background processes, no cron jobs, no heavy tools/frameworks, pure Python standard library, zero JavaScript, and offline HTML.
-- **Private & fair:** Measure models with public API list prices (no hardcoded favorites or hidden multipliers). Never store prompts, replies, tool arguments, execution IDs, raw experiment IDs, or conversation text in reports or archives, and keep personal payment amounts out of `publish`.
+- **Private & fair:** Measure models with public API list prices (no hardcoded favorites or hidden multipliers). Never store prompts, replies, tool arguments, execution IDs, raw experiment IDs, or conversation text in reports or archives, and keep personal payment amounts out of `publish` (`agy-watch publish` rejects `--paid-inr` and `--total-paid-inr`).
 - **Safe data & solid math:** Keep `history.csv`, `daily_history.csv`, `cap_history.csv`, `archive/`, and personal notes in `FINDINGS.md` intact. Handle resets, Cloud Agents/other devices, and one-off glitches cleanly without corrupting history.
 - **Keep tests passing:** Run `python3 -B -m unittest -v` before committing or pushing.
 

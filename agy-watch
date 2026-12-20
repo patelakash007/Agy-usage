@@ -14,12 +14,25 @@ case "${1:-status}" in
     ;;
   publish)
     shift
-    case " $* " in
-      *" --no-log "*)
-        echo "Cannot use --no-log with publish (demo CSVs and HTML must stay in sync)." >&2
-        exit 2
-        ;;
-    esac
+    for arg in "$@"; do
+      case "$arg" in
+        --no-log)
+          echo "Cannot use --no-log with publish (demo CSVs and HTML must stay in sync)." >&2
+          exit 2
+          ;;
+        --paid-inr|--paid-inr=*|--total-paid-inr|--total-paid-inr=*)
+          echo "Payment flags are not allowed with publish (they would reach the public demo)." >&2
+          exit 2
+          ;;
+      esac
+    done
+    if [ -d "$root/.git" ]; then
+      branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+      if [ "$branch" != "main" ]; then
+        echo "Publish only runs from the main branch (currently on '${branch:-unknown}')." >&2
+        exit 1
+      fi
+    fi
     python3 -B "$root/check_usage.py" "$@"
     if [ ! -s "$root/report.html" ]; then
       echo "Refresh did not produce report.html; skipping publish." >&2
@@ -57,7 +70,7 @@ case "${1:-status}" in
     stamp="$(date '+%Y-%m-%d %H:%M')"
     # shellcheck disable=SC2086
     git commit --only -m "Update public demo snapshot ($stamp)" -- $files
-    git push origin HEAD
+    git push origin main
     echo "Published! Live GitHub Pages will update in ~30 seconds."
     ;;
   open)

@@ -1,4 +1,7 @@
 import json
+import os
+import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,3 +102,52 @@ class TrackerTests(unittest.TestCase):
                     with self.assertRaises(OSError):
                         tracker.append_history({})
                 self.assertEqual(path.read_bytes(), before)
+
+    def test_quota_failure_reasons_are_specific(self):
+        cases = [
+            (FileNotFoundError(), "not found"),
+            (subprocess.TimeoutExpired("agy", 25), "timed out"),
+        ]
+        for error, text in cases:
+            with patch.object(tracker.subprocess, "run", side_effect=error):
+                quota = tracker.get_live_quota()
+            self.assertFalse(quota["ok"])
+            self.assertEqual(quota["reason"], "offline")
+            self.assertIn(text, quota["detail"])
+        with patch.object(tracker.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "{not json"
+            quota = tracker.get_live_quota()
+        self.assertFalse(quota["ok"])
+        self.assertIn("invalid JSON", quota["detail"])
+        with patch.object(tracker.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertEqual(tracker.get_agy_version(), "unknown")
+
+    def test_quota_detail_reaches_notes(self):
+        quota = {"ok": False, "reason": "offline", "detail": "agy was not found on PATH"}
+        notes = tracker.detect_changes(None, {}, quota=quota)[0]
+        self.assertTrue(any("agy was not found on PATH" in n for n in notes))
+
+    def test_unreadable_database_is_counted_not_fatal(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tracker, "AGY_DIR", tmp):
+            folder = Path(tmp) / "conversations"
+            folder.mkdir()
+            (folder / "broken.db").write_bytes(b"this is not a sqlite database" * 50)
+            calls, count, diag = tracker.scan_all_calls({}, 100)
+        self.assertEqual((calls, count, diag["db_errors"]), ([], 1, 1))
+
+    def test_payment_flags_cannot_publish(self):
+        root = Path(__file__).resolve().parent
+        for args in (["--paid-inr", "5"], ["--total-paid-inr=5"], ["--no-log"]):
+            result = subprocess.run(["sh", str(root / "agy-watch"), "publish", *args],
+                                    capture_output=True, text=True,
+                                    env={**os.environ, "AGY_USAGE_DIR": str(root)})
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("publish", result.stderr)
+
+    def test_arguments_reject_abbreviations_and_bad_numbers(self):
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            tracker.parse_args(["--paid", "5"])
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            tracker.parse_args(["--paid-inr", "-1"])
+        self.assertEqual(tracker.parse_args(["--total-paid-inr", "978"]).total_paid_inr, 978)

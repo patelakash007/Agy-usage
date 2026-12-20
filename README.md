@@ -9,7 +9,7 @@ A simple, private, offline-first usage and quota dashboard for **Antigravity CLI
 
 Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (5 core tabs + **Advanced** + **All**, pure-CSS light/dark toggle, crisp inline SVG charts, zero JavaScript, zero tables, zero collapsibles).
 
-- **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS.
+- **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS. Windows isn't supported (file locking uses `fcntl`).
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
 - **Privacy-safe** — reads local Antigravity SQLite usage counts and `agy usage --json`; never stores prompts, replies, tool arguments, or conversation text.
 - **Model-neutral** — measures every model against public API list prices with no hardcoded favorites or hidden multipliers.
@@ -43,7 +43,7 @@ ln -sf ~/Agy-usage/agy-watch ~/.local/bin/agy-watch
 | --- | --- |
 | `./agy-watch` or `./agy-watch status` | Shows your latest saved summary and quota without going online |
 | `./agy-watch refresh` | Checks live quota, scans local Antigravity logs, and updates `report.html`, `FINDINGS.md`, and CSVs |
-| `./agy-watch publish` | Runs `refresh`, copies the fresh snapshot into `examples/`, commits only `examples/`, and pushes to update GitHub Pages |
+| `./agy-watch publish` | Runs `refresh`, copies the fresh snapshot into `examples/`, commits only `examples/`, and pushes `main` to update GitHub Pages. It refuses payment flags (`--paid-inr`, `--total-paid-inr`), `--no-log`, and any branch other than `main` |
 | `./agy-watch open` | Opens `report.html` in your browser (`termux-open` on Android, `open` on macOS, `xdg-open` on Linux) |
 
 Optional refresh flags:
@@ -83,7 +83,7 @@ Open **Advanced** for full details (sample sizes, timeline, experiment sets, ind
 - `observations.py` — Message linking, workload matching, experiment/version tracking, and change history (`archive/changes.json`).
 - `dashboard.py`, `report_views.py`, `style.css`, `mascot.svg` — Offline HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py`, `test_observations.py` — Offline unit & regression test suite.
+- `test_check_usage.py`, `test_records.py`, `test_observations.py` — Offline unit & regression test suite, including a fake-database scan of the real Antigravity schema.
 - `AGENTS.md` — Playbook for AI assistants working on this repo.
 - `index.html`, `examples/` — Public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

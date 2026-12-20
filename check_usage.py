@@ -213,7 +213,8 @@ def get_agy_version():
             line = line.strip()
             if re.match(r"^\d+\.\d+\.\d+", line):
                 return line
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # agy missing from PATH, not executable, or too slow: version stays unknown.
         pass
     return "unknown"
 
@@ -233,6 +234,7 @@ def get_live_quota():
         "extra_groups": [],
         "extra_pools": [],
         "reason": "offline",
+        "detail": "",
         "ok": False,
     }
     try:
@@ -240,10 +242,12 @@ def get_live_quota():
             ["agy", "usage", "--json"], capture_output=True, text=True, timeout=25
         )
         if proc.returncode != 0:
+            data["detail"] = f"agy exited with code {proc.returncode}"
             return data
         raw = proc.stdout
         idx = raw.find("{")
         if idx < 0:
+            data["detail"] = "agy printed no JSON (not logged in?)"
             return data
         payload = json.loads(raw[idx:])
         groups = payload.get("command", {}).get("data", {}).get("groups", [])
@@ -300,8 +304,15 @@ def get_live_quota():
             data["ok"] = True
         elif groups:
             data["reason"] = "schema"
-    except Exception:
-        pass
+    except FileNotFoundError:
+        data["detail"] = "agy was not found on PATH"
+    except subprocess.TimeoutExpired:
+        data["detail"] = "agy usage timed out"
+    except json.JSONDecodeError:
+        data["detail"] = "agy usage returned invalid JSON"
+    except Exception as e:  # unexpected shape: keep refreshing, but say why
+        data["reason"] = "schema"
+        data["detail"] = f"could not read agy usage ({type(e).__name__})"
     return data
 
 
@@ -1137,7 +1148,8 @@ def detect_changes(
         if quota and quota.get("reason") == "schema":
             notes.append("Live quota format changed (`agy usage --json` returned unexpected bucket names) — update check_usage.py.")
         else:
-            notes.append("Live quota missing or incomplete (`agy usage --json` unavailable) — could not verify live caps.")
+            why = f" ({quota['detail']})" if quota and quota.get("detail") else ""
+            notes.append(f"Live quota missing or incomplete (`agy usage --json` unavailable{why}) — could not verify live caps.")
         has_alert = True
     elif quota.get("extra_groups"):
         notes.append("New quota pool detected: " + ", ".join(quota["extra_groups"]))
@@ -1478,17 +1490,21 @@ def main():
         refresh()
 
 
-def refresh():
-    parser = argparse.ArgumentParser(description="Antigravity CLI Usage & Quota Checker")
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="Antigravity CLI Usage & Quota Checker", allow_abbrev=False)
     parser.add_argument("--no-log", action="store_true", help="Do not append a row to history.csv")
     parser.add_argument("--changelog", action="store_true", help="Also fetch latest Antigravity CLI changelog headings")
     parser.add_argument("--paid-inr", type=float, default=None, help="Optional: your bill in INR to show alongside lifetime API value")
     parser.add_argument("--total-paid-inr", type=float, help="Total paid across the retained history. Shown in the report.")
     parser.add_argument("--inr-per-usd", type=float, default=85, help="INR conversion assumption for --paid-inr")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if any(v is not None and (not math.isfinite(v) or v <= 0) for v in (args.inr_per_usd, args.paid_inr, args.total_paid_inr)):
         parser.error("Prices and conversion rates must be positive finite numbers.")
+    return args
 
+
+def refresh():
+    args = parse_args()
     version = get_agy_version()
     quota = get_live_quota()
     now_dt = datetime.now().astimezone()
@@ -1786,7 +1802,8 @@ def refresh():
     elif quota.get("reason") == "schema":
         print("Live quota: format changed (skipped appending to history.csv)")
     else:
-        print("Live quota: unavailable (skipped appending to history.csv)")
+        why = f" ({quota['detail']})" if quota.get("detail") else ""
+        print(f"Live quota: unavailable{why} (skipped appending to history.csv)")
 
     print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% cache (saved ${stats_all['cache_saved']:,.2f}, {cache_mult:.1f}× stretch)")
     if args.total_paid_inr and args.total_paid_inr > 0 and args.inr_per_usd > 0:
