@@ -205,17 +205,17 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(dashboard.cache_comparison_card(pools), "")
         self.assertFalse(insights.allowance_comparisons(calls, [], [], False, tracker.agg, {}))
 
-    def test_constant_allowance_and_fixed_output_cache_scenarios(self):
+    def test_constant_allowance_and_current_cache_only_without_overlap(self):
         old = [self.call(fresh=1000, cached=0) for _ in range(10)]
         new = [self.call() for _ in range(20)]
         pool, = insights.allowance_comparisons(old + new, old, new, True, tracker.agg, tracker.CAPS)
         self.assertAlmostEqual(pool["efficiency"]["call_change"], old[0]["cost"] / new[0]["cost"] - 1)
-        prices = dict(pool["cache"]["scenarios"])
-        self.assertEqual(list(prices), [0, 90, 95, 99])
-        self.assertAlmostEqual(prices[0], 20 * old[0]["cost"])
-        self.assertAlmostEqual(prices[90], pool["cache"]["cost"])
-        self.assertGreater(prices[99], 20 * (new[0]["cost_thinking"] + new[0]["cost_visible"]))
-        self.assertIn("Recorded 90.0%", dashboard.cache_comparison_card([pool]))
+        self.assertEqual(pool["cache"]["overlap"], 0)
+        html = dashboard.cache_comparison_card([pool])
+        self.assertIn("90.00% cached", html)
+        self.assertIn("No missed reuse", html)
+        self.assertNotIn("If Google improved reuse", html)
+        self.assertNotIn("scenario-track", html)
         stability = records.limit_stability([], tracker.CAPS)
         self.assertIn("more calls", dashboard.limit_stability_card(stability, [pool]))
 
@@ -347,7 +347,7 @@ class AnalysisTests(unittest.TestCase):
     def test_cache_reuse_is_bounded_by_previous_input(self):
         cs = [self.call(1), self.call(2, name="Gemini 4 Neon (High)", fresh=3000, cached=400),
               self.call(3, cid="new", fresh=5000, cached=0)]
-        up = insights.cache_upside_data(cs, tracker.agg(cs), tracker.CAPS)
+        up = insights.cache_upside_data(cs, tracker.agg(cs))
         self.assertEqual(up["overlap"], 600)
         self.assertAlmostEqual(up["overlap_value"], 600 * 2.85 / 1e6)
         self.assertLessEqual(up["overlap_hit"], 100)
@@ -377,12 +377,31 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(parts["call volume"],old["cost"])
         self.assertAlmostEqual(parts["thinking per call"],0)
 
-    def test_cache_repricing(self):
-        calls = [self.call(), self.call(name="Gemini 4 Hydrogen")]
-        prices = dict(insights.cache_scenarios(calls))
-        self.assertAlmostEqual(prices[0],tracker.agg(calls)["cost_uncached"])
-        self.assertAlmostEqual(prices[90],tracker.agg(calls)["cost"])
-        self.assertAlmostEqual(prices[100],(.15+.075)*.001+(15+7.5)*.0001)
+    def test_cache_improvement_keeps_output_and_uses_each_call_price(self):
+        calls = [self.call(1), self.call(2, fresh=1300, cached=0),
+                 self.call(3, name="Gemini 4 Hydrogen", fresh=1100, cached=500)]
+        pool, = insights.allowance_comparisons(calls, [], calls, False, tracker.agg, tracker.CAPS)
+        data = pool["cache"]
+        self.assertEqual(data["overlap"], 1000 + 800)
+        self.assertAlmostEqual(data["overlap_hit"], 100 * (1400 + 1800) / 3900)
+        self.assertAlmostEqual(data["overlap_value"], (1000 * 2.85 + 800 * 1.425) / 1e6)
+        self.assertAlmostEqual(data["cost"], tracker.agg(calls)["cost"])
+        self.assertGreater(data["cost"] - data["overlap_value"],
+                           sum(c["cost_visible"] + c["cost_thinking"] for c in calls))
+        html = dashboard.cache_comparison_card([pool])
+        self.assertEqual(html.count("If Google improved reuse"), 1)
+        self.assertIn("Current", html)
+        self.assertNotIn("scenarios", data)
+
+    def test_cache_improvement_requires_adjacent_dated_calls_in_one_pool(self):
+        calls = [self.call(1), self.call(2, name="Claude Opus 5.5"),
+                 self.call(3, fresh=3000, cached=0)]
+        pools = insights.allowance_comparisons(calls, [], calls, False, tracker.agg, tracker.CAPS)
+        self.assertEqual(len(pools), 2)
+        self.assertTrue(all(pool["cache"]["overlap"] == 0 for pool in pools))
+        for prev in (dict(calls[0], timed=False), dict(calls[0], ts=3)):
+            pair = [prev, calls[-1]]
+            self.assertEqual(insights.cache_upside_data(pair, tracker.agg(pair))["overlap"], 0)
 
     def test_gaps_and_context(self):
         calls = [self.call(),self.call(30,cid="b"),self.call(300),self.call(600,name="Claude Opus 5.5"),
@@ -766,9 +785,9 @@ class QuotaRegressionTests(unittest.TestCase):
         fit_html = dashboard.chat_fit_visual(fit)
         self.assertIn("How many chats fit in one limit?", fit_html)
 
-        up = insights.cache_upside_data(calls, tracker.agg(calls), tracker.CAPS)
-        self.assertEqual(len(up["rows"]), 4)
-        self.assertGreater(up["rows"][-1]["stretch"], 1.0)
+        up = insights.cache_upside_data(calls, tracker.agg(calls))
+        self.assertNotIn("rows", up)
+        self.assertGreaterEqual(up["overlap_hit"], up["hit"])
         miss_keys = {p["key"] for p in up["miss_parts"]}
         self.assertTrue({"first_turn", "model_switch", "new_turn"}.issubset(miss_keys))
         ce_html = dashboard.cache_efficiency_card(
@@ -780,7 +799,7 @@ class QuotaRegressionTests(unittest.TestCase):
 
         # Empty-input safety for visuals
         self.assertIsNone(insights.chat_fit_stats([], tracker.CAPS))
-        self.assertIsNone(insights.cache_upside_data([], tracker.agg([]), tracker.CAPS))
+        self.assertIsNone(insights.cache_upside_data([], tracker.agg([])))
         self.assertEqual(dashboard.chat_fit_visual(None), "")
         self.assertIn("first recorded calls", dashboard.cache_efficiency_card(tracker.agg([]), None, [], None))
         self.assertIn("Two full weeks", dashboard.weekly_visual(insights.weekly_summary([], 0, tracker.agg)))
@@ -799,14 +818,14 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(fit_mix["pool_label"], "Claude & GPT")
         self.assertEqual(fit_mix["cap_5h"], tracker.CAPS["3p_5h"])
 
-        # 2. High cache hit (>=97% and >=99.5%) keeps underlying rows strictly better than current.
+        # 2. A first call alone never supports an improvement estimate.
         c97 = tracker._build_call_record(100, "h1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 30000, 5: 970000, 3: 2000})
-        up97 = insights.cache_upside_data([c97], tracker.agg([c97]), tracker.CAPS)
-        self.assertEqual([r["pct"] for r in up97["rows"][1:]], [98.0, 99.0])
+        up97 = insights.cache_upside_data([c97], tracker.agg([c97]))
+        self.assertEqual(up97["overlap_hit"], 97.0)
 
         c995 = tracker._build_call_record(100, "h2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 5000, 5: 995000, 3: 2000})
-        up995 = insights.cache_upside_data([c995], tracker.agg([c995]), tracker.CAPS)
-        self.assertEqual(len(up995["rows"]), 1)
+        up995 = insights.cache_upside_data([c995], tracker.agg([c995]))
+        self.assertEqual(up995["overlap_hit"], 99.5)
 
         # 3. Weekly visual with 0 calls in prior week shows "—" instead of "$0.000" / "0.0%" and single-column grid.
         anchor = tracker._build_call_record(0, "a0", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000, 5: 9000, 3: 100})
@@ -923,21 +942,19 @@ class QuotaRegressionTests(unittest.TestCase):
 
     def test_v051_audit_fixes(self):
         import dashboard
-        # 1. Mixed expensive+cheap models: proportional cache upside is strictly cheaper than cur_cost.
+        # 1. Separate chats never imply overlap, even if their prices differ.
         hi = tracker._build_call_record(100, "c1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 950000, 3: 5000})
         lo = tracker._build_call_record(200, "c2", False, "Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite", {2: 500000, 5: 500000, 3: 5000})
         hi["timed"] = lo["timed"] = True
-        up = insights.cache_upside_data([hi, lo], tracker.agg([hi, lo]), tracker.CAPS)
-        self.assertGreater(len(up["rows"]), 1)
-        for row in up["rows"][1:]:
-            self.assertLess(row["cost"], up["cur_cost"])
-            self.assertGreater(row["stretch"], 1.0)
+        up = insights.cache_upside_data([hi, lo], tracker.agg([hi, lo]))
+        self.assertEqual(up["overlap_value"], 0.0)
+        self.assertEqual(up["overlap_hit"], up["hit"])
 
         # 2. Warm 10-min follow-up with 95% cache reuse is new_turn, NOT cold_break.
         w1 = tracker._build_call_record(1000, "warm", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 0, 3: 1000})
         w2 = tracker._build_call_record(1600, "warm", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 25000, 5: 475000, 3: 1000})
         w1["timed"] = w2["timed"] = True
-        up_w = insights.cache_upside_data([w1, w2], tracker.agg([w1, w2]), tracker.CAPS)
+        up_w = insights.cache_upside_data([w1, w2], tracker.agg([w1, w2]))
         miss_keys = {p["key"] for p in up_w["miss_parts"]}
         self.assertIn("new_turn", miss_keys)
         self.assertNotIn("cold_break", miss_keys)
@@ -1342,12 +1359,11 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertTrue(records.idle_start(g_idle, g_used, "gemini"))
         self.assertIsNotNone(records._interval(g_idle, g_used, "gemini"))
 
-        # 3. cache_upside_data uses active pool's caps and realistic milestones for lower hit rates.
+        # 3. A low hit rate alone does not establish possible extra reuse.
         p_low = [tracker._build_call_record(100, "p1", False, "Claude Sonnet 5.5", "claude-sonnet-5-5", {2: 40000, 5: 60000, 3: 1000})]
-        up = insights.cache_upside_data(p_low, tracker.agg(p_low), tracker.CAPS)
-        self.assertAlmostEqual(up["rows"][0]["eff_5h"], tracker.CAPS["3p_5h"])
-        self.assertAlmostEqual(up["rows"][0]["eff_wk"], tracker.CAPS["3p_weekly"])
-        self.assertEqual([r["pct"] for r in up["rows"][1:]], [75.0, 95.0, 99.0])
+        up = insights.cache_upside_data(p_low, tracker.agg(p_low))
+        self.assertEqual(up["hit"], 60.0)
+        self.assertEqual(up["overlap_value"], 0)
 
         # 4. top_chats_data highlights the pool pressed closest to its 5h limit on mixed chats.
         c_cl = tracker._build_call_record(100, "mix", False, "Claude Opus 5.5", "claude-opus-5-5", {2: 500000, 5: 0, 3: 0})  # $2.00 = 90% of $2.22

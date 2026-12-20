@@ -1299,24 +1299,18 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
 .pool-3p .capacity-row b { color: var(--txt-lav); }
 .model-tokens, .research-note { margin-top: 10px; }
 .research-box { padding: 12px; }
-.actual-cache {
-  background: var(--tint-mint);
-  border-left: 4px solid var(--mint);
-  margin: 9px 0;
-  padding: 7px 9px;
-  font-size: 13px;
-  font-weight: 750;
-}
-.cache-line {
+.cache-case {
   display: grid;
-  grid-template-columns: 3ch 1fr auto;
-  gap: 8px;
-  align-items: center;
-  font: 700 12px/2.2 var(--mono);
+  gap: 3px;
+  background: var(--tint-blue);
+  border-left: 4px solid var(--blue);
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
 }
-.scenario-track { min-width: 0; background: var(--surface); height: 12px; border: 1px solid var(--border-ink); }
-.scenario-track > div { height: 100%; background: var(--blue); }
-.cache-line span { min-width: 16ch; text-align: right; }
+.cache-case.improved { background: var(--tint-mint); border-color: var(--mint); }
+.cache-case b { font: 900 18px/1.25 var(--sans); }
+.cache-case span { font: 700 12px/1.4 var(--mono); }
 .stab-card .viz-sub p { margin-top: 5px; }
 
 /* Burst Badges & Single-Model Simulation Cards (replaces 11-column table!) */

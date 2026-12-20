@@ -850,63 +850,10 @@ def tools_stats(step_stats):
     )
 
 
-def _cache_cost_components(calls):
-    fresh_c = sum(c["cost_uncached"] - c["cost_visible"] - c["cost_thinking"] for c in calls)
-    cached_c = sum((c["cache_read"] + c["fresh_in"]) * c["rates"][1] / 1e6 for c in calls)
-    out_c = sum(c["cost_visible"] + c["cost_thinking"] for c in calls)
-    return fresh_c, cached_c, out_c
-
-
-def cache_upside_data(calls, stats, caps):
-    """Realistic cache upside ladder (current avg vs higher targets) + fresh-input miss causes."""
-    cur_hit = stats["cache_hit_pct"]
-    cur_cost = stats["cost"]
-    if not calls or cur_cost <= 0:
+def cache_upside_data(calls, stats, *, pool=None):
+    """Bound possible extra reuse by the length of the preceding input in each chat."""
+    if not calls or stats["cost"] <= 0:
         return None
-    cur_miss = max(0.0, 1.0 - cur_hit / 100.0)
-    reducible_savings = sum(c["fresh_in"] * max(0.0, c["rates"][0] - c["rates"][1]) / 1e6 for c in calls)
-
-    # Best real multi-turn chat cache hit (for context note)
-    by_cid = defaultdict(lambda: [0, 0, 0])
-    for c in calls:
-        if not c.get("is_sub"):
-            st = by_cid[c["cid"]]
-            st[0] += 1
-            st[1] += c["cache_read"]
-            st[2] += c["fresh_in"]
-    best_chat_hit = max(
-        (cr / (cr + fi) * 100.0 for n, cr, fi in by_cid.values() if n >= 10 and (cr + fi) > 0),
-        default=None,
-    )
-
-    active_pools = sorted({c["pool"] for c in calls if c.get("pool") in ("gemini", "3p")}) or ["gemini", "3p"]
-    ref_5h = sum(caps[p + "_5h"] for p in active_pools)
-    ref_wk = sum(caps[p + "_weekly"] for p in active_pools)
-    rows = [
-        dict(label=f"Your average ({cur_hit:.1f}%)", pct=cur_hit, cost=cur_cost,
-             stretch=1.0, eff_5h=ref_5h, eff_wk=ref_wk, current=True)
-    ]
-    if cur_hit >= 92.0:
-        targets = [t for t in (96.0, 98.0, 99.0) if t > cur_hit + 0.3]
-    else:
-        above = [t for t in (60.0, 75.0, 85.0, 90.0, 95.0, 98.0, 99.0) if t > cur_hit + 2.0]
-        if len(above) <= 3:
-            targets = above
-        else:
-            targets = [above[0], above[len(above) // 2], above[-1]]
-    for target in targets:
-        if cur_miss <= 1e-9:
-            continue
-        desc = f"What if you reached {target:g}%?" if target == targets[-1] else f"At {target:g}%"
-        scale = (1.0 - target / 100.0) / cur_miss
-        est = cur_cost - (1.0 - scale) * reducible_savings
-        if est <= 0 or est >= cur_cost / 1.005:
-            continue
-        stretch = cur_cost / est
-        rows.append(dict(
-            label=desc, pct=target, cost=est, stretch=stretch,
-            eff_5h=ref_5h * stretch, eff_wk=ref_wk * stretch, current=False,
-        ))
 
     # Breakdown of where uncached (fresh_in) tokens come from
     last = {}
@@ -916,6 +863,9 @@ def cache_upside_data(calls, stats, caps):
     for c in calls:
         prev = last.get(c["cid"])
         last[c["cid"]] = c
+        # Preserve the actual previous turn even when a chat crosses pools.
+        if pool is not None and c["pool"] != pool:
+            continue
         fi = c["fresh_in"]
         tot_in = c["cache_read"] + fi
         call_hit = (c["cache_read"] / tot_in) if tot_in > 0 else 0.0
@@ -929,8 +879,8 @@ def cache_upside_data(calls, stats, caps):
             causes["new_turn"] += fi
         # Input length alone cannot confirm shared content. Test a bounded
         # scenario only for calls following a switch or a cold start.
-        if prev and ((c["model"], c["slug"]) != (prev["model"], prev["slug"])
-                     or c["cache_read"] == 0):
+        if (_dated_followup(prev, c) and c.get("known_price") and prev["pool"] == c["pool"]
+                and ((c["model"], c["slug"]) != (prev["model"], prev["slug"]) or c["cache_read"] == 0)):
             candidate = min(fi, max(0, prev["fresh_in"] + prev["cache_read"] - c["cache_read"]))
             overlap += candidate
             overlap_value += candidate * max(0, c["rates"][0] - c["rates"][1]) / 1e6
@@ -947,26 +897,11 @@ def cache_upside_data(calls, stats, caps):
             if v > 0:
                 miss_parts.append(dict(key=key, label=lbl, tokens=v, pct=v / tot_fi * 100.0))
 
-    best_row = rows[-1] if len(rows) > 1 else None
     return dict(
-        cur_hit=cur_hit,
-        cur_cost=cur_cost,
-        cost_uncached=stats["cost_uncached"],
-        cache_saved=stats["cache_saved"],
-        best_chat_hit=best_chat_hit,
-        best_target=best_row["pct"] if best_row else None,
-        best_stretch=best_row["stretch"] if best_row else 1.0,
-        rows=rows,
-        miss_parts=miss_parts,
-        overlap=overlap,
-        overlap_value=overlap_value,
+        hit=stats["cache_hit_pct"], cost=stats["cost"], count=stats["calls"],
+        miss_parts=miss_parts, overlap=overlap, overlap_value=overlap_value,
         overlap_hit=100 * (stats["cache_read"] + overlap) / max(1, stats["total_in"]),
     )
-
-
-def cache_scenarios(calls, targets=(0, 50, 90, 95, 100)):
-    fresh, cached, output = _cache_cost_components(calls)
-    return [(pct, output+fresh*(1-pct/100)+cached*pct/100) for pct in targets]
 
 
 def allowance_comparisons(calls, prior, recent, complete, agg, caps):
@@ -1019,8 +954,7 @@ def allowance_comparisons(calls, prior, recent, complete, agg, caps):
         if last and all(c.get("known_price") and c.get("timed") for c in last):
             b = agg(last)
             if b["total_in"] and b["cost"] > 0:
-                item["cache"] = dict(hit=b["cache_hit_pct"], cost=b["cost"], count=len(last),
-                                     scenarios=cache_scenarios(last, (0, 90, 95, 99)))
+                item["cache"] = cache_upside_data(recent, b, pool=key)
             if complete and min(len(before), len(last)) >= 10 and all(c.get("known_price") and c.get("timed") for c in before):
                 a = agg(before)
                 if min(a["cost"], b["cost"]) > 0:
@@ -1852,7 +1786,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     ctx_depth = context_depth_data(calls)
     speed = speed_stats(calls)
     tools = tools_stats(step_stats)
-    cache_upside = cache_upside_data(calls, stats, caps)
+    cache_upside = cache_upside_data(calls, stats)
     cache_gaps = cache_gap_stats(calls, agg)
     switch_impact = switch_impact_stats(calls, agg)
     tradeoffs = model_tradeoffs(calls, by_model, recent, caps, now)

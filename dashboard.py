@@ -1144,32 +1144,37 @@ def cache_comparison_card(comparisons):
         if not data:
             continue
         week = pool["budgets"][1]
-        largest = max(cost for _, cost in data["scenarios"]) or 1
-        bars = []
-        for hit, cost in data["scenarios"]:
-            bars.append(
-                f'<div class="cache-line"><b>{hit}%</b><div class="scenario-track">'
-                f'<div style="width:{cost / largest:.2%}"></div></div>'
-                f'<span>{_fmt_usd(cost)} · {cost / week:.1%}</span></div>'
+        saving = data["overlap_value"]
+        improved = data["cost"] - saving
+        if saving > 0:
+            upside = (
+                '<div class="cache-case improved"><strong>If Google improved reuse</strong>'
+                f'<b>{data["overlap_hit"]:.2f}% cached</b>'
+                f'<span>{_fmt_usd(improved)} · {improved / week:.2%} of week</span></div>'
+                f'<p class="kpi-sub research-note">At most <strong>{_fmt_usd(saving)}</strong> less in API value '
+                f'if Google reused up to {_fmt_tok(data["overlap"])} more input tokens.</p>'
             )
+        else:
+            upside = '<p class="kpi-sub research-note">No missed reuse could be estimated from these calls.</p>'
         blocks.append(
             '<div class="research-box">'
             f'<div class="row-between"><strong>{escape(pool["label"])}</strong>'
             f'<span class="tag">{data["count"]:,} calls</span></div>'
-            f'<p class="actual-cache">Recorded {data["hit"]:.1f}% hit · {_fmt_usd(data["cost"])} '
-            f'· {data["cost"] / week:.1%} of week</p>'
-            '<div class="row-between kpi-sub"><b>Hit rate</b><b>API value · weekly share</b></div>'
-            f'{"".join(bars)}</div>'
+            '<div class="cache-case"><strong>Current</strong>'
+            f'<b>{data["hit"]:.2f}% cached</b>'
+            f'<span>{_fmt_usd(data["cost"])} · {data["cost"] / week:.2%} of week</span></div>'
+            f'{upside}</div>'
         )
     if not blocks:
         return ""
     return (
-        '<div class="card"><div class="row-between"><strong>How much does caching change usage?</strong>'
+        '<div class="card"><div class="row-between"><strong>What if Google improved caching?</strong>'
         '<span class="pill pill-blue">Last 7 days</span></div>'
-        '<p class="kpi-sub">Same calls and output, with one simulated input hit rate across every model in each pool.</p>'
+        '<p class="kpi-sub">Same calls, models and output. Only input reuse changes.</p>'
         f'<div class="research-grid">{"".join(blocks)}</div>'
-        '<p class="kpi-sub research-note">Shares compare API value with the weekly reference. '
-        'The 7 days can cross a reset. These scenarios do not predict actual meter readings or achievable hit rates.</p></div>'
+        '<p class="kpi-sub research-note">Optimistic estimate after a complete cache miss or model change in the same chat. '
+        'Input lengths limit possible reuse but cannot prove the text matched. '
+        'Weekly shares use API prices and reference allowances. Actual quota savings may differ.</p></div>'
     )
 
 
@@ -1352,7 +1357,7 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact):
         '<div class="cache-bars">'
         '<div class="row-between"><strong>Cache efficiency (observed)</strong>'
         f'<span class="pill pill-mint">{stretch:.1f}× budget stretch · ${stats["cache_saved"]:,.0f} saved</span></div>'
-        f'<p class="kpi-sub">Prompt caching cut estimated API value from ${stats["cost_uncached"]:,.2f} to <strong>${cost:,.2f}</strong>. '
+        f'<p class="kpi-sub">Recorded usage is worth <strong>${cost:,.2f}</strong> at API prices. '
         f"Output &amp; thinking are {out_tok_pct:.2f}% of tokens but <strong>{out_share:.0f}%</strong> of cost.</p>"
         f"{miss_html}</div></div>"
         '<div class="viz-sub">'
