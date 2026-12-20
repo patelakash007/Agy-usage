@@ -48,16 +48,25 @@ Optional refresh flags:
 
 ## What the Dashboard Shows (5 Tabs + `Advanced` & `All` Views)
 
-1. **Overview** — 5-second health check: calm status & warnings banner, 4-tile at-a-glance KPI strip (lowest live quota, estimated safe daily budget until reset, last 7 days, cache efficiency), live quota dials with reset timers & exhaustion forecasts, and a plain-English situation brief with concrete next steps.
-2. **Usage** — Daily consumption chart with automatic unusual-spending spike detection (explaining what drove each spike), side-by-side weekly comparison (prior 7d vs. last 7d with single-chat spike callouts), plain-English explanation of what changed and why, and a compact 7-day ledger.
-3. **Models** — Model spend & quota share donut, evidence-based model-switching trade-offs & estimated weekly quota savings (same-pool models you actually use), active models with public API pricing, workload suitability & solo cap fit, plus how many typical/heavy/marathon chats fit in one limit.
-4. **Performance** — Observed cache efficiency & fresh-input causes, mid-chat model-switching cache penalty, cache reuse after breaks, generation speed (`tok/s`) & start wait (TTFT) by model, and agent effort & step reliability.
-5. **Limits** — Per-pool limit stability & confidence assessments (High / Medium / Low), observed 5h / weekly / 30-day allowances & remaining headroom, grounded subscription value comparison, and meaningful limit-change detection.
-- **⚙ Advanced** *(separate view in header)* — Infrequently needed diagnostics: implied-cap verification plots & raw interval readings, saved notice history, all-time rolling peaks, heaviest anonymous chats, same-model week-over-week matrix, daily speed trend & context-size latency scaling, main vs. subagent split, token volume vs. cost mix, complete model archive, and full daily history ledger.
+1. **Overview** shows the latest quota readings, reset times, spending pace and forecasts. The workload check compares your busiest five hours and last seven days with each pool’s full allowances.
+2. **Usage** shows daily totals, unusual spikes and a weekly comparison. The signed bars show how much each factor added to or subtracted from the estimated API value.
+3. **Models** compares token, call and chat capacity. It also shows prices, token breakdowns, model usage and estimates for switching some work to another model.
+4. **Performance** shows the cost of longer inputs, cache reuse after breaks or model switches, cache simulations, generation speed, time to first token and tool reliability.
+5. **Limits** tracks evidence for changes to the allowances, confidence in each reading, weekly headroom and subscription value at the current pace.
+
+Choose **Advanced** in the header for individual allowance readings, saved notices, rolling peaks, anonymous chat sizes, speed and context trends, subagent usage, the complete model archive and daily history. **All** shows every section together.
 
 Run `agy-watch status` for your latest saved summary or `agy usage` for a live check.
 
 ### How to read the estimates
+
+**Does your workload fit?** After seven days of history, Overview compares the busiest five hours inside the last week and the entire week with their respective references. A share of 85% or more is marked near the limit. This is a visual cue for planning. Actual remaining quota comes from the CLI. Local windows can cross resets and exclude work done by Cloud Agents.
+
+**Why did API value change?** Usage starts with the previous seven days and changes one factor at a time. It first applies the new call count, then the new model mix. Within each model it adjusts input size at the earlier cache rate, then cache reuse at the new input size, then thinking and reply tokens. New or dropped models contribute to the mix. The order affects how shared changes are split. The chart requires two full weeks with at least 10 timed, priced calls per week in that pool. Its unrounded contributions must add up to the total change.
+
+**How much does longer context cost?** Performance groups priced calls by total input, including cached tokens. Each bar splits average API value into fresh input, cached input and output including thinking. Groups with at least 10 calls also show what 10 similar calls would use as a share of the five-hour reference. Models and tasks differ across groups, so these averages cannot predict the savings from restarting a particular chat.
+
+### Other comparisons
 
 - **Models** opens on a full week. Choose **5 hours** or **30 days** to change the estimate for both pools. The first three models in each pool have the most recorded calls. Use the checkbox to see every eligible model. Each model card also breaks down recorded tokens into fresh input, cached input, thinking and reply.
 - **Token and call capacity** scales retained usage by the pool’s reference allowance divided by its API value. Estimates require at least 10 calls with known prices and omit groups with unknown prices. The 30-day figure scales a week by 30/7. Both quota windows can still constrain usage. Cached input counts each time it is read, so higher token totals can reflect repeated context.

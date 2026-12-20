@@ -71,6 +71,104 @@ class AnalysisTests(unittest.TestCase):
         rec["timed"] = True
         return rec
 
+    def test_weekly_cost_bridge_reconciles_volume_model_mix_and_input(self):
+        old = self.call(fresh=200, cached=800)
+        new = self.call(fresh=100, cached=1900)
+        other = self.call(name="Gemini 4 Hydrogen")
+        before, after = [old] * 10, [new] * 12 + [other] * 3
+        result = insights.weekly_cost_bridge(before, after, tracker.agg)
+        parts = dict(result["parts"])
+        self.assertAlmostEqual(parts["Call count"], 5 * old["cost"])
+        self.assertAlmostEqual(parts["Model mix"], 3 * (other["cost"] - old["cost"]))
+        self.assertAlmostEqual(parts["Input size"], 12 * (old["cost_fresh"] + old["cost_cache"]))
+        self.assertAlmostEqual(parts["Cache reuse"], -12 * 300 * (3 - .15) / 1e6)
+        self.assertAlmostEqual(sum(parts.values()), result["delta"])
+        reverse = insights.weekly_cost_bridge(after, before, tracker.agg)
+        self.assertAlmostEqual(reverse["delta"], -result["delta"])
+        self.assertAlmostEqual(sum(v for _, v in reverse["parts"]), reverse["delta"])
+        self.assertIn("Cache reuse", dashboard.weekly_cost_chart(result))
+
+    def test_weekly_cost_bridge_guards_and_output_only(self):
+        old = self.call(fresh=0, cached=0)
+        new = tracker._build_call_record(1, "private", False, old["model"], "",
+                                         {2: 1000, 3: 500, 9: 200, 10: 300})
+        new["timed"] = True
+        result = insights.weekly_cost_bridge([old] * 10, [new] * 10, tracker.agg)
+        parts = dict(result["parts"])
+        self.assertEqual(parts["Cache reuse"], 0)
+        self.assertGreater(parts["Thinking"], 0)
+        self.assertGreater(parts["Replies"], 0)
+        self.assertAlmostEqual(sum(parts.values()), result["delta"])
+        for bad in ([new] * 9, [dict(new, timed=False)] * 10,
+                    [dict(new, known_price=False)] * 10, [dict(new, cost=123)] * 10):
+            self.assertIsNone(insights.weekly_cost_bridge([old] * 10, bad, tracker.agg))
+        self.assertEqual(dashboard.weekly_cost_chart(None), "")
+
+    def test_workload_fit_checks_each_window_and_missing_data(self):
+        pool = dict(name="A & B", cost=80, weekly=100, burst=29, short=30)
+        week = dict(full_week=True, pools=[pool])
+        render = dashboard.workload_fit_card
+        self.assertIn("A &amp; B", render(week))
+        self.assertIn("Near limit", render(week))
+        self.assertIn("$1.00 below", render(week))
+        self.assertIn("Comparison paused", render(dict(week, excluded=1)))
+        self.assertIn("Comparison paused", render(dict(week, history_ok=False)))
+        self.assertEqual(render(dict(week, full_week=False)), "")
+        pool.update(burst=31)
+        self.assertIn("Spread out", render(week))
+        pool.update(cost=110)
+        self.assertIn("Both windows exceeded", render(week))
+        pool.update(burst=5)
+        self.assertIn("Reducing total weekly usage", render(week))
+
+    def test_context_cost_breakdown_with_small_and_unknown_samples(self):
+        short = self.call(fresh=2000, cached=1000)
+        long = self.call(fresh=2500, cached=197500)
+        group = [short] * 10 + [long] * 3 + [dict(long, known_price=False)]
+        comparisons = insights.allowance_comparisons(group, [], [], False, tracker.agg, tracker.CAPS)
+        first, last = comparisons[0]["context"]
+        self.assertEqual((first["calls"], last["calls"]), (10, 3))
+        self.assertEqual(last["key"], "marathon")
+        self.assertAlmostEqual(last["fresh_cost"] + last["cache_cost"] + last["output_cost"], last["cost"])
+        html = dashboard.context_cost_card(comparisons)
+        self.assertIn("Small sample", html)
+        self.assertEqual(html.count("10 calls ≈"), 1)
+        self.assertNotIn("Average call value in", html)
+        self.assertEqual(dashboard.context_cost_card([]), "")
+
+    def test_switch_cost_skips_undated_or_simultaneous_followups(self):
+        a = self.call(ts=1)
+        b = self.call(ts=2, name="Gemini 4 Hydrogen", cached=0)
+        for second in (dict(b, timed=False), dict(b, ts=1)):
+            stats = insights.switch_impact_stats([a, second], tracker.agg)
+            self.assertEqual(stats["switch_count"], 0)
+            self.assertEqual(stats["est_extra_usd"], 0)
+        self.assertGreater(insights.switch_impact_stats([a, b], tracker.agg)["est_extra_usd"], 0)
+
+    def test_burst_risk_stays_visible_with_healthy_week(self):
+        live = dict(ok=True, pools=[dict(name="Gemini", pool="gemini", rem_5h=.1,
+                                         rem_weekly=.9, reset_5h_iso="1970-01-01T04:00:00Z",
+                                         reset_weekly_iso="1970-01-05T00:00:00Z")])
+        fc = insights.quota_forecast(live, tracker.CAPS, 0)
+        self.assertEqual(fc["headline"]["wk_status"], "on_track")
+        card = dashboard.live_quota_card(live, fc)
+        self.assertIn("Check 5h", card)
+        self.assertNotIn("Week on track", card)
+        brief = insights.overview_brief(None, None, None, None, None, None, [], tracker.agg([]))
+        self.assertIn("Refresh when connected", brief["actions"][0])
+
+    def test_partial_history_pauses_workload_and_weekly_breakdown(self):
+        now = 2 * insights.WEEK
+        calls = [self.call(0)] + [self.call(t) for t in range(1, 11)]
+        calls += [self.call(now - t, fresh=2000) for t in range(10, 0, -1)]
+        for ok in (True, False):
+            analysis = insights.analyze(calls, {}, [], now, tracker.agg, tracker.CAPS,
+                                        20, None, 85, history_ok=ok)
+            chart = analysis["week_explain"]["pools"][0]["bridge"]
+            self.assertEqual(bool(chart), ok)
+            self.assertEqual(bool(analysis["comparisons"]), ok)
+            self.assertEqual("Comparison paused" in dashboard.workload_fit_card(analysis["overview"]), not ok)
+
     def test_capacity_uses_separate_pool_budgets_and_single_model_chats(self):
         calls = [self.call(cid=f"private-{n // 2}") for n in range(10)]
         others = [self.call(name="Claude Opus 5.5", cid="other") for _ in range(12)]

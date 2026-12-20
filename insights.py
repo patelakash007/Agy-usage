@@ -47,6 +47,51 @@ def drivers(old, new):
     return sorted(parts.items(), key=lambda x: -abs(x[1]))
 
 
+def weekly_cost_bridge(prior, recent, agg):
+    """Reprice one factor at a time, holding later factors at prior-week levels.
+
+    A new model enters at its observed average. A departing model leaves at its
+    old average. Neither contributes to within-model changes without both weeks.
+    """
+    if min(len(prior), len(recent)) < 10:
+        return None
+    groups = defaultdict(lambda: ([], []))
+    for i, week in enumerate((prior, recent)):
+        for c in week:
+            if not (c.get("known_price") and c.get("timed") and c.get("rates")):
+                return None
+            groups[c["model"], tuple(c["rates"])][i].append(c)
+
+    old = sum(c["cost"] for c in prior)
+    new = sum(c["cost"] for c in recent)
+    volume = old * (len(recent) / len(prior) - 1)
+    mix = -old - volume
+    size = cache = thinking = reply = 0.0
+    for (_, (fresh_rate, cache_rate, _)), (before, after) in groups.items():
+        if not after:
+            continue
+        b = agg(after)
+        if not before:
+            mix += b["cost"]
+            continue
+        a = agg(before)
+        factor = len(after) / len(before)
+        mix += a["cost"] * factor
+        # With no prior input, use the new split and assign it all to size.
+        hit = (a if a["total_in"] else b)["cache_hit_pct"] / 100
+        unit = fresh_rate * (1 - hit) + cache_rate * hit
+        size += (b["total_in"] - factor * a["total_in"]) * unit / 1e6
+        cache += (b["cache_read"] - hit * b["total_in"]) * (cache_rate - fresh_rate) / 1e6
+        thinking += b["cost_thinking"] - factor * a["cost_thinking"]
+        reply += b["cost_visible"] - factor * a["cost_visible"]
+    parts = [("Call count", volume), ("Model mix", mix), ("Input size", size),
+             ("Cache reuse", cache), ("Thinking", thinking), ("Replies", reply)]
+    # Suppress inconsistent or incomplete pricing records instead of inventing a residual.
+    if abs(sum(amount for _, amount in parts) - (new - old)) > 1e-6:
+        return None
+    return dict(delta=new - old, parts=parts)
+
+
 def _describe_shift(old, new, label):
     """Plain-English explanation of why estimated local spend changed week over week."""
     cost_chg = change(old["cost"], new["cost"])
@@ -148,7 +193,7 @@ def overview_week(calls, prior, recent, now, caps, agg):
     pools = []
     for pool, name in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
         group = [c for c in dated if c["pool"] == pool]
-        if not group:
+        if not group or min(caps[pool + "_weekly"], caps[pool + "_5h"]) <= 0:
             continue
         burst, _ = peak_value(group, 5 * 3600)
         pools.append(dict(pool=pool, name=name, cost=sum(c["cost"] for c in group),
@@ -614,6 +659,9 @@ def context_depth_data(calls):
             label=label,
             calls=n,
             call_pct=n / tot_n * 100.0,
+            fresh_cost=sum(c["cost_fresh"] for c in grp),
+            cache_cost=sum(c["cost_cache"] for c in grp),
+            output_cost=sum(c["cost_thinking"] + c["cost_visible"] for c in grp),
             cost=cost,
             cost_pct=cost / tot_cost * 100.0 if tot_cost > 0 else 0.0,
             cache_hit_pct=hit,
@@ -961,14 +1009,19 @@ def allowance_comparisons(calls, prior, recent, complete, agg, caps):
                 sorted(models.items(), key=lambda item: -len(item[1]))]
         item = dict(pool=key, label=_pool_label(key), budgets=budgets,
                     mix=capacity(group, budgets), models=[r for r in rows if r])
+        priced = [c for c in group if c.get("known_price")]
+        depth = context_depth_data(priced)
+        if depth:
+            item["context"] = [tier for tier in depth["tiers"] if tier["calls"]]
+            item["unpriced"] = len(group) - len(priced)
         last = [c for c in recent if c["pool"] == key]
         before = [c for c in prior if c["pool"] == key]
-        if last and all(c.get("known_price") for c in last):
+        if last and all(c.get("known_price") and c.get("timed") for c in last):
             b = agg(last)
             if b["total_in"] and b["cost"] > 0:
                 item["cache"] = dict(hit=b["cache_hit_pct"], cost=b["cost"], count=len(last),
                                      scenarios=cache_scenarios(last, (0, 90, 95, 99)))
-            if complete and min(len(before), len(last)) >= 10 and all(c.get("known_price") for c in before):
+            if complete and min(len(before), len(last)) >= 10 and all(c.get("known_price") and c.get("timed") for c in before):
                 a = agg(before)
                 if min(a["cost"], b["cost"]) > 0:
                     item["efficiency"] = dict(
@@ -980,6 +1033,11 @@ def allowance_comparisons(calls, prior, recent, complete, agg, caps):
     return result
 
 
+def _dated_followup(previous, current):
+    return (previous is not None and previous["timed"] and current["timed"]
+            and previous["ts"] < current["ts"])
+
+
 def reuse_groups(calls):
     groups = defaultdict(list)
     last = {}
@@ -988,11 +1046,9 @@ def reuse_groups(calls):
             groups["Context ≥100k" if c["ctx_used"] >= 100000 else "Context below 100k"].append(c)
         prev = last.get(c["cid"])
         last[c["cid"]] = c
-        if not prev or not c["timed"] or not prev["timed"]:
+        if not _dated_followup(prev, c):
             continue
-        minutes = (c["ts"]-prev["ts"])/60
-        if minutes <= 0:
-            continue
+        minutes = (c["ts"] - prev["ts"]) / 60
         if (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
             groups["After a model or effort switch"].append(c)
             continue
@@ -1468,7 +1524,7 @@ def spending_spikes(days, calls, daily_budget=None, today_excluded=False):
     )
 
 
-def weekly_explanations(prior, recent, complete, agg, caps):
+def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True):
     """Plain-English explanation of what changed week over week, why, and what it means for quota."""
     if not complete:
         return dict(complete=False, headline="Two full weeks of local history are needed to explain week-over-week changes.", pools=[])
@@ -1525,11 +1581,11 @@ def weekly_explanations(prior, recent, complete, agg, caps):
 
         if cap_wk > 0:
             if cap_pct > 100.0:
-                meaning = f'Last 7 days (${b["cost"]:.2f}) exceeded the ${cap_wk:g}/wk reference ({cap_pct:.0f}%) — rolling window crossed a reset.'
+                meaning = f'Last 7 days (${b["cost"]:.2f}) exceeded the ${cap_wk:g}/wk reference ({cap_pct:.0f}%). A rolling week can cross a reset.'
             elif cap_pct >= 80.0:
                 meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference — running near weekly capacity.'
             else:
-                meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference — comfortable headroom.'
+                meaning = f'Last 7 days used {cap_pct:.0f}% of the ${cap_wk:g}/wk reference.'
         else:
             meaning = ""
         pools.append(dict(
@@ -1538,6 +1594,7 @@ def weekly_explanations(prior, recent, complete, agg, caps):
             prior=a,
             recent=b,
             sentence=sentence,
+            bridge=weekly_cost_bridge(gp, gr, agg) if explain_cost else None,
             why=why_parts,
             meaning=meaning,
             cap_pct=cap_pct,
@@ -1670,14 +1727,14 @@ def switch_impact_stats(calls, agg):
     s_same = agg(same)
     s_sw = agg(switched)
 
-    # Bounded upper-bound estimate of extra fresh input cost attributable to mid-chat switches
+    # Use exactly the dated follow-ups counted by reuse_groups for the overlap bound.
     last = {}
     est_extra_usd = 0.0
     extra_tokens = 0
     for c in calls:
         prev = last.get(c["cid"])
         last[c["cid"]] = c
-        if prev and (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
+        if _dated_followup(prev, c) and (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
             cand = min(c["fresh_in"], max(0, prev["fresh_in"] + prev["cache_read"] - c["cache_read"]))
             extra_tokens += cand
             est_extra_usd += cand * max(0.0, c["rates"][0] - c["rates"][1]) / 1e6
@@ -1730,11 +1787,11 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
         else:
             hl = forecast.get("headline")
             if hl and hl["safe_mode"] == "idle":
-                bullets.append(("Quota", "All live quota pools are full and ready."))
+                bullets.append(("Quota", f'{hl["name"]} weekly quota is full.'))
             elif hl and hl["rem_wk"] is not None:
-                bullets.append(("Quota", f'{hl["name"]} is lowest at {hl["rem_wk"]*100:.1f}% weekly left — {hl["safe_label"]}.'))
+                bullets.append(("Quota", f'{hl["name"]} has {hl["rem_wk"]*100:.1f}% weekly left — {hl["safe_label"]}.'))
     else:
-        bullets.append(("Quota", "Live quota was unavailable during this refresh; local device history is still up to date."))
+        bullets.append(("Quota", "Live quota was unavailable during this refresh."))
 
     # 2. Usage change & spikes
     if week_explain and week_explain.get("complete") and week_explain.get("pools"):
@@ -1751,8 +1808,8 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
         share = top_ms["cost"] / stats["cost"] * 100.0
         extra_bit = ""
         if switch_impact and switch_impact.get("ready") and switch_impact["hit_drop_pts"] >= 20:
-            extra_bit = (f' Mid-chat switches dropped cache hits from {switch_impact["same_hit_pct"]:.0f}% '
-                         f'to {switch_impact["switch_hit_pct"]:.0f}% (up to ~${switch_impact["est_extra_usd"]:.2f} est. cold re-reads).')
+            extra_bit = (f' Cache hits averaged {switch_impact["same_hit_pct"]:.0f}% on unchanged follow-ups '
+                         f'and {switch_impact["switch_hit_pct"]:.0f}% after switches.')
         bullets.append(("Models & Cache", f'{top_m} accounts for {share:.0f}% of lifetime API value (${top_ms["cost"]:.2f}).{extra_bit}'))
 
     # Secondary actionable next steps (strictly evidence-based, max 2 total)
@@ -1770,16 +1827,24 @@ def overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, sta
         if shifted:
             actions.insert(0, f'Review Limits: {shifted[0]["label"]} showed a repeated shift across {shifted[0]["streak"][1]} checks.')
     if not actions:
-        actions.append("No immediate changes needed — your current pace and caching look healthy.")
+        if not forecast or not forecast.get("ok"):
+            actions.append("Refresh when connected to check remaining quota and reset times.")
+        elif not stats or not stats.get("calls"):
+            actions.append("Refresh after a few chats to see usage and caching patterns.")
+        else:
+            actions.append("Check the live meters before a long session. See Limits for allowance changes.")
     return dict(bullets=bullets[:3], actions=actions[:2])
 
 
 def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None, plan_cost=20.0,
-            live_quota=None, today_excluded=False, daily_budget=None, stability=None):
+            live_quota=None, today_excluded=False, daily_budget=None, stability=None, history_ok=True):
     stats = agg(calls)
     prior, recent, complete, summary, _ = weekly(calls, now, agg)
     week_viz = weekly_summary(calls, now, agg, prior=prior, recent=recent, complete=complete)
-    week_explain = weekly_explanations(prior, recent, complete, agg, caps)
+    dated_history = any(c.get("timed") and c["ts"] <= now - 2 * WEEK for c in calls)
+    week_explain = weekly_explanations(prior, recent, complete, agg, caps, explain_cost=history_ok and dated_history)
+    overview = overview_week(calls, prior, recent, now, caps, agg)
+    overview["history_ok"] = history_ok
     spikes = spending_spikes(days, calls, daily_budget=daily_budget, today_excluded=today_excluded)
     chat_fit = chat_fit_stats(calls, caps)
     top_chats = top_chats_data(calls, caps)
@@ -1807,7 +1872,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     return dict(
         score=score,
         workload_models=wl_models,
-        overview=overview_week(calls, prior, recent, now, caps, agg),
+        overview=overview,
         forecast=forecast,
         brief=brief,
         model_changes=model_changes,
@@ -1819,7 +1884,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         switch_impact=switch_impact,
         chat_fit=chat_fit,
         top_chats=top_chats,
-        comparisons=allowance_comparisons(calls, prior, recent, complete, agg, caps),
+        comparisons=allowance_comparisons(calls, prior, recent, dated_history, agg, caps) if history_ok else [],
         sub_split=sub_split,
         ctx_depth=ctx_depth,
         speed=speed,

@@ -1200,6 +1200,37 @@ a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; borde
   text-overflow: ellipsis;
 }
 
+/* Compare local work against the two independent windows. */
+.workload-fit { margin-top: 14px; }
+.fit-pool .row-between:first-child { margin-bottom: 12px; }
+.fit-pool .bar-wrap { height: 12px; }
+.fit-pool b { color: var(--ink); font-family: var(--mono); }
+
+/* Signed API-value changes share a zero line and scale. */
+.driver-chart { margin: 12px 0; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+.driver-chart .row-between { margin-bottom: 8px; font-size: 13px; }
+.driver {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr) 5.5em;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  min-height: 25px;
+}
+.driver b { text-align: right; font-family: var(--mono); }
+.driver-axis { height: 100%; position: relative; background: linear-gradient(90deg,transparent calc(50% - 1px),var(--line-strong) 0 calc(50% + 1px),transparent 0); }
+.driver-axis i { position: absolute; height: 12px; top: calc(50% - 6px); }
+.driver-axis .increase { left: 50%; background: var(--primary); border-radius: 0 4px 4px 0; }
+.driver-axis .decrease { right: 50%; background: var(--mint); border-radius: 4px 0 0 4px; }
+.driver-chart p { margin-top: 8px; }
+.context-key { display: flex; gap: 5px 14px; flex-wrap: wrap; margin-top: 10px; }
+.context-band { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+.context-band .row-between { font-size: 13px; }
+.context-band b { font-family: var(--mono); }
+.context-band .tag { margin-top: 5px; }
+.context-band .stack-bar { margin: 5px 0; }
+
 /* Allowance comparisons and cache scenarios */
 .period {
   display: grid;

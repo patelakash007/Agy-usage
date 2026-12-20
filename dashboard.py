@@ -340,12 +340,14 @@ def live_quota_card(live_quota, forecast=None):
 
         status_tag = ""
         if fp:
-            if fp["wk_status"] in ("at_risk", "exhausted"):
-                status_tag = '<span class="tag tag-warn">Pace high</span>'
+            risks = [name for name, key in (("5h", "s5_status"), ("Week", "wk_status"))
+                     if fp[key] in ("at_risk", "exhausted")]
+            if risks:
+                status_tag = f'<span class="tag tag-warn">Check {" + ".join(risks)}</span>'
             elif fp["wk_status"] == "on_track":
-                status_tag = '<span class="tag tag-g">On track</span>'
+                status_tag = '<span class="tag tag-g">Week on track</span>'
             elif fp["wk_status"] == "idle":
-                status_tag = '<span class="tag">Full · idle</span>'
+                status_tag = '<span class="tag">Week full</span>'
         groups.append(
             f'<div class="pace-pool"><div class="pool-head"><strong>{escape(pool["name"])}</strong>{status_tag}</div>'
             f'<div class="dial-grid">{"".join(dials)}</div>{fc_html}</div>'
@@ -398,6 +400,59 @@ def situation_brief_card(brief):
     )
 
 
+def workload_fit_card(week):
+    """Compare a complete rolling week with both references, independently of live meters."""
+    if not week or not week.get("full_week"):
+        return ""
+    if week.get("excluded") or not week.get("history_ok", True):
+        return ('<div class="card"><strong>Does your workload fit?</strong>'
+                '<p class="kpi-sub">Comparison paused until the last 7 days have complete, dated and priced records.</p></div>')
+    tiles = []
+    for pool in week["pools"]:
+        burst, weekly = pool["burst"] / pool["short"], pool["cost"] / pool["weekly"]
+        peak = max(burst, weekly)
+        if peak <= 0:
+            continue
+        window = "5h" if burst > weekly else "Weekly"
+        if peak > 1 + 1e-9:
+            verdict, tone = "Above reference", "primary"
+            if min(burst, weekly) > 1 + 1e-9:
+                tip = "Both windows exceeded their references."
+            elif burst > weekly:
+                tip = "Spread out heavy sessions to lower the 5h peak."
+            else:
+                tip = "Reducing total weekly usage would help more than spacing out sessions."
+        else:
+            verdict, tone = ("Near limit", "sun") if peak >= .85 else ("Within both", "mint")
+            gap = (pool["short"] - pool["burst"] if burst > weekly else pool["weekly"] - pool["cost"])
+            tip = (f"{window} usage reached the reference." if gap < .005
+                   else f"{window} usage came closest, ${gap:.2f} below the reference.")
+            if abs(burst - weekly) < .01:
+                tip = "Both windows used a similar share of their allowance."
+        bars = []
+        for name, share, cost in (("Busiest 5h", burst, pool["burst"]), ("Last 7 days", weekly, pool["cost"])):
+            color = "primary" if share > 1 + 1e-9 else ("amber" if share >= .85 else "mint")
+            bars.append(
+                f'<div class="row-between kpi-sub"><strong>{name}</strong><span>${cost:.2f} · <b>{share:.1%}</b></span></div>'
+                f'<div class="bar-wrap"><div class="bar-fill" style="width:{min(1, share):.2%};background:var(--{color})"></div></div>'
+            )
+        tiles.append(
+            '<div class="research-box fit-pool">'
+            f'<div class="row-between"><strong>{escape(pool["name"])}</strong>'
+            f'<span class="pill pill-{tone}">{verdict}</span></div>'
+            f'{"".join(bars)}<p class="kpi-sub">{tip}</p></div>'
+        )
+    if not tiles:
+        return ""
+    return (
+        '<div class="card workload-fit"><div class="row-between"><strong>Does your workload fit?</strong>'
+        '<span class="pill pill-blue">Last 7 days</span></div>'
+        f'<div class="research-grid">{"".join(tiles)}</div>'
+        '<p class="kpi-sub research-note">Phone usage at API prices vs. full reference allowances. '
+        'Rolling windows can cross resets. Remaining quota depends on the live meters.</p></div>'
+    )
+
+
 def overview_view(analysis, stats, live_quota):
     week = analysis.get("overview")
     forecast = analysis.get("forecast")
@@ -406,7 +461,8 @@ def overview_view(analysis, stats, live_quota):
     lq = live_quota_card(live_quota, forecast=forecast)
     sb = situation_brief_card(brief)
     cards = "".join(c for c in (lq, sb) if c)
-    return strip + (f'<div class="overview-grid">{cards}</div>' if cards else "")
+    grid = f'<div class="overview-grid">{cards}</div>' if cards else ""
+    return strip + grid + workload_fit_card(week)
 
 
 # ---------------------------------------------------------------------------
@@ -567,6 +623,34 @@ def weekly_visual(week_viz):
     return f'<div class="{grid_cls}">{"".join(cards)}</div>'
 
 
+def weekly_cost_chart(bridge):
+    if not bridge:
+        return ""
+    largest = max(abs(value) for _, value in bridge["parts"])
+    if largest < 0.005:
+        return ""
+
+    def signed(value):
+        if abs(value) < .005:
+            return "$0.00"
+        return ("+" if value > 0 else "−") + f"${abs(value):,.2f}"
+
+    rows = []
+    for label, value in bridge["parts"]:
+        side = "increase" if value >= 0 else "decrease"
+        rows.append(
+            f'<div class="driver"><span>{label}</span><div class="driver-axis" aria-hidden="true">'
+            f'<i class="{side}" style="width:{abs(value) / largest * 50:.2f}%"></i></div>'
+            f'<b>{signed(value)}</b></div>'
+        )
+    return (
+        '<div class="driver-chart"><div class="row-between"><strong>Change in API value</strong>'
+        f'<span class="tag">{signed(bridge["delta"])}</span></div>{"".join(rows)}'
+        '<p class="kpi-sub">Estimated effects, applied from top to bottom. New and dropped models count '
+        'toward model mix. Totals may differ by pennies after rounding.</p></div>'
+    )
+
+
 def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_days, daily_budget, budget_label):
     """Usage tab: daily consumption + spending spikes, weekly comparison & why it changed, 7d ledger."""
     # 1. Daily consumption + unusual spending spikes
@@ -627,7 +711,7 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
                 '<div class="explain-item">'
                 f'<p>{escape(ep["sentence"])}</p>'
                 f'{f"<div class=\"explain-tags\">{why_tags}</div>" if why_tags else ""}'
-                f"{meaning_p}</div>"
+                f'{weekly_cost_chart(ep.get("bridge"))}{meaning_p}</div>'
             )
         explain_html = (
             '<div class="viz-sub">'
@@ -1236,15 +1320,17 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact):
         drop = sw["hit_drop_pts"]
         if drop >= 15:
             sw_callout = (
-                '<div class="impact"><strong>Mid-chat switches carry a cold-cache penalty</strong>'
-                f'<p>Switching models or effort inside a chat dropped cache reuse by <strong>{drop:.0f} percentage points</strong> '
-                f'and added up to <strong>~${sw["est_extra_usd"]:.2f}</strong> (upper-bound est.) in extra fresh input. '
-                "<strong>Next step:</strong> pick your model when starting a chat, or open a fresh chat for quick follow-ups.</p></div>"
+                '<div class="impact"><strong>Less cache reuse after switches</strong>'
+                f'<p>Cache reuse was <strong>{drop:.0f} percentage points lower</strong> after a switch. '
+                f'Possible repeated input was worth up to <strong>~${sw["est_extra_usd"]:.2f}</strong> '
+                'at API rates. Input lengths alone cannot confirm which tokens were repeated. '
+                'For related follow-ups, consider staying with the same model and effort.</p></div>'
             )
         else:
             sw_callout = (
-                '<div class="impact impact-ok"><strong>Model switches had modest cache impact</strong>'
-                f'<p>Observed difference was {drop:+.1f} percentage points across {sw_n:,} switches.</p></div>'
+                '<div class="impact"><strong>Cache reuse after switching</strong>'
+                f'<p>Compared with unchanged follow-ups, the hit rate differed by '
+                f'{-drop:+.1f} percentage points across {sw_n:,} switches.</p></div>'
             )
     else:
         sw_callout = (
@@ -1366,6 +1452,66 @@ def tools_summary_card(tools):
     )
 
 
+def context_cost_card(comparisons):
+    pools = []
+    for pool in comparisons:
+        tiers = pool.get("context", [])
+        if not tiers:
+            continue
+        largest = max(t["cost"] / t["calls"] for t in tiers)
+        if largest <= 0:
+            continue
+        rows = []
+        for tier in tiers:
+            n = tier["calls"]
+            avg = tier["cost"] / n
+            components = (("Fresh", "blue", tier["fresh_cost"]), ("Cached", "mint", tier["cache_cost"]),
+                          ("Output", "lav", tier["output_cost"]))
+            bars = "".join(
+                f'<div style="background:var(--{color});width:{cost / n / largest:.3%}"></div>'
+                for _, color, cost in components if cost > 0
+            )
+            costs = " · ".join(f'{label} ${cost / n:.4f}' for label, _, cost in components)
+            share = (f'10 calls ≈ {10 * avg / pool["budgets"][0]:.2%} of 5h'
+                     if n >= 10 else "Small sample")
+            rows.append(
+                '<div class="context-band">'
+                f'<div class="row-between"><strong>{escape(tier["label"])}</strong><b>${avg:.4f}/call</b></div>'
+                f'<div class="stack-bar" aria-hidden="true">{bars}</div>'
+                f'<p class="kpi-sub">{costs}</p>'
+                f'<p class="kpi-sub">{n:,} calls · {tier["cache_hit_pct"]:.1f}% cached</p>'
+                f'<span class="tag">{share}</span></div>'
+            )
+        summary = ""
+        # Compare only well-sampled endpoints. Do not infer causality from task mix.
+        sampled = [t for t in tiers if t["calls"] >= 10]
+        if len(sampled) >= 2:
+            first, last = sampled[0], sampled[-1]
+            baseline = first["cost"] / first["calls"]
+            if baseline > 0:
+                ratio = last["cost"] / last["calls"] / baseline
+                summary = (f'<p class="kpi-sub">Average call value in <strong>{escape(last["label"])}</strong> '
+                           f'was <strong>{ratio:.2f}×</strong> that in {escape(first["label"])}.</p>')
+        missing = f'<p class="kpi-sub">{pool["unpriced"]:,} calls without known prices omitted.</p>' if pool["unpriced"] else ""
+        pools.append(
+            f'<div class="research-box"><strong>{escape(pool["label"])}</strong>{summary}{missing}{"".join(rows)}</div>'
+        )
+    if not pools:
+        return ""
+    return (
+        '<div class="card"><div class="row-between"><strong>What do longer inputs cost?</strong>'
+        '<span class="pill pill-lav">All local history</span></div>'
+        '<p class="kpi-sub">Average API value per call by input size, including cached tokens. '
+        'Bars share a scale within each pool.</p>'
+        '<div class="context-key kpi-sub"><span><i class="dot" style="background:var(--blue)"></i>Fresh</span>'
+        '<span><i class="dot" style="background:var(--mint)"></i>Cached</span>'
+        '<span><i class="dot" style="background:var(--lav)"></i>Output incl. thinking</span></div>'
+        f'<div class="research-grid">{"".join(pools)}</div>'
+        '<p class="kpi-sub research-note">The 10-call estimate uses the full 5h reference. '
+        'Models, tasks and output length also vary across groups. Shortening a chat can lose cached input.</p></div>'
+    )
+
+
 def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tools, comparisons=()):
     tiles = []
     if stats and stats.get("calls"):
@@ -1382,7 +1528,8 @@ def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tool
         tiles.append(_kpi_tile(tone, "Reliability", "Shield", f'{tools["success_pct"]:.1f}%', f'{tools["tools_per_turn"]:.2f} tools/turn'))
     strip = f'<div class="kpi-strip">{"".join(tiles)}</div>' if tiles else ""
     return (strip + cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact)
-            + cache_comparison_card(comparisons) + speed_summary_card(speed) + tools_summary_card(tools))
+            + cache_comparison_card(comparisons) + context_cost_card(comparisons)
+            + speed_summary_card(speed) + tools_summary_card(tools))
 
 
 # ---------------------------------------------------------------------------

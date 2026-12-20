@@ -1529,7 +1529,7 @@ def refresh():
         calls, by_day, by_model, now_ts, agg, CAPS, monthly_pace_usd,
         args.paid_inr, args.inr_per_usd, step_stats=scan_diag.get("step_stats"),
         plan_cost=PLAN_USD, live_quota=live_quota_ctx, today_excluded=today_excluded,
-        daily_budget=daily_budget, stability=stability,
+        daily_budget=daily_budget, stability=stability, history_ok=scan_ok and not dropped,
     )
     if not scan_ok or dropped:
         analysis["summary"].insert(0, "Some records are missing. Interpret local comparisons cautiously.")
