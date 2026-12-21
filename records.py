@@ -74,7 +74,8 @@ def daily(days, stamp, rate):
                 preserved += 1
                 continue
             # Keep earlier prices when counts are unchanged so past daily totals stay frozen.
-            if all(prev[k] == row[k] for k in ("calls", "total", "thinking", "cache_read")):
+            if all(prev[k] == row[k] for k in (
+                    "calls", "fresh_in", "cache_read", "out", "thinking", "visible", "total")):
                 continue
             # Retain earlier daily totals when late calls or rate changes revise a day.
             save(ROOT / "archive" / "days" / key / (prev["recorded"].replace(":", "-") + ".json"),

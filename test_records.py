@@ -43,6 +43,23 @@ class RecordsTests(unittest.TestCase):
         self.assertEqual(self.rows()[0]["calls"], "2")
         self.assertEqual(len(list(self.root.rglob("*.json"))), 1)
 
+    def test_daily_history_updates_changed_token_split(self):
+        day = "2026-12-01"
+        records.daily({day: dict(calls=1, fresh_in=100, cache_read=100, out=100,
+                                 thinking=20, visible=80, total=300, cache_hit_pct=50,
+                                 cost=.00111, gemini_cost=.00111, cache_saved=.00009)},
+                      day+" 01:00:00", "a")
+        records.daily({day: dict(calls=1, fresh_in=120, cache_read=100, out=80,
+                                 thinking=20, visible=60, total=300, cache_hit_pct=100*100/220,
+                                 cost=.00093, gemini_cost=.00093, cache_saved=.00009)},
+                      day+" 02:00:00", "b")
+        row, = self.rows()
+        self.assertEqual((row["fresh_in"], row["cache_read"], row["out"], row["visible"]),
+                         ("120", "100", "80", "60"))
+        self.assertEqual(row["cache_hit_pct"], f"{100*100/220:.8f}")
+        self.assertEqual(row["cost"], "0.00093000")
+        self.assertEqual(len(list(self.root.rglob("*.json"))), 1)
+
     def test_caps_and_exclusions(self):
         a = dict(timestamp_local="a", gemini_5h_reset="same", gemini_weekly_reset="same",
                  gemini_5h_rem=1, gemini_weekly_rem=1, lifetime_gemini_usd=20, rate_id="a")
