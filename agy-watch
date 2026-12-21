@@ -14,6 +14,11 @@ case "${1:-status}" in
     ;;
   publish)
     shift
+    preview=0
+    if [ "${1:-}" = "--preview-if-incomplete" ]; then
+      preview=1
+      shift
+    fi
     for arg in "$@"; do
       case "$arg" in
         --no-log)
@@ -33,16 +38,19 @@ case "${1:-status}" in
         exit 1
       fi
     fi
-    AGY_PUBLIC_REPORT=1 python3 -B "$root/check_usage.py" "$@"
-    if [ ! -s "$root/report.html" ]; then
+    public_dir="$(mktemp -d)"
+    trap 'rm -f "$public_dir/report.html"; rmdir "$public_dir"' EXIT
+    public_html="$public_dir/report.html"
+    AGY_PUBLIC_DIR="$public_dir" AGY_PUBLIC_REPORT=1 python3 -B "$root/check_usage.py" "$@"
+    if [ ! -s "$public_html" ]; then
       echo "Refresh did not produce report.html; skipping publish." >&2
       exit 1
     fi
-    if grep -q 'name="private-report"' "$root/report.html"; then
+    if grep -q 'name="private-report"' "$public_html"; then
       echo "Private report detected. Skipping publish." >&2
       exit 1
     fi
-    if grep -Eq "<span>Live quota (unavailable|incomplete|format changed)</span>" "$root/report.html"; then
+    if grep -Eq "<span>Live quota (unavailable|format changed)</span>" "$public_html"; then
       echo "Live quota was unavailable or its format changed; skipping publish to protect the live demo." >&2
       exit 1
     fi
@@ -51,18 +59,29 @@ case "${1:-status}" in
       exit 1
     fi
     mkdir -p "$root/examples"
-    files=""
-    for f in report.html FINDINGS.md history.csv daily_history.csv cap_history.csv; do
-      if [ -f "$root/$f" ]; then
-        cp "$root/$f" "$root/examples/$f"
-        files="$files examples/$f"
+    if grep -q "<span>Live quota incomplete</span>" "$public_html"; then
+      if [ "$preview" != 1 ]; then
+        echo "Incomplete quota. Keeping the last complete demo."
+        exit 1
       fi
-    done
-    if [ -f "$root/examples/FINDINGS.md" ]; then
-      sed -e 's|(README\.md)|(../README.md)|g' \
-          -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
-          "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
-      mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"
+      files="examples/preview.html"
+      sed 's|<header class="hero">|<p class="kpi-sub"><b>Preview · Partial quota</b> · <a style="color:inherit" href="report.html">Last complete demo</a></p><header class="hero">|' "$public_html" > "$root/$files"
+      echo "Publishing a separate partial preview. The last complete demo stays unchanged."
+    else
+      files="examples/report.html"
+      cp "$public_html" "$root/examples/report.html"
+      for f in FINDINGS.md history.csv daily_history.csv cap_history.csv; do
+        if [ -f "$root/$f" ]; then
+          cp "$root/$f" "$root/examples/$f"
+          files="$files examples/$f"
+        fi
+      done
+      if [ -f "$root/examples/FINDINGS.md" ]; then
+        sed -e 's|(README\.md)|(../README.md)|g' \
+            -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
+            "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
+        mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"
+      fi
     fi
     cd "$root"
     # shellcheck disable=SC2086
@@ -124,7 +143,7 @@ for raw in head.splitlines():
     echo "Update: agy-watch refresh · Charts: agy-watch open"
     ;;
   help|--help|-h)
-    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] [--total-paid-inr N] [--inr-per-usd N] | publish | open]"
+    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] [--total-paid-inr N] [--inr-per-usd N] | publish [--preview-if-incomplete] | open]"
     ;;
   *)
     echo "Use agy-watch --help." >&2

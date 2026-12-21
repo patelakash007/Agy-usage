@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from statistics import median
 
+from insights import weekly_cost_bridge
 from observations import activity, med
 
 TOOLS = ("Read files", "Terminal", "Write or edit", "Other")
@@ -35,7 +36,10 @@ def cycles(path):
             paid = float(row["paid_inr"]) if row.get("paid_inr") else None
             if end < start or (paid is not None and (not math.isfinite(paid) or paid <= 0)):
                 raise ValueError
-            rows.append((start, end, paid))
+            flag = (row.get("transition") or "").strip().lower()
+            if flag not in ("", "no", "yes") or (flag == "yes" and start == end):
+                raise ValueError
+            rows.append((start, end, paid, flag == "yes"))
     rows.sort(key=lambda r: r[0])
     if not rows or any(a[1] >= b[0] for a, b in zip(rows, rows[1:])):
         raise ValueError
@@ -52,6 +56,7 @@ def period_data(group, steps, direct, start, end, paid, today, agg, caps, earlie
     stats = agg(subset)
     days = (end - start).days + 1
     return dict(start=start, end=end, paid=paid, through=min(end, today), stats=stats,
+                recorded_from=max(start, earliest) if earliest and earliest <= end else None,
                 partial=earliest is None or earliest > start,
                 priced=all(c["known_price"] for c in subset),
                 activity=activity(subset, events, direct),
@@ -115,10 +120,11 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
         return ([c for c in items if day(c["ts"]) == yesterday and c["ts"] <= cutoff],
                 [c for c in items if day(c["ts"]) == today])
 
-    before, _ = pair(dated)
+    before, current = pair(dated)
     ok = data["history_ok"]
     result = dict(previous=agg(before) if ok and first and first < yesterday else None,
-                  yesterday=yesterday, today=today, profiles={}, cycles=[])
+                  yesterday=yesterday, today=today, profiles={}, cycles=[], transitions=[],
+                  drivers=weekly_cost_bridge(before, current, agg) if ok and first and first < yesterday else None)
     for name in data["profiles"]:
         batch = [c for c in calls if c["model"] == name]
         linked = {r for r in direct if models[r] == {name}}
@@ -138,10 +144,65 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
             samples=[len(g) for g in samples], series=series if ok else {},
             comparison=[typical(g, es, linked) for g, es in zip(samples, actions)] if ok else [],
             pace=pace(batch, dated, today, caps) if ok else {})
-    ranges = [r for r in plans if r[0] <= today]
-    if not ranges or ranges[-1][1] < today:
+    ranges = []
+    for start, end, paid, *flag in plans:
+        if start > today:
+            continue
+        if flag and flag[0]:
+            if end <= today:
+                result["transitions"].append((end, agg([c for c in dated if day(c["ts"]) == end])))
+            end -= timedelta(days=1)
+        ranges.append((start, end, paid))
+    # Calendar fallback is a separate view. Never compare it with a paid cycle.
+    result["calendar"] = not ranges or ranges[-1][1] < today
+    if result["calendar"]:
         ranges.append((today.replace(day=1), today.replace(day=calendar.monthrange(today.year, today.month)[1]), None))
-        result["calendar"] = True
     for start, end, paid in reversed(ranges):
         result["cycles"].append(period_data(dated, steps, direct, start, end, paid, today, agg, caps, first))
+    plans_only = result["cycles"][int(result["calendar"]):]
+    result["plan_count"] = len(plans_only)
+    result["comparisons"] = []
+    if ok:
+        for newer, older in zip(plans_only, plans_only[1:]):
+            change = compare_plans(older, newer, dated, steps, now, agg)
+            if change:
+                result["comparisons"].append(change)
     return result
+
+
+def compare_plans(older, newer, calls, steps, now, agg):
+    """Match days since purchase, excluding unobserved days at either end."""
+    plans = (older, newer)
+    if any(p["recorded_from"] is None for p in plans):
+        return None
+    first = max((p["recorded_from"] - p["start"]).days for p in plans)
+    last = min((p["through"] - p["start"]).days for p in plans)
+    if first > last:
+        return None
+    local = datetime.fromtimestamp(now)
+    ongoing = newer["start"] + timedelta(days=last) == local.date()
+    samples = []
+    for plan in plans:
+        start = plan["start"] + timedelta(days=first)
+        end = plan["start"] + timedelta(days=last)
+        stop = local.time() if ongoing else datetime.max.time()
+        lo = datetime.combine(start, datetime.min.time()).timestamp()
+        hi = datetime.combine(end, stop).timestamp()
+        batch = [c for c in calls if lo <= c["ts"] <= hi]
+        tools = [e for e in steps if lo <= e["ts"] <= hi and e["kind"] == 132]
+        groups = defaultdict(list)
+        for c in batch:
+            groups[c["model"]].append(c)
+        profiles = {}
+        for name, group in groups.items():
+            values = {key: med(c["values"].get(key) for c in group)
+                      for key in ("Speed", "First token", "Thinking time", "Reasoning tokens",
+                                  "Reply tokens", "Input reused", "API value")}
+            profiles[name] = dict(calls=len(group), values=values,
+                                  mix=tool_mix(e for e in tools if e.get("model") == name))
+        samples.append(dict(start=start, end=end, stats=agg(batch), models=profiles,
+                            priced=all(c["known_price"] for c in batch)))
+    common = samples[0]["models"].keys() & samples[1]["models"].keys()
+    ranked = sorted(common, key=lambda k: (-samples[1]["models"][k]["calls"], k))
+    return dict(samples=samples, ranked=ranked[:3], first=first+1, last=last+1,
+                until=local.strftime("%H:%M") if ongoing else "")

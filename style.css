@@ -1774,3 +1774,19 @@ main { max-width: 930px; font-variant-numeric: tabular-nums; }
 .history-strips svg { display:block; margin:4px 0 10px; }
 
 .metadata { display:block; }
+
+/* Keep one question visible per model. All and print reveal every answer. */
+.model-tabs { display:flex; flex-wrap:wrap; gap:4px; margin-top:12px; }
+.model-tabs label { display:grid; place-items:center; flex:1 1 auto; padding:6px 4px;
+  min-height:40px; background:var(--well); font-size:13px; font-weight:800;
+  border-radius:8px; border:1px solid var(--line); cursor:pointer; }
+.model-tabs input:checked + label { color:var(--ink-on-marker); background:var(--lav); border-color:var(--border-ink); }
+.model-tabs input:focus-visible + label { outline:3px solid var(--blue); }
+.model-pane { display:none; order:1; flex:0 0 100%; min-width:0; }
+.model-tabs input:checked + label + .model-pane, #t-all:checked ~ section .model-pane { display:block; }
+#t-all:checked ~ section .model-tabs label { display:none; }
+@media print {
+  .model-tabs label { display:none; }
+  .model-pane { display:block; }
+}
+@media(max-width:355px) { .model-tabs label { font-size:12px; padding:4px 2px; } }

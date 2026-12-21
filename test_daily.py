@@ -139,3 +139,86 @@ class DailyTests(unittest.TestCase):
                 self.assertIn("usage-plan", html)
                 self.assertNotIn("private-chat", html)
                 self.assertFalse((folder / "archive").exists())
+
+    def test_connected_explanation(self):
+        story = answers.model_story(
+            {"Speed": 370, "Reasoning tokens": 182, "Message time": 33.58},
+            {"Speed": 342, "Reasoning tokens": 205, "Message time": 33.94})
+        self.assertIn("7.6% slower", story)
+        self.assertIn("12.6% more reasoning tokens", story)
+        self.assertIn("stayed about the same", story)
+        self.assertIn("No earlier", answers.model_story({"Speed": None}, {"Speed": 112}))
+        self.assertNotIn("slower", answers.model_story({"Speed": 100}, {"Speed": None}))
+
+    def test_transition_day_is_only_in_calendar_and_lifetime(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plans.csv"
+            path.write_text("start,end,paid_inr,transition\n2026-12-01,2026-12-05,123,yes\n")
+            d = self.build(plans=daily.cycles(path))
+            self.assertTrue(d["calendar"])
+            self.assertEqual(d["cycles"][0]["stats"]["calls"], 5)
+            paid = d["cycles"][1]
+            self.assertEqual(paid["stats"]["calls"], 3)
+            self.assertEqual(paid["recorded_from"], date(2026, 12, 3))
+            self.assertEqual(d["transitions"][0][1]["calls"], 2)
+            self.assertIn("Transition day", answers.receipt(d, 85))
+            self.assertIn("One plan recorded", answers.cycle_changes(d))
+
+    def test_compare_only_common_days_and_times(self):
+        older = dict(start=date(2026, 11, 1), through=date(2026, 11, 29),
+                     recorded_from=date(2026, 11, 4))
+        newer = dict(start=date(2026, 12, 1), through=date(2026, 12, 5),
+                     recorded_from=date(2026, 12, 1))
+        old = self.now - 30*86400
+        calls = [call(old+i, 0) for i in [-2*86400, -86400, 0, 1]] + self.calls
+        steps = [dict(ts=t, kind=132, category="Read files", model=self.name) for t in (old, self.now)]
+        result = daily.compare_plans(older, newer, calls, steps, self.now, tracker.agg)
+        self.assertEqual((result["first"], result["last"], result["until"]), (4, 5, "12:00"))
+        self.assertEqual([s["stats"]["calls"] for s in result["samples"]], [2, 4])
+        text = answers.cycle_changes(dict(plan_count=2, comparisons=[result]))
+        self.assertIn("Read files", text)
+        self.assertNotIn("private-chat", text)
+        older["recorded_from"] = date(2026, 11, 8)
+        self.assertIsNone(daily.compare_plans(older, newer, calls, steps, self.now, tracker.agg))
+
+    def test_daily_cost_explanation(self):
+        text = answers.cost_story(dict(parts=[("Call count", -.2), ("Model mix", -1.5), ("Input size", 2)]))
+        self.assertIn("Input size added $2.00", text)
+        self.assertIn("mix of models cut $1.50", text)
+        self.assertNotIn("number of calls", text)
+        self.assertFalse(answers.cost_story(None))
+
+    def test_publish_preview_is_separate_from_local_and_complete_demo(self):
+        import os
+        import shutil
+        import subprocess
+        # A disposable repository with a local bare remote exercises real shell paths.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "repo"
+            root.mkdir()
+            env = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                       GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid",
+                       GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            def run(*args, check=True):
+                return subprocess.run(args, cwd=root, env=env, check=check, capture_output=True, text=True)
+            run("git", "init", "-b", "main")
+            run("git", "init", "--bare", "../remote")
+            run("git", "remote", "add", "origin", "../remote")
+            shutil.copy(Path(__file__).with_name("agy-watch"), root)
+            (root / "examples").mkdir()
+            (root / "examples/report.html").write_text("complete")
+            (root / "report.html").write_text("private")
+            (root / "check_usage.py").write_text(
+                'import os, pathlib\nassert os.environ["AGY_PUBLIC_REPORT"] == "1"\n'
+                'pathlib.Path(os.environ["AGY_PUBLIC_DIR"],"report.html").write_text('
+                '\'<header class="hero"><span>Live quota incomplete</span></header>\')\n')
+            run("git", "add", "examples")
+            run("git", "commit", "-m", "Seed")
+            self.assertNotEqual(run("sh", "agy-watch", "publish", check=False).returncode, 0)
+            self.assertFalse((root / "examples/preview.html").exists())
+            run("sh", "agy-watch", "publish", "--preview-if-incomplete")
+            self.assertIn("Partial quota", (root / "examples/preview.html").read_text())
+            self.assertEqual((root / "examples/report.html").read_text(), "complete")
+            self.assertEqual((root / "report.html").read_text(), "private")
+            self.assertEqual(run("git", "diff", "--name-only", "HEAD^", "HEAD").stdout.strip(),
+                             "examples/preview.html")

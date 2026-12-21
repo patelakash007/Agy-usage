@@ -58,18 +58,25 @@ def home(d, periods, forecast, data, summary, partial=False):
         delta = a["calls"] - old["calls"]
         text = f'{abs(delta):,} {"more" if delta > 0 else "fewer"} calls' if delta else "The same number of calls"
         body += note(f'{text} than yesterday at this time. API value went from {amount(old["cost"])} to {amount(a["cost"])}.')
+        body += cost_story(d.get("drivers"))
         if a["total_in"] and old["total_in"]:
             body += line("Cache hit change", f'{a["cache_hit_pct"]-old["cache_hit_pct"]:+.1f} points')
     else:
         body += note("No earlier comparison yet." if data["history_ok"] else "Partial scan. Comparisons paused.")
+    spotlight = ""
+    for name, profile in d["profiles"].items():
+        if profile["comparison"] and all(profile["samples"]):
+            spotlight = card(name, note(model_story(*profile["comparison"])), "Since yesterday", "lav")
+            break
     signals = [f"{name} · {key} {change}" for name, key, change in data["alerts"][:3]]
-    signals += [p["sentence"] for p in summary.get("pools", [])[:1]]
+    if not signals and not spotlight:
+        signals += [p["sentence"] for p in summary.get("pools", [])[:1]]
     if not data["history_ok"]:
         signals = ["Some local records are missing. Check Changes before relying on these totals."]
-    if not signals:
+    if not signals and not spotlight:
         signals = ["No confirmed shifts yet. See Changes for the checks behind this summary."]
-    return intro + card("Today since midnight", body, "On this phone", "blue") + card(
-        "What changed?", "".join(note(s) for s in signals), "Weekly checks", "sun")
+    notices = card("What changed?", "".join(note(s) for s in signals), "Weekly checks", "sun") if signals else ""
+    return intro + card("Today since midnight", body, "On this phone", "blue") + spotlight + notices
 
 
 def quotas(forecast, stability, partial=False):
@@ -114,7 +121,8 @@ def receipt(d, fx):
         body = note(f'{start:%d %b %Y} – {end:%d %b %Y} · counted through {cycle["through"]:%d %b}')
         body += figures((amount(a["cost"]), "Recorded API value"), (fmt(a["calls"]), "Calls"))
         if cycle["partial"]:
-            body += note("Partial coverage. Local records start after this period began or are unavailable.")
+            first = cycle["recorded_from"]
+            body += note(f"Partial coverage. Records begin {first:%d %b %Y}." if first else "No dated records for this period.")
         if not cycle["priced"]:
             body += note("Some prices are unknown. Totals include fallback estimates.")
         paid = cycle["paid"]
@@ -128,8 +136,13 @@ def receipt(d, fx):
                 body += meter(POOLS[key], f"{amount(used)} / {amount(potential)} · {used/potential:.1%}", used/potential, "lav")
         body += note("Local value vs full-period estimate from historical weekly limits. This is not a monthly quota.")
         if calendar:
-            body += note("Billing dates unavailable. Add a private plans.csv to compare subscription periods.")
+            body += note("Calendar total overlaps the receipts below. Keep it separate from paid usage." if d["plan_count"]
+                         else "No current billing dates. This covers the calendar month.")
         out.append(card(title, body, "Value", "lav"))
+    for stamp, stats in d["transitions"]:
+        out.insert(0, card(f"{stamp:%d %b %Y} · Transition day",
+                           line("Outside paid plans", f'{stats["calls"]:,} calls · {amount(stats["cost"])}') +
+                           note("Included in daily, calendar and lifetime totals. The exact expiry time is unknown."), "Separate", "sun"))
     return "".join(out)
 
 
@@ -191,17 +204,7 @@ def profiles(d, data):
             old, new = p["comparison"]
             body += '<h4>Does it feel different today?</h4>'
             body += note(f'Yesterday → today · {before:,} → {now:,} calls by this time. Work can differ.')
-            changes = []
-            for k, description in (("First token", ("shorter start wait", "longer start wait")),
-                                   ("Speed", ("slower generation", "faster generation")),
-                                   ("Reasoning tokens", ("fewer reasoning tokens", "more reasoning tokens")),
-                                   ("Reply tokens", ("shorter replies", "longer replies"))):
-                if old[k] and new[k] is not None:
-                    diff = new[k]/old[k]-1
-                    if abs(diff) >= .1:
-                        changes.append(f"{abs(diff):.0%} {description[diff > 0]}")
-            if changes:
-                body += '<p class="take">' + escape(" · ".join(changes)) + '</p>'
+            body += '<p class="take">' + escape(model_story(old, new)) + '</p>'
             for k, v in new.items():
                 if v is not None or old[k] is not None:
                     unit = "First token" if k == "Message time" else k
@@ -211,7 +214,11 @@ def profiles(d, data):
             body += note("No timed calls today." if not now else "Daily comparison paused for incomplete history.")
             for key, value in info["values"].items():
                 body += line("Typical " + key.lower(), metric(key, value))
-        body += history_strips(p["series"], d["today"])
+        trends = history_strips(p["series"], d["today"])
+        panels = [("Today", body)]
+        if trends:
+            panels.append(("Trends", trends))
+        body = ""
         n = sum(p["mix"].values())
         body += f'<h4>What did it do? · {n:,} tool actions</h4>'
         if n:
@@ -220,6 +227,8 @@ def profiles(d, data):
         else:
             body += note("No linked tool actions.")
         body += note("Lifetime share of this model’s recorded tool actions. Replies are counted separately.")
+        panels.append(("Tools", body))
+        body = ""
         pace = p["pace"]
         if pace:
             body += '<h4>Could I use it for everything?</h4>'
@@ -232,5 +241,116 @@ def profiles(d, data):
             body += line("Busiest 5-hour stretch", f'{pace["burst"]:.0%} of 5 hours')
             body += line("Estimated calls · 5h / week", f'{pace["short"]:,} / {pace["week"]:,}')
             body += note(f'Compared with historical reference limits at this model’s average price for all phone calls. Based on {pace["days"]} prior active days. The rolling peak tests a burst of work.')
-        out.append(card(name, body, f"#{i}", "lav"))
+            panels.append(("Capacity", body))
+        tabs = []
+        for idx, (label, contents) in enumerate(panels):
+            key = f"model-{i}-{idx}"
+            checked = " checked" if not idx else ""
+            tabs.append(f'<input class="sr-only" type="radio" name="model-{i}" id="{key}"{checked}>'
+                        f'<label for="{key}">{label}</label><div class="model-pane">{contents}</div>')
+        out.append(card(name, '<div class="model-tabs">' + "".join(tabs) + '</div>', f"#{i}", "lav"))
     return "".join(out)
+
+
+def model_story(old, new):
+    """Describe measured differences without attributing them to a provider change."""
+    def delta(key):
+        a, b = old.get(key), new.get(key)
+        return b/a - 1 if a and b is not None else None
+
+    facts = []
+    for key, down, up in (
+        ("Speed", "slower", "faster"),
+        ("First token", "shorter", "longer"),
+        ("Reasoning tokens", "fewer", "more"),
+        ("Reply tokens", "shorter", "longer"),
+        ("Thinking time", "shorter", "longer"),
+        ("Input tokens", "smaller", "larger"),
+        ("Calls / message", "fewer", "more"),
+        ("Tools / message", "fewer", "more"),
+    ):
+        diff = delta(key)
+        if diff is None or abs(diff) < .05 - 1e-10:
+            continue
+        phrase = f"{abs(diff):.1%} {up if diff > 0 else down}"
+        text = {
+            "Speed": f"Generation was {phrase}.",
+            "First token": f"The wait for the first token was {phrase}.",
+            "Reasoning tokens": f"Calls used {phrase} reasoning tokens.",
+            "Reply tokens": f"Replies were {phrase}.",
+            "Thinking time": f"Thinking time was {phrase}.",
+            "Input tokens": f"Inputs were {phrase}.",
+            "Calls / message": f"Messages took {phrase} calls.",
+            "Tools / message": f"Messages involved {phrase} tool actions.",
+        }
+        facts.append(text[key])
+    if old.get("Input reused") is not None and new.get("Input reused") is not None:
+        points = new["Input reused"] - old["Input reused"]
+        if abs(points) >= 5:
+            facts.append(f"Input reuse moved {points:+.1f} percentage points.")
+    story = facts[:3]
+    elapsed = delta("Message time")
+    if elapsed is not None:
+        timing = ("stayed about the same" if abs(elapsed) < .05 else
+                  f'{"rose" if elapsed > 0 else "fell"} {abs(elapsed):.1%}')
+        story.append(f'Total time per linked message {timing} ({old["Message time"]:.1f}s → {new["Message time"]:.1f}s).')
+    if not story:
+        comparable = any(old.get(k) and new.get(k) is not None for k in old)
+        return "No large change in the comparable measurements." if comparable else "No earlier comparison yet."
+    return " ".join(story)
+
+
+def cost_story(drivers):
+    if not drivers:
+        return ""
+    parts = sorted(drivers["parts"], key=lambda p: -abs(p[1]))
+    names = {"Call count": "The number of calls", "Model mix": "The mix of models",
+             "Input size": "Input size", "Cache reuse": "Cache reuse",
+             "Thinking": "Reasoning per call", "Replies": "Reply length"}
+    sentences = [f'{names[key]} {"added" if value > 0 else "cut"} {amount(abs(value))}.'
+                 for key, value in parts[:2] if abs(value) >= .005]
+    return note(" ".join(sentences)) if sentences else ""
+
+
+def cycle_changes(d):
+    if not d["plan_count"]:
+        return ""
+    if d["plan_count"] == 1:
+        return card("What changed between plans?", note("One plan recorded. The next plan will be compared over the same days since purchase."), "Plans")
+    if not d["comparisons"]:
+        return card("What changed between plans?", note("No overlapping days with reliable records yet."), "Plans")
+    cards = []
+    for change in d["comparisons"]:
+        old, new = change["samples"]
+        cutoff = " through " + change["until"] + " on each final day" if change["until"] else ""
+        body = note(f'Days {change["first"]}–{change["last"]} since purchase{cutoff}.')
+        for label, row in (("Earlier", old), ("Later", new)):
+            body += line(label, f'{row["start"]:%d %b %Y} – {row["end"]:%d %b %Y}')
+        a, b = old["stats"], new["stats"]
+        body += line("Calls", f'{a["calls"]:,} → {b["calls"]:,}')
+        if old["priced"] and new["priced"]:
+            body += line("API value", f'{amount(a["cost"])} → {amount(b["cost"])}')
+            if a["calls"] and b["calls"]:
+                body += line("Average per call", f'{amount(a["cost"]/a["calls"])} → {amount(b["cost"]/b["calls"])}')
+        else:
+            body += note("Unknown model prices prevent a cost comparison.")
+        if not change["ranked"]:
+            body += note("No shared models in these periods.")
+        else:
+            body += note("Top shared models by later call count. Medians describe your actual workload in each plan.")
+        for name in change["ranked"]:
+            left, right = old["models"][name], new["models"][name]
+            body += f'<h4>{escape(name)}</h4>'
+            body += line("Calls", f'{left["calls"]:,} → {right["calls"]:,}')
+            body += '<p class="take">' + escape(model_story(left["values"], right["values"])) + '</p>'
+            for key, val in left["values"].items():
+                after = right["values"][key]
+                if val is not None and after is not None:
+                    body += line(key, f'{metric(key, val)} → {metric(key, after)}')
+            totals = [sum(row["mix"].values()) for row in (left, right)]
+            if all(totals):
+                body += note(f"Share of tool actions · {totals[0]:,} → {totals[1]:,} actions")
+                for task in left["mix"]:
+                    body += line(task, f'{left["mix"][task]/totals[0]:.1%} → {right["mix"][task]/totals[1]:.1%}')
+        cards.append(card("What changed between plans?", body, "Matched dates", "lav"))
+    return "".join(cards)

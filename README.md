@@ -78,19 +78,33 @@ Open **Advanced** for full details (sample sizes, timeline, experiment sets, ind
 
 ---
 
+## Reading the daily changes
+
+Home explains the biggest contributors to the change in API value since yesterday at the same local time. The two largest effects can offset each other. The full change also includes call count, model mix, input size, cache reuse, reasoning and replies.
+
+Models has separate controls for Today, Trends, Tools and Capacity when data is available. A slower generation rate can coexist with a similar total time per message. The report measures these separately. All and print show every model panel.
+
 ## Private subscription history
 
 By default the report shows this calendar month. For exact billing periods, create `plans.csv` alongside `agy-watch`. Each row uses inclusive local dates. Leave the payment blank to show usage only. These dates and amounts are examples.
 
 ```csv
-start,end,paid_inr
-2026-01-10,2026-02-09,500
-2026-02-10,2026-03-09,
+start,end,paid_inr,transition
+2026-01-10,2026-02-09,500,yes
+2026-02-10,2026-03-09,,no
 ```
+
+The optional `transition` column accepts `yes` to set the final day aside if the expiry time is unknown. That day stays in daily and lifetime usage and has a separate receipt. Leave it blank or use `no` to count the entire final day. Existing three-column files still work.
+
+Changes compares consecutive plans on matching days since purchase, skipping missing days before the first local record and matching the cutoff time for a day in progress. It compares API value and the three most-used shared models by later call count. Different work can change these measurements.
 
 Run `./agy-watch refresh --no-log` to preview. Value shows a receipt for each period. Usage shows the active plan, or the current calendar month if no plan covers today. Dates must not overlap. The private file is ignored by Git and skipped during publish.
 
 Potential value scales each pool’s historical weekly reference by the number of days divided by seven. Google does not provide a monthly meter here. The comparison uses retained, dated phone records and current list prices. It cannot measure Google’s actual subsidy.
+
+## Publishing with a missing meter
+
+`./agy-watch publish` requires all quota meters. With `./agy-watch publish --preview-if-incomplete`, a partial reading updates only `examples/preview.html`, leaving the complete demo and its CSVs intact. With complete meters both commands update the regular demo. Neither publishes an offline or unrecognised reading. Publishing renders a separate public copy so the local report keeps its private receipts.
 
 ## Project Layout
 

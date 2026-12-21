@@ -1443,8 +1443,9 @@ def render_html(
     )
     comparisons = analysis.get("comparisons", ())
     value_html = answers.receipt(detail, fx) if detail else ""
-    value_html += (views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
-                  + dashboard.token_cost_mix_card(stats_all)
+    if not detail or not detail["plan_count"] or paid_inr or data.get("total_paid"):
+        value_html += views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
+    value_html += (dashboard.token_cost_mix_card(stats_all)
                   + dashboard.plan_value_visual(CAPS, stats_all["cost"])
                   + dashboard.cache_comparison_card(comparisons))
     if analysis.get("chat_fit"):
@@ -1456,7 +1457,8 @@ def render_html(
                     + dashboard.context_cost_card(comparisons))
     value_html += dashboard.cache_efficiency_card(stats_all, analysis.get("cache_upside"),
                                                        analysis.get("cache_gaps"), analysis.get("switch_impact"))
-    changes_html = (views.changes(data) + views.timeline(data, 8)
+    changes_html = ((answers.cycle_changes(detail) if detail else "")
+                    + views.changes(data) + views.timeline(data, 8)
                     + dashboard.limit_stability_card(stability, comparisons)
                     + dashboard.limit_detection_card(changes, has_alert, saved_notices_html))
     advanced_html = dashboard.advanced_view(
@@ -1488,7 +1490,7 @@ def render_html(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Antigravity — Usage Report</title>
-{'<meta name="private-report" content="true">' if paid_inr or data.get("total_paid") or (detail and any(r["paid"] for r in detail["cycles"])) else ""}
+{'<meta name="private-report" content="true">' if paid_inr or data.get("total_paid") or (detail and detail["plan_count"]) else ""}
 {dashboard.header(plan_label, now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
 {dashboard.heading("overview", "Your day")}
 {home}
@@ -1831,7 +1833,8 @@ def refresh():
         db_count=db_count,
         scan_diag=scan_diag,
     )
-    records.save(REPORT_HTML, html_doc)
+    public_dir = os.environ.get("AGY_PUBLIC_DIR") if os.environ.get("AGY_PUBLIC_REPORT") else None
+    records.save(os.path.join(public_dir, "report.html") if public_dir else REPORT_HTML, html_doc)
 
     # Clean, plain-English terminal output
     g5_cap = CAPS["gemini_5h"]
