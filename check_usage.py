@@ -21,6 +21,7 @@ import records
 import observations
 import insights
 import dashboard
+import dashboard_v2
 import report_views as views
 import math
 import csv
@@ -1453,36 +1454,14 @@ def render_html(
     advanced_html += dashboard.speed_summary_card(analysis.get("speed"))
     advanced_html += dashboard.tools_summary_card(analysis.get("tools"))
     metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} subagents"
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Antigravity — Usage Report</title>
-{dashboard.header(PLAN_NAME, now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
-{dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-{overview_html}
-</section>
-{dashboard.heading("value", "What do I get for my money?")}
-{value_html}
-</section>
-{dashboard.heading("activity", "What did AI do for me?")}
-{activity_html}
-</section>
-{dashboard.heading("models", "How do my models work?")}
-{models_html}
-</section>
-{dashboard.heading("changes", "What changed?")}
-{changes_html}
-</section>
-{dashboard.heading("advanced", "Advanced diagnostics")}
-{advanced_html}
-</section>
-</main>
-</div>
-</body>
-</html>
-"""
+    return dashboard_v2.render(
+        now_dt=now_dt, version=version, stats=stats_all,
+        root_chats=root_chats, sub_chats=sub_chats, by_model=by_model,
+        by_day=by_day, daily_stats=daily_stats, live_quota=live_quota,
+        analysis=analysis, banner_title=banner_title, banner_sub=banner_sub,
+        banner_cls=banner_cls, metadata=metadata,
+    )
+
 
 def main():
     with open(os.path.join(OUT_DIR, ".refresh.lock"), "a") as lock:
