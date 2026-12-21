@@ -20,6 +20,8 @@ Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (5 c
 
 > **Live interactive demo:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/)
 >
+> **Plain-language project guide:** [explainer.html](explainer.html) — what Agy-usage measures, how it works, and what the dashboard shows.
+>
 > Browse real public sample outputs from Android Termux in [`examples/`](examples/):
 > [`examples/report.html`](examples/report.html) · [`examples/FINDINGS.md`](examples/FINDINGS.md) · [`examples/history.csv`](examples/history.csv) · [`examples/daily_history.csv`](examples/daily_history.csv) · [`examples/cap_history.csv`](examples/cap_history.csv)
 
