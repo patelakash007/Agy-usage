@@ -1,0 +1,236 @@
+"""Small question-led cards shared by the manual phone report."""
+from datetime import date, timedelta
+from html import escape
+from statistics import median
+
+from daily import POOLS
+from report_views import amount, card, figures, fmt, line, metric, note
+
+
+def meter(label, value, fraction, color="mint"):
+    return (line(label, value) + '<div class="rail">'
+            f'<i style="width:{min(1, max(0, fraction)):.2%};background:var(--{color})"></i></div>')
+
+
+def home(d, periods, forecast, data, summary, partial=False):
+    pools = forecast.get("pools", [])
+    warnings, meters, readings = [], [], []
+    for p in pools:
+        body = ""
+        for kind, key, label in (("5h", "s5", "5 hours"), ("weekly", "wk", "Week")):
+            left = p["rem_5h" if kind == "5h" else "rem_wk"]
+            if left is None:
+                continue
+            readings.append((left, p["name"], label))
+            risk = p[key + "_status"] in ("exhausted", "at_risk")
+            if risk and not partial:
+                warnings.append((p[key + "_hrs_to_empty"] or 0, p["name"] + " · " + label,
+                                 p[key + "_note"]))
+            body += meter(label, f"{left:.2%} left", left, "primary" if left < .1 or risk else "mint")
+            body += note(p["reset_" + kind])
+            if risk and not partial:
+                body += note("Exhausted" if p[key + "_status"] == "exhausted" else "May run out early")
+        if body:
+            meters.append('<div class="pool-read"><strong>' + escape(p["name"]) + '</strong>' + body + '</div>')
+    if partial and readings:
+        left, name, _ = min(readings)
+        title = f"{name} is running low" if left < .1 else "Partial quota reading"
+        text = "Only the meters below were reported. Forecasts are paused."
+    elif warnings:
+        _, title, text = min(warnings)
+    elif not meters:
+        title, text = "Live quota unavailable", "Local activity is shown below. Check Quota for details."
+    else:
+        left, name, _ = min(readings)
+        title = "Your pace looks comfortable" if left >= .5 else f"{name} has the least left"
+        text = ("Still learning your pace since reset." if any(
+            p[k] in ("early", "unknown") for p in pools for k in ("wk_status", "s5_status"))
+                else "At your current pace, the reported limits should last until reset.")
+    intro = ('<div class="card now"><small>CAN I KEEP WORKING?</small>'
+             f'<h3>{escape(title)}</h3>{note(text)}<div class="pool-pair">{"".join(meters)}</div></div>')
+    a = periods["day"]
+    old = d.get("previous")
+    body = figures((amount(a["cost"]), "API value"), (fmt(a["total"]), "Tokens"),
+                   (fmt(data["activity"]["day"]["messages"]), "Messages"), (fmt(a["calls"]), "Calls"))
+    if a["total_in"]:
+        body += line("Input reused", fmt(a["cache_hit_pct"], ".1f", "%"))
+    if old:
+        delta = a["calls"] - old["calls"]
+        text = f'{abs(delta):,} {"more" if delta > 0 else "fewer"} calls' if delta else "The same number of calls"
+        body += note(f'{text} than yesterday at this time. API value went from {amount(old["cost"])} to {amount(a["cost"])}.')
+        if a["total_in"] and old["total_in"]:
+            body += line("Cache hit change", f'{a["cache_hit_pct"]-old["cache_hit_pct"]:+.1f} points')
+    else:
+        body += note("No earlier comparison yet." if data["history_ok"] else "Partial scan. Comparisons paused.")
+    signals = [f"{name} · {key} {change}" for name, key, change in data["alerts"][:3]]
+    signals += [p["sentence"] for p in summary.get("pools", [])[:1]]
+    if not data["history_ok"]:
+        signals = ["Some local records are missing. Check Changes before relying on these totals."]
+    if not signals:
+        signals = ["No confirmed shifts yet. See Changes for the checks behind this summary."]
+    return intro + card("Today since midnight", body, "On this phone", "blue") + card(
+        "What changed?", "".join(note(s) for s in signals), "Weekly checks", "sun")
+
+
+def quotas(forecast, stability, partial=False):
+    out = []
+    for p in forecast.get("pools", []):
+        body = ""
+        for k, cap, key, label in (("5h", "cap_5h", "s5", "5 hours"), ("weekly", "cap_wk", "wk", "Weekly")):
+            left = p["rem_5h" if k == "5h" else "rem_wk"]
+            if not p[cap] or left is None:
+                continue
+            body += meter(label, f"{1-left:.1%} used", 1-left, "blue")
+            if partial:
+                body += note(p["reset_" + k])
+                continue
+            body += line("Used / reference", f'{amount((1-left)*p[cap])} / {amount(p[cap])}')
+            body += line("Remaining", amount(left*p[cap])) + note(p["reset_" + k])
+            if p[key + "_note"]:
+                body += note(p[key + "_note"])
+        if body:
+            if not partial:
+                body += line("Safe weekly pace", p["safe_label"])
+            out.append(card(p["name"], body, "Partial reading" if partial else "API estimates"))
+    for s in stability or ():
+        short, week = s["med_5h_cur"], s["med_wk_cur"]
+        body = line("Reference · week ÷ 5 hours", f'{s["ref_wk"]/s["ref_5h"]:.2f}×') if s["ref_5h"] else ""
+        if short and week:
+            body += line("Observed · ratio of medians", f'{week/short:.2f}×')
+        body += note(s["summary"])
+        if partial:
+            body += note("Based on earlier complete readings.")
+        out.append(card(s["label"] + " · Did the limits move?", body, s["status"], "sun"))
+    return "".join(out)
+
+
+def receipt(d, fx):
+    out = []
+    for i, cycle in enumerate(d["cycles"]):
+        calendar = not i and d.get("calendar")
+        a = cycle["stats"]
+        title = "This calendar month" if calendar else "Subscription period"
+        start, end = cycle["start"], cycle["end"]
+        body = note(f'{start:%d %b %Y} – {end:%d %b %Y} · counted through {cycle["through"]:%d %b}')
+        body += figures((amount(a["cost"]), "Recorded API value"), (fmt(a["calls"]), "Calls"))
+        if cycle["partial"]:
+            body += note("Partial coverage. Local records start after this period began or are unavailable.")
+        if not cycle["priced"]:
+            body += note("Some prices are unknown. Totals include fallback estimates.")
+        paid = cycle["paid"]
+        if paid and a["calls"] and cycle["priced"] and fx > 0:
+            value = fx*a["cost"]
+            body += line("Paid", f"₹{paid:,.2f}") + line(f"API value at ₹{fx:g}/$", f"₹{value:,.0f}")
+            body += line("Value per ₹1 paid", f"₹{value/paid:.2f}") + line("Difference", f"₹{value-paid:+,.0f}")
+        for key, potential in cycle["potential"].items():
+            if potential:
+                used = a[key + "_cost"]
+                body += meter(POOLS[key], f"{amount(used)} / {amount(potential)} · {used/potential:.1%}", used/potential, "lav")
+        body += note("Local value vs full-period estimate from historical weekly limits. This is not a monthly quota.")
+        if calendar:
+            body += note("Billing dates unavailable. Add a private plans.csv to compare subscription periods.")
+        out.append(card(title, body, "Value", "lav"))
+    return "".join(out)
+
+
+def rhythm(by_day, today):
+    complete = [(date.fromisoformat(k), v["cost"], v["calls"]) for k, v in sorted(by_day.items())
+                if k < today.isoformat()]
+    active = [r for r in complete if r[2]]
+    if not active:
+        return ""
+    body = line("Typical active day", amount(median(x[1] for x in active)))
+    for label, row in (("Most expensive", max(active, key=lambda x:x[1])),
+                       ("Quietest active", min(active, key=lambda x:x[1])),
+                       ("Most calls", max(active, key=lambda x:x[2]))):
+        body += line(label, f"{row[0]:%d %b %Y} · {amount(row[1])} · {row[2]:,} calls")
+    body += line("Days with no calls", len(complete)-len(active))
+    recent = complete[-42:]
+    peak = max(x[1] for x in recent)
+    cells = []
+    for dt, cost, n in recent:
+        level = 0 if not n else 1 + round(3*(cost/peak)**.5) if peak else 1
+        cells.append(f'<span class="heat-{level}" title="{dt} · {amount(cost)} · {n} calls">{dt.day}</span>')
+    body += note(f'{recent[0][0]:%d %b} – {recent[-1][0]:%d %b} · Darker blue means more API value.')
+    body += '<div class="heat">' + "".join(cells) + '</div>'
+    return card("How busy are my days?", body, "Before today")
+
+
+def history_strips(series, today):
+    rows = []
+    for name, values in series.items():
+        present = [v for v in values if v is not None]
+        if len(present) < 2:
+            continue
+        peak = max(present) or 1
+        columns = []
+        for i, value in enumerate(values):
+            stamp = today - timedelta(days=len(values)-1-i)
+            description = f"{stamp:%d %b} · {metric(name, value)}"
+            height = 2 if value is None else max(3, 33*value / peak)
+            color = "line-strong" if value is None else "mint" if stamp == today else "blue"
+            columns.append(f'<rect x="{i*20+1}" y="{35-height:.1f}" width="16" height="{height:.1f}" '
+                           f'rx="1" fill="var(--{color})"><title>{description}</title></rect>')
+        rows.append(line(name, f"{metric(name, min(present))} – {metric(name, max(present))}") +
+                    '<svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians">' +
+                    "".join(columns) + "</svg>")
+    if not rows:
+        return ""
+    return ('<h4>How has it changed?</h4>' +
+            note(f'{today-timedelta(days=13):%d %b} – {today:%d %b} · Daily medians and range. Green is today. Grey marks missing days.') +
+            '<div class="history-strips">' + "".join(rows) + '</div>')
+
+
+def profiles(d, data):
+    out = [note("Ranked by calls in active weekly quotas, then lifetime to fill gaps. Daily medians compare the same local time. Changes compares similar work across weeks.")]
+    for i, (name, p) in enumerate(d["profiles"].items(), 1):
+        info = data["profiles"][name]
+        body = line("Active weekly calls", fmt(data["active"][name]) if data["active"][name] else "Lifetime selection") + line("Lifetime calls", fmt(info["n"]))
+        before, now = p["samples"]
+        if p["comparison"] and now:
+            old, new = p["comparison"]
+            body += '<h4>Does it feel different today?</h4>'
+            body += note(f'Yesterday → today · {before:,} → {now:,} calls by this time. Work can differ.')
+            changes = []
+            for k, description in (("First token", ("shorter start wait", "longer start wait")),
+                                   ("Speed", ("slower generation", "faster generation")),
+                                   ("Reasoning tokens", ("fewer reasoning tokens", "more reasoning tokens")),
+                                   ("Reply tokens", ("shorter replies", "longer replies"))):
+                if old[k] and new[k] is not None:
+                    diff = new[k]/old[k]-1
+                    if abs(diff) >= .1:
+                        changes.append(f"{abs(diff):.0%} {description[diff > 0]}")
+            if changes:
+                body += '<p class="take">' + escape(" · ".join(changes)) + '</p>'
+            for k, v in new.items():
+                if v is not None or old[k] is not None:
+                    unit = "First token" if k == "Message time" else k
+                    body += line(k, metric(unit, old[k]) + " → " + metric(unit, v))
+            body += note("Message measures use linked, single-model requests. Other rows describe individual calls.")
+        else:
+            body += note("No timed calls today." if not now else "Daily comparison paused for incomplete history.")
+            for key, value in info["values"].items():
+                body += line("Typical " + key.lower(), metric(key, value))
+        body += history_strips(p["series"], d["today"])
+        n = sum(p["mix"].values())
+        body += f'<h4>What did it do? · {n:,} tool actions</h4>'
+        if n:
+            for (task, count), color in zip(p["mix"].items(), ("blue", "lav", "mint", "amber")):
+                body += meter(task, f"{count:,} · {count/n:.1%}", count/n, color)
+        else:
+            body += note("No linked tool actions.")
+        body += note("Lifetime share of this model’s recorded tool actions. Replies are counted separately.")
+        pace = p["pace"]
+        if pace:
+            body += '<h4>Could I use it for everything?</h4>'
+            high = max(pace["usual"], pace["burst"])
+            verdict = ("Likely to hit a limit" if high >= 1 else "Little room to spare" if high >= .85
+                       else "Ample room at your pace" if max(high, pace["heavy"]) < .6 else "Usual pace fits")
+            body += '<p class="take">' + verdict + '</p>'
+            body += line("Typical active day × 7", f'{pace["usual"]:.0%} of week')
+            body += line("Heaviest day × 7", f'{pace["heavy"]:.0%} of week')
+            body += line("Busiest 5-hour stretch", f'{pace["burst"]:.0%} of 5 hours')
+            body += line("Estimated calls · 5h / week", f'{pace["short"]:,} / {pace["week"]:,}')
+            body += note(f'Compared with historical reference limits at this model’s average price for all phone calls. Based on {pace["days"]} prior active days. The rolling peak tests a burst of work.')
+        out.append(card(name, body, f"#{i}", "lav"))
+    return "".join(out)

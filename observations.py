@@ -10,7 +10,7 @@ import records
 EXIT_LABELS = {1: "Error", 2: "User cancelled", 3: "Invocation limit", 4: "No more tool calls",
                6: "Forced call limit", 7: "Early continuation", 8: "Final step",
                9: "Custom hook", 10: "Injected response", 11: "Token budget", 12: "Chained"}
-METRICS = ("Speed", "First token", "Thinking time", "Reasoning tokens", "Input reused", "API value")
+METRICS = ("Speed", "First token", "Thinking time", "Reasoning tokens", "Reply tokens", "Input reused", "API value")
 BANDS = ("Under 50k", "50k–100k", "100k–200k", "200k+")
 
 
@@ -34,14 +34,19 @@ def metrics(c):
         "First token": c["ttft_s"] if insights._has_wait(c) else None,
         "Thinking time": c.get("think_s"),
         "Reasoning tokens": c["thinking"] if c.get("split_known", True) else None,
+        "Reply tokens": c.get("visible") if c.get("split_known", True) else None,
         "Input reused": 100 * c["cache_read"] / size if size else None,
         "API value": c["cost"] if c.get("known_price") else None,
     }
 
 
+def direct_runs(events):
+    inputs = Counter(e["run"] for e in events if e.get("run") and e["kind"] == 14 and not e["sub"])
+    return {key for key, n in inputs.items() if n == 1}
+
+
 def prepare(calls, events):
     """Link only single-message main executions, with no proximity guesses."""
-    inputs = Counter(e["run"] for e in events if e.get("run") and e["kind"] == 14 and not e["sub"])
     pools = defaultdict(set)
     for c in calls:
         if c.get("run"):
@@ -66,7 +71,7 @@ def prepare(calls, events):
         else:
             c["gap"] = "near" if start - prev < 300 else "break"
         last[c["cid"]] = c["ts"]
-    return {key for key, n in inputs.items() if n == 1}
+    return direct_runs(events)
 
 
 def activity(group, steps, direct):

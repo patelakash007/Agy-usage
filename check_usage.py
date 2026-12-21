@@ -20,6 +20,8 @@ from itertools import count
 import records
 import observations
 import insights
+import answers
+import daily
 import dashboard
 import report_views as views
 import math
@@ -302,6 +304,10 @@ def get_live_quota():
             data.update(readings)
             data["reason"] = ""
             data["ok"] = True
+        elif readings:
+            data.update(readings)
+            data["reason"] = "partial"
+            data["detail"] = "Only some quota meters were reported. Limits cannot be verified."
         elif groups:
             data["reason"] = "schema"
     except FileNotFoundError:
@@ -1145,7 +1151,9 @@ def detect_changes(
     quota_ok = bool(quota and quota.get("ok"))
 
     if not quota_ok:
-        if quota and quota.get("reason") == "schema":
+        if quota and quota.get("reason") == "partial":
+            notes.append(quota["detail"])
+        elif quota and quota.get("reason") == "schema":
             notes.append("Live quota format changed (`agy usage --json` returned unexpected bucket names) — update check_usage.py.")
         else:
             why = f" ({quota['detail']})" if quota and quota.get("detail") else ""
@@ -1185,7 +1193,7 @@ def detect_changes(
         has_alert = True
 
     for key, label in (("gemini_models", "Gemini pool"), ("3p_models", "Claude/GPT pool")):
-        if prev.get(key) and cur.get(key) and prev.get(key) != cur.get(key):
+        if quota_ok and prev.get(key) and cur.get(key) and prev.get(key) != cur.get(key):
             old_m = _parse_pool_models(prev.get(key, ""))
             new_m = _parse_pool_models(cur.get(key, ""))
             added = sorted(new_m - old_m)
@@ -1302,7 +1310,7 @@ def _build_live_quota(quota, now_ts):
             "reset_weekly_iso": ep.get("reset_weekly", ""),
         })
     return {
-        "ok": bool(quota.get("ok")),
+        "ok": bool(quota.get("ok") or quota.get("reason") == "partial"),
         "reason": quota.get("reason", ""),
         "pools": live_pools,
     }
@@ -1378,7 +1386,7 @@ def render_html(
         quota, has_alert, verified, [], CAPS, changes=changes
     )
     banner_cls = {"ok": "banner-ok", "info": "banner-info", "warn": "banner-warn"}.get(level, "banner-info")
-    ov_notes = _overview_warning_notes(changes, level)
+    ov_notes = [n for n in _overview_warning_notes(changes, level) if n != banner_sub]
     banner_notes_html = "".join(f"<li>{html.escape(c)}</li>" for c in ov_notes)
     saved_notices_html = records.notice_summary(history_rows)
 
@@ -1401,9 +1409,28 @@ def render_html(
     diag_note = " · ".join(diag_bits)
 
     data = analysis.get("observations", {})
-    overview_html = views.highlights(data, stats_all) + dashboard.overview_view(analysis, stats_all, live_quota)
+    detail = analysis.get("daily")
+    periods = analysis.get("periods")
+    partial = quota.get("reason") == "partial"
+    home = answers.home(detail, periods, analysis["forecast"], data, analysis.get("week_explain") or {}, partial) if detail else ""
+    quota_html = answers.quotas(analysis["forecast"], stability, partial)
+    if not partial:
+        quota_html += views.room_left(data, analysis["forecast"])
+    quota_html += views.headroom(data)
+    quota_html += dashboard.capacity_card(analysis.get("comparisons", ()), data.get("messages"))
+    if detail:
+        cycle = detail["cycles"][0]
+        periods = dict(periods, plan=cycle["stats"], plan_title=(
+            ("Calendar month" if detail.get("calendar") else "Subscription") +
+            f' · {cycle["start"]:%d %b %Y} – {cycle["through"]:%d %b %Y}'))
+
     panels = {key: views.activity_panel(a) for key, a in data.get("activity", {}).items()}
-    activity_html = dashboard.period_card(analysis.get("periods"), panels) + views.work_detail(data)
+    if detail:
+        panels["plan"] = views.activity_panel(cycle["activity"])
+    activity_html = dashboard.period_card(periods, panels)
+    if detail:
+        activity_html += answers.rhythm(by_day, detail["today"])
+    activity_html += views.work_detail(data)
     activity_html += dashboard.usage_view(
         day_items,
         daily_stats,
@@ -1415,21 +1442,20 @@ def render_html(
         budget_label,
     )
     comparisons = analysis.get("comparisons", ())
-    value_html = (views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
-                  + views.room_left(data, analysis.get("forecast"))
+    value_html = answers.receipt(detail, fx) if detail else ""
+    value_html += (views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
                   + dashboard.token_cost_mix_card(stats_all)
-                  + dashboard.plan_value_visual(CAPS, stats_all["cost"], forecast=analysis.get("forecast"))
-                  + views.headroom(data)
-                  + dashboard.capacity_card(comparisons, data.get("messages"))
+                  + dashboard.plan_value_visual(CAPS, stats_all["cost"])
                   + dashboard.cache_comparison_card(comparisons))
     if analysis.get("chat_fit"):
-        value_html += '<div class="card">' + dashboard.chat_fit_visual(analysis["chat_fit"]) + '</div>'
-    models_html = (views.profiles(data, by_model, stats_all, recent_by_model, wl_models)
+        quota_html += '<div class="card">' + dashboard.chat_fit_visual(analysis["chat_fit"]) + '</div>'
+    profile_details = (views.profiles(data, by_model, stats_all, recent_by_model, wl_models)
                    or dashboard.active_models_card(by_model, stats_all["cost"], recent_by_model, wl_models))
+    models_html = answers.profiles(detail, data) if detail else ""
     models_html += (dashboard.model_tradeoffs_card(analysis.get("tradeoffs")) + views.context(data)
-                    + dashboard.context_cost_card(comparisons)
-                    + dashboard.cache_efficiency_card(stats_all, analysis.get("cache_upside"),
-                                                       analysis.get("cache_gaps"), analysis.get("switch_impact")))
+                    + dashboard.context_cost_card(comparisons))
+    value_html += dashboard.cache_efficiency_card(stats_all, analysis.get("cache_upside"),
+                                                       analysis.get("cache_gaps"), analysis.get("switch_impact"))
     changes_html = (views.changes(data) + views.timeline(data, 8)
                     + dashboard.limit_stability_card(stability, comparisons)
                     + dashboard.limit_detection_card(changes, has_alert, saved_notices_html))
@@ -1449,19 +1475,26 @@ def render_html(
         diag_note=diag_note,
     )
 
-    advanced_html = views.evidence(data) + advanced_html
+    advanced_html = profile_details + views.evidence(data) + advanced_html
+    if not partial:
+        advanced_html = dashboard.overview_view(analysis, stats_all, live_quota) + advanced_html
     advanced_html += dashboard.speed_summary_card(analysis.get("speed"))
     advanced_html += dashboard.tools_summary_card(analysis.get("tools"))
-    metadata = f"CLI {version} · {len(by_day)}d · {root_chats} chats + {sub_chats} subagents"
+    metadata = f"CLI {version} · {len(by_day)} days"
+    plan_label = "Plan unverified" if partial else PLAN_NAME
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Antigravity — Usage Report</title>
-{dashboard.header(PLAN_NAME, now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
-{dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Overview")}
-{overview_html}
+{'<meta name="private-report" content="true">' if paid_inr or data.get("total_paid") or (detail and any(r["paid"] for r in detail["cycles"])) else ""}
+{dashboard.header(plan_label, now_dt.strftime('%d %b %Y · %H:%M %Z'), metadata)}
+{dashboard.heading("overview", "Your day")}
+{home}
+</section>
+{dashboard.overview(banner_cls, banner_title, banner_sub, banner_notes_html, heading_title="Will my quota last?", anchor="quota")}
+{quota_html}
 </section>
 {dashboard.heading("value", "What do I get for my money?")}
 {value_html}
@@ -1692,6 +1725,14 @@ def refresh():
     periods = analysis["periods"]
     data = observations.build(calls, scan_diag, conv_meta, periods, history, now_ts, version, rate, stability, CAPS)
     observations.journal(data, now_ts, save=will_log and scan_ok and not dropped)
+    plans = []
+    if not os.environ.get("AGY_PUBLIC_REPORT"):
+        try:
+            plans = daily.cycles(records.ROOT / "plans.csv")
+        except (OSError, ValueError, TypeError, KeyError, csv.Error):
+            print("Could not read plans.csv. Check dates, overlaps and payment amounts. Showing calendar month.")
+    events = scan_diag.get("events", [])
+    analysis["daily"] = daily.build(calls, events, now_ts, agg, CAPS, data, observations.direct_runs(events), plans)
     data["total_paid"] = args.total_paid_inr
     analysis["observations"] = data
     # Keep raw per-model averages in Advanced. Only reviewed shifts enter summaries.
@@ -1721,6 +1762,11 @@ def refresh():
         p_line = (f"Claude & GPT {quota['3p_5h']*100:.1f}% 5h ({fmt_reset(quota['3p_5h_reset'], now_ts, quota['3p_5h'])}) · "
                   f"{quota['3p_weekly']*100:.1f}% week ({fmt_reset(quota['3p_weekly_reset'], now_ts, quota['3p_weekly'])})")
         quota_glance = f"**Quota left:** {g_line} | {p_line}"
+    elif quota.get("reason") == "partial":
+        readings = [f'{p["name"]} {label} {p["rem_"+k]:.2%} ({p["reset_"+k]})'
+                    for p in live_quota_ctx["pools"] for k, label in (("5h", "5h"), ("weekly", "week"))
+                    if p["rem_"+k] is not None]
+        quota_glance = "**Quota left:** " + " | ".join(readings) + " · Other meters unavailable."
     else:
         quota_glance = "**Quota left:** Unavailable (offline or CLI login issue)."
 
@@ -1799,6 +1845,8 @@ def refresh():
     if quota["ok"]:
         print(f"Gemini       (${g5_cap:g}/5h · ${gw_cap:g}/wk): {quota['gemini_5h']*100:.1f}% 5h ({fmt_reset(quota['gemini_5h_reset'], now_ts, quota['gemini_5h'])}) | {quota['gemini_weekly']*100:.1f}% wk ({fmt_reset(quota['gemini_weekly_reset'], now_ts, quota['gemini_weekly'])})")
         print(f"Claude & GPT (~${p5_cap:.2f}/5h · ~${pw_cap:.2f}/wk): {quota['3p_5h']*100:.1f}% 5h ({fmt_reset(quota['3p_5h_reset'], now_ts, quota['3p_5h'])}) | {quota['3p_weekly']*100:.1f}% wk ({fmt_reset(quota['3p_weekly_reset'], now_ts, quota['3p_weekly'])})")
+    elif quota.get("reason") == "partial":
+        print(quota_glance.replace("**", ""))
     elif quota.get("reason") == "schema":
         print("Live quota: format changed (skipped appending to history.csv)")
     else:

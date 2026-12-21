@@ -33,12 +33,16 @@ case "${1:-status}" in
         exit 1
       fi
     fi
-    python3 -B "$root/check_usage.py" "$@"
+    AGY_PUBLIC_REPORT=1 python3 -B "$root/check_usage.py" "$@"
     if [ ! -s "$root/report.html" ]; then
       echo "Refresh did not produce report.html; skipping publish." >&2
       exit 1
     fi
-    if grep -Eq "<span>Live quota (unavailable|format changed)</span>" "$root/report.html"; then
+    if grep -q 'name="private-report"' "$root/report.html"; then
+      echo "Private report detected. Skipping publish." >&2
+      exit 1
+    fi
+    if grep -Eq "<span>Live quota (unavailable|incomplete|format changed)</span>" "$root/report.html"; then
       echo "Live quota was unavailable or its format changed; skipping publish to protect the live demo." >&2
       exit 1
     fi

@@ -265,7 +265,6 @@ def activity_panel(a):
         body += note("No single-message links with recorded calls in this selection.")
     body += '<h4>What the tools did</h4>' + bars(a["categories"])
     body += note("Counts include attempts and cleared steps. Names of files, commands and search text stay private.")
-    body += line("Reasoning tokens", fmt(a["thinking"])) + line("Reply tokens", fmt(a["replies"]))
     body += line("Checkpoints", a["checkpoints"]) + line("Recorded retries", a["retries"] if a["retries_sample"] else "—")
     body += line("Steps with errors", a["errors"]) + line("Cancelled or interrupted", a["interruptions"])
     if a["affected"]:
@@ -305,6 +304,7 @@ def profiles(data, by_model, stats, recent, fit):
         "First token": "Median start wait",
         "Thinking time": "Median thinking time",
         "Reasoning tokens": "Median reasoning",
+        "Reply tokens": "Median visible reply",
         "Input reused": "Median cache / call",
         "API value": "Median cost / call",
     }

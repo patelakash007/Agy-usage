@@ -6,11 +6,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PRODUCT = "Antigravity"
-ANCHORS = ("overview", "value", "activity", "models", "changes", "advanced")
-TAB_IDS = ("t-overview", "t-value", "t-activity", "t-models", "t-changes")
-NAV_LABELS = ("Overview", "Value", "Activity", "Models", "Changes")
+ANCHORS = ("overview", "quota", "value", "activity", "models", "changes", "advanced")
+TAB_IDS = ("t-overview", "t-quota", "t-value", "t-activity", "t-models", "t-changes")
+NAV_LABELS = ("Home", "Quota", "Value", "Usage", "Models", "Changes")
 
 ICONS = {
+    "Home": "M3 10L12 2L21 10V21H15V14H9V21H3Z",
+    "Quota": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
+    "Usage": "M2 12h5l3-9 4 18 3-9h5",
     "Value": "M3 6h18v14H3zM3 6l15-3v3M21 11h-6v4h6M17 13h.1",
     "Activity": "M2 12h5l3-9 4 18 3-9h5",
     "Changes": "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM15 15l6 6M6 11l3-3 2 2 3-3",
@@ -130,7 +133,7 @@ def header(plan, updated, metadata):
         <h1>{PRODUCT} Usage</h1>
         <span class="plan">{escape(plan)}</span>
       </div>
-      <div class="meta"><span class="stamp">Updated {escape(updated)}</span> · {escape(metadata)}</div>
+      <div class="meta"><span class="stamp">Updated {escape(updated)}</span><span class="metadata">{escape(metadata)}</span></div>
     </div>
   </div>
   <div class="hero-actions">
@@ -153,14 +156,14 @@ def heading(anchor, title):
 # ---------------------------------------------------------------------------
 # Tab 1: Overview
 # ---------------------------------------------------------------------------
-def overview(banner_cls, title, subtitle, notes, heading_title="Overview"):
+def overview(banner_cls, title, subtitle, notes, heading_title="Overview", anchor="overview"):
     """Open status banner — preserves <span>Title</span> for agy-watch publish guard."""
     mark = {"banner-ok": "✓", "banner-warn": "!"}.get(banner_cls, "i")
     detail = f'<p class="banner-sub">{escape(subtitle)}</p>' if subtitle else ""
     notes_html = f'<ul class="banner-notes">{notes}</ul>' if notes else ""
     signal = f'<span class="signal" aria-hidden="true">{mark}</span>'
     return (
-        heading("overview", heading_title)
+        heading(anchor, heading_title)
         + f'<div class="banner {banner_cls}">'
         + f'<div class="banner-head">{signal}<span>{escape(title)}</span></div>'
         + f"{detail}{notes_html}</div>"
@@ -658,16 +661,26 @@ def period_card(periods, activity=None):
             f'<div class="row-between"><b class="period-value">{value}</b>'
             f'<strong>{_fmt_tok(stats["total"])} tokens</strong></div>'
             f'<div class="kpi-sub">{stats["calls"]:,} calls · {stats["chats"]:,} chats{cache}</div>'
+            + "".join(f'<div class="reading"><span>{label}</span><b>{stats[key]:,} · ${stats[price]:,.2f}</b></div>'
+                      for label, key, price in (("Fresh input", "fresh_in", "cost_fresh"),
+                                                ("Cached input", "cache_read", "cost_cache"),
+                                                ("Reasoning", "thinking", "cost_thinking"),
+                                                ("Reply", "visible", "cost_visible")) if key in stats and price in stats)
         )
 
     controls, panels = [], []
-    for key, label in (("day", "Day"), ("5h", "5-hour quota"), ("weekly", "Weekly quota"), ("lifetime", "Lifetime")):
+    choices = [("day", "Day"), ("5h", "5-hour quota"), ("weekly", "Weekly quota")]
+    if "plan" in periods:
+        choices.append(("plan", "Month" if periods["plan_title"].startswith("Calendar") else "Plan"))
+    for key, label in choices + [("lifetime", "Lifetime")]:
         controls.append(
             f'<input class="sr-only" type="radio" name="usage-period" id="usage-{key}"'
             f'{" checked" if key == "day" else ""}><label for="usage-{key}">{label}</label>')
-        if key in ("day", "lifetime"):
+        if key in ("day", "lifetime", "plan"):
             title = "Today from 12 AM local time" if key == "day" else "All calls saved on this device"
-            body = f'<strong>{title}</strong>{totals(periods[key])}'
+            if key == "plan":
+                title = periods["plan_title"]
+            body = f'<strong>{escape(title)}</strong>{totals(periods[key])}'
             for pool in periods["pools"]:
                 cost = periods[key][pool["key"] + "_cost"]
                 body += (f'<div class="row-between kpi-sub"><span>{escape(pool["name"])}</span>'
@@ -1440,7 +1453,7 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact):
         '<div class="viz-sub">'
         '<div class="row-between"><strong>Cache reuse after breaks (same model)</strong>'
         '<span class="pill pill-blue">% input reused</span></div>'
-        '<div class="kpi-sub">Shows how well prompt caching holds across idle gaps inside the same chat.</div>'
+        '<div class="kpi-sub">Same-model follow-ups grouped by time between calls. This shows observed reuse, not an exact cache expiry time.</div>'
         f"{_cache_gap_svg(cache_gaps)}</div></div>"
     )
 

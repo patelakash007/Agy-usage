@@ -15,3 +15,5 @@ __pycache__/
 # Exported AI chat logs (never commit chat text)
 codex-thread-*
 .codex-attachments/
+
+/plans.csv

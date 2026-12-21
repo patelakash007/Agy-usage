@@ -7,7 +7,7 @@ A simple, private, offline-first usage and quota dashboard for **Antigravity CLI
 - **Where is my budget going?** See what happens after you send a message — fresh input, prompt caching savings, hidden thinking, replies, tools, and helper agents.
 - **Did anything change?** Track weekly shifts, CLI updates, model behavior, and quota limits over time.
 
-Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (5 core tabs + **Advanced** + **All**, pure-CSS light/dark toggle, crisp inline SVG charts, zero JavaScript, zero tables, zero collapsibles).
+Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 core tabs + **Advanced** + **All**, pure-CSS light/dark toggle, crisp inline SVG charts, zero JavaScript, zero tables, zero collapsibles).
 
 - **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS. Windows isn't supported (file locking uses `fcntl`).
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
@@ -56,13 +56,14 @@ Optional refresh flags:
 
 ---
 
-## What the Dashboard Shows (5 Tabs + `Advanced` & `All`)
+## What the Dashboard Shows
 
-1. **Overview** — What stands out today, live remaining 5-hour and weekly quota, reset times, exhaustion forecasts, safe daily budgets, and how local usage lines up with each quota pool.
-2. **Value** — What your usage would cost at public API prices, how much prompt caching saved you (plus what better caching could save), token cost breakdown (fresh input, cache reads, thinking, replies), and how many messages, calls, and chats fit in a quota.
-3. **Activity** — What happened after you sent a message across **Day**, **5-hour quota**, **Weekly quota**, or **Lifetime**: model calls, tools, helper subagents, errors, and why weekly spend went up or down.
-4. **Models** — Profiles for your three most-used models in active weekly quotas: costs, speed, thinking usage, and how cost scales as chats get longer.
-5. **Changes** — Compares similar work across weekly quotas, tracks CLI updates and experiment sets, and logs allowance checks over time.
+1. **Home** — What needs attention, how much quota remains, and how today compares with yesterday at the same time.
+2. **Quota** — Separate 5-hour and weekly forecasts, reset times, budgets, historical limits and their ratio. If the CLI returns only some meters, the report shows those readings and pauses forecasts, logging of quota readings and publication.
+3. **Value** — API-equivalent receipts, input reuse after breaks and switches, and how token shares compare with costs.
+4. **Usage** — Select Day, 5-hour quota, Weekly quota, Month or Plan, and Lifetime. Compare calls, messages, tools, tokens and costs. See the busiest and quietest days in your records.
+5. **Models** — The top three by active weekly calls, with lifetime rankings filling gaps. Compare daily speed, wait time, reasoning, reply length, cache reuse, tool mix and how your workload fits each model.
+6. **Changes** — Compare similar work across weekly quotas, see CLI updates, and review experiment and allowance changes.
 
 Open **Advanced** for full details (sample sizes, timeline, experiment sets, individual quota checks, anonymous chat sizes, every model, and the daily ledger), or **All** to view every section on one page.
 
@@ -77,15 +78,30 @@ Open **Advanced** for full details (sample sizes, timeline, experiment sets, ind
 
 ---
 
+## Private subscription history
+
+By default the report shows this calendar month. For exact billing periods, create `plans.csv` alongside `agy-watch`. Each row uses inclusive local dates. Leave the payment blank to show usage only. These dates and amounts are examples.
+
+```csv
+start,end,paid_inr
+2026-01-10,2026-02-09,500
+2026-02-10,2026-03-09,
+```
+
+Run `./agy-watch refresh --no-log` to preview. Value shows a receipt for each period. Usage shows the active plan, or the current calendar month if no plan covers today. Dates must not overlap. The private file is ignored by Git and skipped during publish.
+
+Potential value scales each pool’s historical weekly reference by the number of days divided by seven. Google does not provide a monthly meter here. The comparison uses retained, dated phone records and current list prices. It cannot measure Google’s actual subsidy.
+
 ## Project Layout
 
 - `check_usage.py` — Local Antigravity SQLite scanner, `agy usage --json` reader, and report orchestrator.
 - `records.py` — Safe CSV persistence, comparable quota checks, Cloud Agent guard, and `FINDINGS.md` generator.
 - `insights.py` — Quota forecasts, safe daily budgets, spending drivers, model comparisons, and cache analytics.
+- `daily.py`, `answers.py` — Daily comparisons, model trends, tool shares, workload estimates and subscription receipts.
 - `observations.py` — Message linking, workload matching, experiment/version tracking, and change history (`archive/changes.json`).
 - `dashboard.py`, `report_views.py`, `style.css`, `mascot.svg` — Offline HTML, CSS, and inline SVG chart renderers.
 - `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py`, `test_observations.py` — Offline unit & regression test suite, including a fake-database scan of the real Antigravity schema.
+- `test_check_usage.py`, `test_records.py`, `test_observations.py`, `test_daily.py` — Offline unit & regression test suite, including a fake-database scan of the real Antigravity schema.
 - `AGENTS.md` — Playbook for AI assistants working on this repo.
 - `index.html`, `examples/` — Public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
 

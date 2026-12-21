@@ -390,6 +390,8 @@ def limit_stability(points, caps, rate_id=None):
 def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True, changes=()):
     """Return a calm plain-English (level, headline, detail) tuple for top-level summaries."""
     if not quota.get("ok"):
+        if quota.get("reason") == "partial":
+            return "warn", "Live quota incomplete", quota["detail"]
         if quota.get("reason") == "schema":
             return (
                 "warn",
