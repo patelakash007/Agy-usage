@@ -31,7 +31,7 @@ case "${1:-status}" in
           ;;
       esac
     done
-    if [ -d "$root/.git" ]; then
+    if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
       if [ "$branch" != "main" ]; then
         echo "Publish only runs from the main branch (currently on '${branch:-unknown}')." >&2
@@ -54,7 +54,7 @@ case "${1:-status}" in
       echo "Live quota was unavailable or its format changed; skipping publish to protect the live demo." >&2
       exit 1
     fi
-    if [ ! -d "$root/.git" ]; then
+    if ! git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
       echo "Not a git repository: $root" >&2
       exit 1
     fi
@@ -72,7 +72,19 @@ case "${1:-status}" in
       cp "$public_html" "$root/examples/report.html"
       for f in FINDINGS.md history.csv daily_history.csv cap_history.csv; do
         if [ -f "$root/$f" ]; then
-          cp "$root/$f" "$root/examples/$f"
+          if [ "$f" = "FINDINGS.md" ]; then
+            public_findings_tmp="$root/examples/FINDINGS.md.tmp"
+            if python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.public_findings(open(sys.argv[2], encoding="utf-8").read()), end="")' \
+              "$root" "$root/$f" > "$public_findings_tmp"; then
+              mv "$public_findings_tmp" "$root/examples/$f"
+            else
+              rm -f "$public_findings_tmp"
+              echo "Could not create a safe public FINDINGS.md; skipping publish." >&2
+              exit 1
+            fi
+          else
+            cp "$root/$f" "$root/examples/$f"
+          fi
           files="$files examples/$f"
         fi
       done

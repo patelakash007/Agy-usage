@@ -20,7 +20,7 @@ Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 c
 
 > **Live interactive demo:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/)
 >
-> **Plain-language project guide:** [explainer.html](explainer.html) — what Agy-usage measures, how it works, and what the dashboard shows.
+> **Plain-language project guide:** [What the dashboard shows](README.md#what-the-dashboard-shows) — what Agy-usage measures and how to read its answers.
 >
 > Browse real public sample outputs from Android Termux in [`examples/`](examples/):
 > [`examples/report.html`](examples/report.html) · [`examples/FINDINGS.md`](examples/FINDINGS.md) · [`examples/history.csv`](examples/history.csv) · [`examples/daily_history.csv`](examples/daily_history.csv) · [`examples/cap_history.csv`](examples/cap_history.csv)
@@ -45,7 +45,7 @@ ln -sf ~/Agy-usage/agy-watch ~/.local/bin/agy-watch
 | --- | --- |
 | `./agy-watch` or `./agy-watch status` | Shows your latest saved summary and quota without going online |
 | `./agy-watch refresh` | Checks live quota, scans local Antigravity logs, and updates `report.html`, `FINDINGS.md`, and CSVs |
-| `./agy-watch publish` | Runs `refresh`, copies the fresh snapshot into `examples/`, commits only `examples/`, and pushes `main` to update GitHub Pages. It refuses payment flags (`--paid-inr`, `--total-paid-inr`), `--no-log`, and any branch other than `main` |
+| `./agy-watch publish` | Runs `refresh`, copies the fresh snapshot into `examples/`, commits only `examples/`, and pushes `main` to update GitHub Pages. It leaves local notes out of the public findings and refuses payment flags (`--paid-inr`, `--total-paid-inr`), `--no-log`, and any branch other than `main` |
 | `./agy-watch open` | Opens `report.html` in your browser (`termux-open` on Android, `open` on macOS, `xdg-open` on Linux) |
 
 Optional refresh flags:

@@ -42,6 +42,15 @@ def save_csv(path, rows):
         save(path, buf.getvalue())
 
 
+def public_findings(text):
+    """Keep only the generated report when creating a public copy."""
+    marker = "<!-- end automatic summary -->"
+    summary, found, _ = text.partition(marker)
+    if not found:
+        raise ValueError("FINDINGS.md has no automatic-summary boundary")
+    return summary + marker + "\n"
+
+
 def rates(caps, models, exact, enums):
     text = json.dumps(dict(caps=caps, patterns=models, exact=exact, models=enums,
                            units=["fresh", "cached", "output"], currency="USD per million"),
@@ -511,7 +520,7 @@ def trend_html(points, caps, rate_id=None):
             med_5h = statistics.median(p["cap_5h"] for p in recent)
             med_wk = statistics.median(p["cap_weekly"] for p in recent)
             out.append(f'<div class="impact"><strong>{normal} of {len(recent)} checks matched</strong>'
-                       f'<div>{status}</div><div class="kpi-sub">Median ~${med_5h:.2f}/5h · ~${med_wk:.2f}/wk · brief meter lag explains most non-matches</div></div>')
+                       f'<div>{status}</div><div class="kpi-sub">Median ~${med_5h:.2f}/5h · ~${med_wk:.2f}/wk · non-matches can reflect meter lag, off-device use, or a limit change</div></div>')
         else:
             out.append('<p class="kpi-sub">Too few checks at current prices to establish a pattern.</p>')
         # Start a separate line for each contiguous pricing period.

@@ -82,6 +82,20 @@ class RecordsTests(unittest.TestCase):
         self.assertIn("Updated new", f.read_text())
         self.assertNotIn("Updated old", f.read_text())
 
+    def test_public_findings_excludes_private_notes_and_fails_closed(self):
+        private = "# Summary\nGenerated values\n<!-- end automatic summary -->\nPersonal note\n"
+        self.assertEqual(records.public_findings(private),
+                         "# Summary\nGenerated values\n<!-- end automatic summary -->\n")
+        with self.assertRaises(ValueError):
+            records.public_findings("Unmarked private notes")
+
+    def test_limit_chart_does_not_claim_a_cause_for_nonmatches(self):
+        point = dict(pool="gemini", rate_id="r", cap_5h=20, cap_weekly=80,
+                     ratio=4, end="2026-12-20 12:00")
+        html = records.trend_html([point, dict(point, end="2026-12-21 12:00")], tracker.CAPS)
+        self.assertIn("non-matches can reflect meter lag, off-device use, or a limit change", html)
+        self.assertNotIn("meter lag explains most non-matches", html)
+
 
 class AnalysisTests(unittest.TestCase):
     def call(self, ts=0, cid="a", name="Gemini 4 Neon (Medium)", fresh=100, cached=900):
