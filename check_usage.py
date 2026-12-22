@@ -499,6 +499,9 @@ def _enrich(rec, top, inner, ctx, runs, step):
 def scan_all_calls(conv_meta, now=None, windows=None):
     calls = []
     seen_resp = set()
+    # Calls without a response ID are matched between response rows and
+    # steps.metadata by content signature; flag them if a CLI change makes
+    # response IDs disappear so duplicate matching does not shift usage quietly.
     seen_unkeyed = Counter()
     enum_to_model = {}
     step_usage_candidates = []
@@ -529,6 +532,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
         "row_errors": 0,
         "skipped_zero_tok": 0,
         "steps_only_calls": 0,
+        "unkeyed_calls": 0,
         "step_stats": step_stats, "events": events, "exits": exits,
     }
     db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
@@ -728,6 +732,7 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                     if rid:
                         seen_resp.add(rid)
                     else:
+                        scan_diag["unkeyed_calls"] += 1
                         sig = (cid, eid, in_t, out_t, ca_t, int(u_v.get(9, 0)), int(u_v.get(10, 0)))
                         seen_unkeyed[sig] += 1
 
@@ -1173,6 +1178,12 @@ def detect_changes(
         if scan_diag.get("row_errors"):
             notes.append(f"Warning: {scan_diag['row_errors']} protobuf row(s) failed to decode.")
             has_alert = True
+        if scan_diag.get("unkeyed_calls"):
+            notes.append(
+                f"Warning: {scan_diag['unkeyed_calls']} call(s) had no response ID; "
+                "duplicate matching is approximate — check if the CLI format changed."
+            )
+            has_alert = True
 
     if unknown_models:
         notes.append(
@@ -1406,6 +1417,8 @@ def render_html(
         diag_bits.append(f"{db_count} conversation DBs")
     if scan_diag and scan_diag.get("steps_only_calls"):
         diag_bits.append(f"{scan_diag['steps_only_calls']} steps-only calls")
+    if scan_diag and scan_diag.get("unkeyed_calls"):
+        diag_bits.append(f"{scan_diag['unkeyed_calls']} unkeyed calls")
     diag_note = " · ".join(diag_bits)
 
     data = analysis.get("observations", {})

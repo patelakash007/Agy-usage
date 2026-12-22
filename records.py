@@ -35,8 +35,11 @@ def save(path, text):
 
 def save_csv(path, rows):
     if rows:
+        fields = list(rows[-1])
+        for row in rows:
+            fields.extend(k for k in row if k not in fields)
         buf = io.StringIO()
-        writer = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+        writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n", restval="")
         writer.writeheader()
         writer.writerows(rows)
         save(path, buf.getvalue())
@@ -56,6 +59,13 @@ def rates(caps, models, exact, enums):
                            units=["fresh", "cached", "output"], currency="USD per million"),
                       sort_keys=True, indent=2) + "\n"
     return hashlib.sha256(text.encode()).hexdigest()[:16], text
+
+
+def _whole(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def daily(days, stamp, rate):
@@ -79,15 +89,16 @@ def daily(days, stamp, rate):
         for k in ("cache_hit_pct", "cost", "gemini_cost", "3p_cost", "cache_saved"):
             row[k] = f"{stats.get(k, 0):.8f}"
         if prev:
-            if any(int(prev[k]) > int(row[k]) for k in ("calls", "total")):
+            if any(_whole(prev.get(k)) > _whole(row[k]) for k in ("calls", "total")):
                 preserved += 1
                 continue
             # Keep earlier prices when counts are unchanged so past daily totals stay frozen.
-            if all(prev[k] == row[k] for k in (
+            if all(prev.get(k, "") == row[k] for k in (
                     "calls", "fresh_in", "cache_read", "out", "thinking", "visible", "total")):
                 continue
             # Retain earlier daily totals when late calls or rate changes revise a day.
-            save(ROOT / "archive" / "days" / key / (prev["recorded"].replace(":", "-") + ".json"),
+            recorded = str(prev.get("recorded") or "unknown").replace(":", "-")
+            save(ROOT / "archive" / "days" / key / (recorded + ".json"),
                  json.dumps(prev, indent=2))
         old[key] = row
     save_csv(path, [old[d] for d in sorted(old)])

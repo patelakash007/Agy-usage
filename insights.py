@@ -12,23 +12,6 @@ WEEK = 7 * DAY
 CATEGORIES = ("fresh", "cache", "thinking", "visible")
 
 
-def table(head, rows):
-    headers = "".join(f'<th>{escape(k)}</th>' for k in head)
-    body = []
-    for row in rows:
-        cells = "".join(f"<td>{escape(str(v))}</td>" for v in row)
-        body.append(f"<tr>{cells}</tr>")
-    if not body:
-        return '<p class="kpi-sub">No observations yet.</p>'
-    return (f'<div class="tbl-wrap"><table><thead><tr>{headers}</tr></thead>'
-            f'<tbody>{"".join(body)}</tbody></table></div>')
-
-
-def fold(title, content, opened=False):
-    return ('<details class="insight"' + (' open' if opened else '') +
-            f'><summary>{escape(title)}</summary>{content}</details>')
-
-
 def per(s, field):
     return s[field] / s["calls"] if s["calls"] else 0
 
@@ -473,23 +456,18 @@ def _build_chat_fit(pool, chats, caps):
                  fit_5h=c5 / p1, fit_wk=cw / t1),
         ]
     else:
-        mid = len(chats) // 2
-        if len(chats) % 2 == 1:
-            med_t, med_p5 = chats[mid]
-        else:
-            med_t = (chats[mid - 1][0] + chats[mid][0]) / 2.0
-            med_p5 = (chats[mid - 1][1] + chats[mid][1]) / 2.0
-        heavy_idx = min(len(chats) - 2, max(1, int((len(chats) - 1) * 0.9)))
-        heavy_t, heavy_p5 = chats[heavy_idx]
-        mar_t, mar_p5 = chats[-1]
-        tiers = [
-            dict(label="Typical chat", sub="median", cost=med_t,
-                 fit_5h=c5 / med_p5, fit_wk=cw / med_t),
-            dict(label="Heavy chat", sub="top 10%", cost=heavy_t,
-                 fit_5h=c5 / heavy_p5, fit_wk=cw / heavy_t),
-            dict(label="Marathon chat", sub="biggest ever", cost=mar_t,
-                 fit_5h=c5 / mar_p5, fit_wk=cw / mar_t),
-        ]
+        typical_idx = (len(chats) - 1) // 2
+        heavy_idx = min(len(chats) - 2, int((len(chats) - 1) * 0.9))
+        mar_idx = len(chats) - 1
+        chosen = [("Typical chat", "median", typical_idx)]
+        if heavy_idx not in (typical_idx, mar_idx):
+            chosen.append(("Heavy chat", "top 10%", heavy_idx))
+        chosen.append(("Marathon chat", "biggest ever", mar_idx))
+        tiers = []
+        for label_text, sub, idx in chosen:
+            tot, p5 = chats[idx]
+            tiers.append(dict(label=label_text, sub=sub, cost=tot,
+                              fit_5h=c5 / p5, fit_wk=cw / tot))
     return dict(pool=pool, pool_label=label, chat_count=len(chats), cap_5h=c5, cap_weekly=cw, tiers=tiers)
 
 

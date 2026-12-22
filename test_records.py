@@ -60,6 +60,20 @@ class RecordsTests(unittest.TestCase):
         self.assertEqual(row["cost"], "0.00093000")
         self.assertEqual(len(list(self.root.rglob("*.json"))), 1)
 
+    def test_daily_history_handles_older_schema(self):
+        day = "2026-12-01"
+        old_row = dict(day=day, recorded=day+" 00:00:00", rate_id="old", calls="1",
+                       fresh_in="10", cache_read="0", out="5", thinking="0", visible="5",
+                       cache_hit_pct="0.00000000", cost="0.10000000",
+                       gemini_cost="0.10000000", **{"3p_cost": "0.00000000", "cache_saved": "0.00000000"})
+        records.save_csv(self.root/"daily_history.csv", [old_row])
+        records.daily({day: dict(calls=1, total=15, fresh_in=10, cache_read=0, out=5,
+                                 thinking=0, visible=5, cost=.1, gemini_cost=.1)},
+                      day+" 01:00:00", "new")
+        row, = self.rows()
+        self.assertEqual(row["total"], "15")
+        self.assertEqual(row["cost"], "0.10000000")
+
     def test_caps_and_exclusions(self):
         a = dict(timestamp_local="a", gemini_5h_reset="same", gemini_weekly_reset="same",
                  gemini_5h_rem=1, gemini_weekly_rem=1, lifetime_gemini_usd=20, rate_id="a")
@@ -531,7 +545,25 @@ class AnalysisTests(unittest.TestCase):
     def test_empty_and_escaped(self):
         a=insights.analyze([],{},[],0,tracker.agg,tracker.CAPS,0,None,85)
         self.assertEqual(a["periods"]["day"]["calls"], 0)
-        self.assertNotIn("<script>",insights.table(["Name"],[["<script>"]]))
+        self.assertNotIn("<script>", dashboard.chat_fit_visual(insights.chat_fit_stats([], tracker.CAPS)) or "")
+
+    def test_chat_fit_uses_real_distinct_chats(self):
+        caps = {"gemini_5h": 30.0, "gemini_weekly": 120.0}
+        three = insights._build_chat_fit("gemini", [(10, 8), (20, 18), (30, 25)], caps)
+        tiers = three["tiers"]
+        self.assertEqual([t["cost"] for t in tiers], [20, 30])
+        self.assertEqual(len({t["cost"] for t in tiers}), len(tiers))
+        four = insights._build_chat_fit("gemini", [(10, 8), (20, 18), (25, 20), (30, 25)], caps)
+        self.assertEqual([t["cost"] for t in four["tiers"]], [20, 25, 30])
+        self.assertEqual(len({t["cost"] for t in four["tiers"]}), 3)
+
+    def test_unkeyed_scanner_tripwire(self):
+        a = dict(timestamp_local="2026-12-01 10:00:00", lifetime_calls=10)
+        b = dict(timestamp_local="2026-12-01 11:00:00", lifetime_calls=10)
+        notes, alert, _ = tracker.detect_changes(
+            a, b, quota={"ok": True}, scan_diag={"unkeyed_calls": 3})
+        self.assertTrue(alert)
+        self.assertIn("response ID", " ".join(notes))
 
 
 class QuotaRegressionTests(unittest.TestCase):
