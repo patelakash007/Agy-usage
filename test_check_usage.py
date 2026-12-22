@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_usage as tracker
+import records
 
 
 class TrackerTests(unittest.TestCase):
@@ -41,6 +42,14 @@ class TrackerTests(unittest.TestCase):
             bad_schema = tracker.get_live_quota()
             self.assertFalse(bad_schema["ok"])
             self.assertEqual(bad_schema["reason"], "schema")
+            self.assertIn("no recognized quota buckets", bad_schema["detail"])
+
+            for payload in ({}, {"command": {"data": {"groups": []}}}):
+                proc.stdout = json.dumps(payload)
+                empty = tracker.get_live_quota()
+                self.assertFalse(empty["ok"])
+                self.assertEqual(empty["reason"], "schema")
+                self.assertIn("no quota groups", empty["detail"])
 
             proc.stdout = json.dumps({"command": {"data": {"groups": [
                 {"name": "Gemini", "description": "Gem", "buckets": buckets[:2]},
@@ -134,6 +143,38 @@ class TrackerTests(unittest.TestCase):
             (folder / "broken.db").write_bytes(b"this is not a sqlite database" * 50)
             calls, count, diag = tracker.scan_all_calls({}, 100)
         self.assertEqual((calls, count, diag["db_errors"]), ([], 1, 1))
+
+    def test_clean_empty_install_is_not_flagged_incomplete(self):
+        import time
+        from contextlib import ExitStack
+        from datetime import datetime
+        now = time.time()
+        buckets = [dict(id=k.replace("_", "-"), remaining_fraction=.41,
+                        reset_time=datetime.fromtimestamp(now + (7200 if "5h" in k else 86400)).isoformat())
+                   for k in tracker.CAPS]
+        with ExitStack() as stack:
+            folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            stack.enter_context(patch.object(records, "ROOT", folder))
+            stack.enter_context(patch.object(tracker, "AGY_DIR", str(folder)))
+            stack.enter_context(patch.object(tracker, "HISTORY_CSV", str(folder / "history.csv")))
+            stack.enter_context(patch.object(tracker, "REPORT_HTML", str(folder / "report.html")))
+            stack.enter_context(patch.object(tracker, "load_conversation_meta", return_value=({}, None)))
+            stack.enter_context(patch.object(tracker, "get_agy_version", return_value="test"))
+            stack.enter_context(patch.object(tracker, "parse_args", return_value=tracker.parse_args([])))
+            stack.enter_context(patch("builtins.print"))
+            run = stack.enter_context(patch.object(tracker.subprocess, "run"))
+            run.return_value.returncode = 0
+            run.return_value.stdout = json.dumps({"command": {"data": {"groups": [
+                {"name": "Gemini", "buckets": buckets}]}}})
+            tracker.refresh()
+            rows = tracker.load_history()
+            html = (folder / "report.html").read_text()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["quality"], "complete")
+        self.assertEqual(rows[0]["alerts"], "")
+        self.assertNotIn("Local history scan was incomplete", html)
+        self.assertNotIn("Some local conversation records could not be read", html)
+        self.assertNotIn("Local data missing or fewer calls", html)
 
     def test_payment_flags_cannot_publish(self):
         root = Path(__file__).resolve().parent

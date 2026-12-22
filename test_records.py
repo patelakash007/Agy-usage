@@ -1311,8 +1311,8 @@ class QuotaRegressionTests(unittest.TestCase):
                            med_cal_usd=stats["cost"], peak_day="12-16", peak_usd=stats["cost"])
         analysis = insights.analyze(calls, by_day, by_model, 1_700_090_000, tracker.agg, tracker.CAPS, 200.0, None, 85)
         doc = tracker.render_html(
-            datetime(2026, 12, 16, 12, 0), "1.5.32", quota, stats, 200.0, 1, 0, by_model, by_day,
-            daily_stats, [], [], False, verified=["Gemini"], trends="", analysis=analysis, all_calls=calls,
+            datetime(2026, 12, 16, 12, 0), "1.5.32", quota, stats, by_model, by_day,
+            daily_stats, [], [], False, verified=["Gemini"], trends="", analysis=analysis,
         )
         self.assertNotIn("<script", doc.lower())
         self.assertNotIn("feTurbulence", doc)

@@ -308,8 +308,10 @@ def get_live_quota():
             data.update(readings)
             data["reason"] = "partial"
             data["detail"] = "Only some quota meters were reported. Limits cannot be verified."
-        elif groups:
+        else:
             data["reason"] = "schema"
+            data["detail"] = ("agy usage returned no quota groups" if not groups
+                              else "agy usage returned no recognized quota buckets")
     except FileNotFoundError:
         data["detail"] = "agy was not found on PATH"
     except subprocess.TimeoutExpired:
@@ -1342,9 +1344,6 @@ def render_html(
     version,
     quota,
     stats_all,
-    monthly_pace_usd,
-    root_chats,
-    sub_chats,
     by_model,
     by_day,
     daily_stats,
@@ -1357,8 +1356,6 @@ def render_html(
     analysis=None,
     fx=85,
     status_verdict=None,
-    all_calls=None,
-    monthly_pace_pools=None,
     stability=None,
     rate_id="",
     db_count=None,
@@ -1569,9 +1566,6 @@ def refresh():
     stats_7d = agg([c for c in calls if c["ts"] > now_ts - 7 * 86400])
     stats_30d = agg([c for c in calls if c["ts"] > now_ts - 30 * 86400])
 
-    root_chats = len({c["cid"] for c in calls if not c["is_sub"]})
-    sub_chats = len({c["cid"] for c in calls if c["is_sub"]})
-
     # Group by model
     m_buckets = defaultdict(list)
     unknown_models = set()
@@ -1676,7 +1670,7 @@ def refresh():
 
     rate, rate_text = records.rates(CAPS, MODEL_PRICES, EXACT_SLUG_PRICES, MODEL_ENUM_FALLBACK)
     prev = history[-1] if history else None
-    scan_ok = bool(db_count and calls and not scan_diag["row_errors"] and not scan_diag["db_errors"])
+    scan_ok = not scan_diag["row_errors"] and not scan_diag["db_errors"]
     dropped = bool(prev and len(calls) < (_safe_float(prev.get("lifetime_calls")) or 0))
     unknown_pools = {c["pool"] for c in calls if not c.get("known_price")}
     row.update(rate_id=rate, source="manual",
@@ -1825,9 +1819,6 @@ def refresh():
         version,
         quota,
         stats_all,
-        None,
-        root_chats,
-        sub_chats,
         by_model,
         by_day,
         daily_stats,
@@ -1840,7 +1831,6 @@ def refresh():
         trends=records.trend_html(points, CAPS, rate),
         paid_inr=args.paid_inr,
         status_verdict=status_verdict,
-        all_calls=calls,
         stability=stability,
         rate_id=rate,
         db_count=db_count,
