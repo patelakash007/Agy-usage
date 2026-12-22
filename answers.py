@@ -126,10 +126,12 @@ def receipt(d, fx):
         if not cycle["priced"]:
             body += note("Some prices are unknown. Totals include fallback estimates.")
         paid = cycle["paid"]
-        if paid and a["calls"] and cycle["priced"] and fx > 0:
-            value = fx*a["cost"]
-            body += line("Paid", f"₹{paid:,.2f}") + line(f"API value at ₹{fx:g}/$", f"₹{value:,.0f}")
-            body += line("Value per ₹1 paid", f"₹{value/paid:.2f}") + line("Difference", f"₹{value-paid:+,.0f}")
+        if paid:
+            body += line("Paid", f"₹{paid:,.2f}")
+            if a["calls"] and cycle["priced"] and fx > 0:
+                value = fx*a["cost"]
+                body += line(f"API value at ₹{fx:g}/$", f"₹{value:,.0f}")
+                body += line("Value per ₹1 paid", f"₹{value/paid:.2f}") + line("Difference", f"₹{value-paid:+,.0f}")
         for key, potential in cycle["potential"].items():
             if potential:
                 used = a[key + "_cost"]

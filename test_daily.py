@@ -222,3 +222,34 @@ class DailyTests(unittest.TestCase):
             self.assertEqual((root / "report.html").read_text(), "private")
             self.assertEqual(run("git", "diff", "--name-only", "HEAD^", "HEAD").stdout.strip(),
                              "examples/preview.html")
+
+    def test_publish_refuses_incomplete_local_scan(self):
+        import os
+        import shutil
+        import subprocess
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "repo"
+            root.mkdir()
+            env = dict(os.environ, GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                       GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid",
+                       GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            def run(*args, check=True):
+                return subprocess.run(args, cwd=root, env=env, check=check, capture_output=True, text=True)
+            run("git", "init", "-b", "main")
+            run("git", "init", "--bare", "../remote")
+            run("git", "remote", "add", "origin", "../remote")
+            shutil.copy(Path(__file__).with_name("agy-watch"), root)
+            (root / "examples").mkdir()
+            (root / "examples/report.html").write_text("complete")
+            (root / "report.html").write_text("private")
+            (root / "check_usage.py").write_text(
+                'import os, pathlib\n'
+                'pathlib.Path(os.environ["AGY_PUBLIC_DIR"],"report.html").write_text('
+                '\'<header class="hero"><span>Local history scan was incomplete</span></header>\')\n')
+            run("git", "add", "examples")
+            run("git", "commit", "-m", "Seed")
+            result = run("sh", "agy-watch", "publish", check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Local history scan was incomplete", result.stderr)
+            self.assertEqual((root / "examples/report.html").read_text(), "complete")
+            self.assertFalse((root / "examples/preview.html").exists())

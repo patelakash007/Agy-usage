@@ -89,6 +89,17 @@ class TrackerTests(unittest.TestCase):
         for name in ("gpt-oss-120b-turbo", "DeepSeek V4", "o3-mini"):
             self.assertEqual(tracker.get_model_price_and_pool(name, "")[1:], ("3p", False))
 
+    def test_renamed_models_merge_and_stay_priced(self):
+        self.assertEqual(tracker.canonical_model_label("Gemini Neon (High)"), "Gemini 4 Neon (High)")
+        self.assertEqual(tracker.canonical_model_label("Gemini 4 Neon (Medium)"), "Gemini 4 Neon (Medium)")
+        self.assertEqual(tracker.canonical_model_label("Gemini 4 Helium (High)"), "Gemini Helium (High)")
+        old = tracker._build_call_record(0, "a", False, "Gemini 4 Neon (High)", "gemini-4-neon",
+                                         {2: 1000, 5: 9000, 3: 100})
+        new = tracker._build_call_record(1, "b", False, "Gemini Neon (High)", "gemini-neon",
+                                         {2: 1000, 5: 9000, 3: 100})
+        self.assertEqual(old["model"], new["model"])
+        self.assertEqual((new["pool"], new["known_price"], new["rates"]), ("gemini", True, (3.0, 0.15, 15.0)))
+
     def test_partial_split(self):
         for fields in ({9: 40}, {10: 60}, {9: 40, 10: 30}):
             record = tracker._build_call_record(0, "", False, "Gemini 4 Neon", "",

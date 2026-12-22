@@ -56,6 +56,8 @@ CAPS = dict(records.DEFAULT_CAPS)
 MODEL_PRICES = [
     ("gemini-4-neon", (3.00, 0.15, 15.00), "gemini"),
     ("gemini 4 neon", (3.00, 0.15, 15.00), "gemini"),
+    ("gemini-neon", (3.00, 0.15, 15.00), "gemini"),
+    ("gemini neon", (3.00, 0.15, 15.00), "gemini"),
     ("orchestrator (neon)", (3.00, 0.15, 15.00), "gemini"),
     ("gemini-pro-orchestrator-neon", (3.00, 0.15, 15.00), "gemini"),
     ("gemini-4-helium", (1.50, 0.075, 7.50), "gemini"),
@@ -113,6 +115,11 @@ MODEL_ENUM_FALLBACK = {
     1669: ("Gemini 4 Hydrogen (Orchestrator)", "gemini-flash-worker-agy"),
     1681: ("Orchestrator (Argon)", "gemini-pro-orchestrator-argon"),
 }
+
+
+def canonical_model_label(label):
+    """Merge labels that Antigravity shortened in later CLI versions."""
+    return records.canonical_model_label(label)
 
 
 def get_model_price_and_pool(label, slug):
@@ -369,7 +376,7 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
         th_t = min(th_t, out_t)
         vi_t = out_t - th_t
 
-    model_name = label or slug or "Unknown Model"
+    model_name = canonical_model_label(label or slug or "Unknown Model")
     (r_in, r_ca, r_out), pool, known_price = get_model_price_and_pool(label, slug)
     cost_fresh = (in_t * r_in) / 1_000_000.0
     cost_cache = (ca_t * r_ca) / 1_000_000.0
@@ -761,11 +768,11 @@ def scan_all_calls(conv_meta, now=None, windows=None):
         eid = event.pop("eid", None)
         ident = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid)
         if ident and event["kind"] in (15, 132):
-            event["model"] = ident[0] or ident[1]
+            event["model"] = canonical_model_label(ident[0] or ident[1])
             event["pool"] = get_model_price_and_pool(*ident)[1]
     for eid, em in raw_by_enum.items():
         lbl, slg = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid) or (f"Model #{eid}", "")
-        mname = lbl or slg or f"Model #{eid}"
+        mname = canonical_model_label(lbl or slg or f"Model #{eid}")
         dst = step_stats["by_model"].setdefault(mname, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
         dst["turns"] += em["turns"]
         dst["tools"] += em["tools"]

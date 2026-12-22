@@ -76,7 +76,7 @@ def caution(data, limit=1):
     blocks = []
     for name, key, delta in items:
         result = data["investigations"][name]["weekly"][key]
-        reason = "The result depends on the sample or on which measurements were available."
+        reason = "The two samples are not directly comparable."
         if delta:
             for kind, noun in (("chat", "chat"), ("day", "day")):
                 tests = [t for t in result["checks"] if t[2] is not None and t[1] and kind in t[0]]
@@ -93,7 +93,7 @@ def caution(data, limit=1):
                     reason = (f"Measurement coverage shifted from {cov[0]:.0%} to {cov[1]:.0%}, "
                               "so the two samples are not directly comparable.")
         blocks.append('<div class="signal-note sensitive"><b>' + escape(f"{name} · {key}") + '</b>'
-                      + note(reason + " We can’t tell whether the model changed.") + '</div>')
+                      + note(reason) + '</div>')
     return "".join(blocks)
 
 
@@ -161,7 +161,7 @@ def highlights(data, stats):
         if result:
             change = f'{metric(label, result["old"])} → {metric(label, result["new"])}'
             detail = (f'{change} per comparable call at the same point in two weekly quotas. '
-                      'See Changes for the sample and limitations.')
+                      'See Changes for details.')
         else:
             detail = "See Changes for the repeated allowance checks."
         more = (f'<div class="signal-note"><b>{escape(name)} · {escape(label)} {escape(delta)}</b>'
@@ -222,13 +222,12 @@ def statement(stats, paid, fx, plan, observations):
         body += line("Plan reference", f"${plan:g} per bill")
     if (paid or total_paid) and fx > 0:
         body += line(f"At ₹{fx:g} per dollar", f'₹{stats["cost"]*fx:,.0f} lifetime')
-    body += note("The CLI does not give billing dates. Lifetime covers all retained calls and may span several bills. "
-                 "API value estimates what these calls would cost at public prices. Your actual savings are unknown.")
+    body += note("Lifetime covers all retained calls. API value estimates what these calls would cost at public prices.")
     if total_paid and fx > 0:
         body += line("Total paid for this history", f"₹{total_paid:,.2f}")
         body += line("Estimated API value per ₹1 paid", f'₹{stats["cost"]*fx/total_paid:,.2f}')
     else:
-        body += note("Value per rupee is unknown without the total you paid over the same history.")
+        body += note("Add your total paid to see API value per rupee.")
     if stats["total"] and stats["cost"]:
         body += (f'<div class="signal-note">Reasoning and replies account for <b>{stats["out"]/stats["total"]:.1%}</b> '
                  f'of tokens and <b>{(stats["cost_thinking"]+stats["cost_visible"])/stats["cost"]:.1%}</b> of API value.</div>')
@@ -269,7 +268,7 @@ def activity_panel(a):
     body += line("Steps with errors", a["errors"]) + line("Cancelled or interrupted", a["interruptions"])
     if a["affected"]:
         body += line("Calls with retries or in interrupted runs", f'{a["affected"]:,} · {amount(a["affected_cost"])}')
-        body += note("This counts the full value of those calls. The records cannot isolate the cost of retrying or show how much work was wasted.")
+        body += note("This counts the full value of those calls.")
     return '<div class="activity-panel">' + body + '</div>'
 
 
@@ -348,8 +347,8 @@ def context(data):
     body += bars(p["context"], shares=True)
     if p["priced_splits"]:
         body += line("Outside messages", f'{p["support"]:,} tokens')
-        body += note(f'At fresh input prices this amount would cost {amount(p["proxy"])} across '
-                     f'{p["priced_splits"]:,} priced samples. We cannot tell how much was reused or billed. '
+        body += note("At fresh input prices this amount would cost " + amount(p["proxy"]) +
+                     f' across {p["priced_splits"]:,} priced samples. '
                      'This illustration adds nothing to your total.')
     for name, r in data["profiles"].items():
         if r["splits"]:
@@ -375,9 +374,7 @@ def comparison(rows, labels=("Earlier", "Now"), empty_note=None):
                 f'<rect y="9" width="{220*new/scale:.2f}" height="6" rx="2" fill="var(--blue)"/></svg>')
         qualification = ""
         badge_cls = "delta-steady" if r.get("steady") else ("delta-sensitive" if r.get("fragile") else "")
-        if r.get("fragile"):
-            qualification = '<span class="tag tag-sun">Depends on sample</span>'
-        elif r.get("steady"):
+        if r.get("steady"):
             qualification = '<span class="tag">Steady</span>'
         if "coverage" in r and abs(r["coverage"][0]-r["coverage"][1]) >= .15:
             qualification += note("Measurement coverage changed from {:.0%} to {:.0%}.".format(*r["coverage"]))
@@ -401,7 +398,6 @@ def changes(data):
         return ""
     intro = note("We compare the same model at the same point in two weekly quotas. "
                  "We group similar calls and check what happens when we leave out busy chats and days.")
-    intro += note("Task difficulty and network conditions can still differ. These numbers cannot measure answer quality.")
     intro += caution(data, limit=None)
     if not data["history_ok"]:
         intro += note("The local scan was incomplete. Comparisons are paused.")
@@ -439,8 +435,7 @@ def changes(data):
     output += workload_changes(data)
     output += card("Did experiment assignments change?",
                    note(f'{data["sets"]:,} different sets of experiment IDs across {data["experiments"]:,} calls. '
-                        "Switches count changes within one chat and model variant. Sets can overlap in time. "
-                        "Their purpose is unknown. Different sets do not establish different model versions.")
+                        "Switches count changes within one chat and model variant. Sets can overlap in time.")
                    + "".join(experiments), "Lifetime", "sun")
     if len(data["versions"]) >= 2 and data["history_ok"]:
         a, b = data["versions"][-2:]
@@ -481,7 +476,7 @@ def evidence(data):
         return ""
     p = data["coverage"]
     body = note("Google supplies quota readings and resets. The CLI records calls and steps. "
-                "Prices, inferred cycle starts, comparisons and forecasts are estimates. Missing fields stay unknown.")
+                "Prices, inferred cycle starts, comparisons and forecasts are estimates.")
     for label, count in [("Dated calls", data["timed"]), ("Experiment assignments", data["experiments"]),
                          ("Complete context splits", p["splits"]), *p["coverage"].items()]:
         body += line(label, f'{count:,} / {p["n"]:,}')

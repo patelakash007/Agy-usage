@@ -1353,7 +1353,7 @@ class QuotaRegressionTests(unittest.TestCase):
         import sqlite3
         import subprocess
 
-        # 1. agy-watch publish guard matches both offline and schema-change banners, and help mentions --inr-per-usd
+        # 1. agy-watch publish guard matches offline, schema-change, and incomplete-scan banners, and help mentions --inr-per-usd
         script = (Path(__file__).resolve().parent / "agy-watch").read_text(encoding="utf-8")
         m = re.search(r'grep -Eq "([^"]+)"', script)
         self.assertIsNotNone(m)
@@ -1363,6 +1363,7 @@ class QuotaRegressionTests(unittest.TestCase):
             self.assertRegex(banner, pat)
         ok_banner = dashboard.overview("banner-ok", "Everything looks normal", "Live quota format changed note", "")
         self.assertNotRegex(ok_banner, pat)
+        self.assertIn("<span>Local history scan was incomplete</span>", script)
         help_out = subprocess.run(["sh", str(Path(__file__).resolve().parent / "agy-watch"), "--help"],
                                   capture_output=True, text=True, check=True).stdout
         self.assertIn("--inr-per-usd", help_out)

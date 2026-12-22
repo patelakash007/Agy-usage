@@ -562,7 +562,11 @@ def journal(data, now, save=False):
         previous = json.loads(file.read_text())
         if not isinstance(previous, dict):
             raise ValueError
-        notices = [tuple(x) for x in previous["events"] if len(x) == 3 and all(isinstance(i, str) for i in x)]
+        notices = []
+        for item in previous["events"]:
+            if len(item) == 3 and all(isinstance(i, str) for i in item):
+                ts, kind, text = item
+                notices.append((ts, kind, records.canonical_model_text(text)))
         last = previous["active"]
         if not isinstance(last, list) or not isinstance(previous["events"], list) or len(notices) != len(previous["events"]):
             raise ValueError

@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import re
 import statistics
 import tempfile
 from datetime import date, datetime, timedelta
@@ -18,6 +19,29 @@ DEFAULT_CAPS = {
     "3p_5h": 2.22,
     "3p_weekly": 4.45,
 }
+
+
+MODEL_RENAMES = (
+    (re.compile(r"Gemini Neon(?=\s|\()"), "Gemini 4 Neon"),
+    (re.compile(r"Gemini 4 Helium(?=\s|\()"), "Gemini Helium"),
+)
+
+
+def canonical_model_label(label):
+    """Merge labels that Antigravity shortened in later CLI versions."""
+    if not label:
+        return label
+    for pattern, replacement in MODEL_RENAMES:
+        label = pattern.sub(replacement, label)
+    return label
+
+
+def canonical_model_text(text):
+    if not text:
+        return text
+    for pattern, replacement in MODEL_RENAMES:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def save(path, text):
