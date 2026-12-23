@@ -87,7 +87,15 @@ case "${1:-status}" in
               exit 1
             fi
           else
-            cp "$root/$f" "$root/examples/$f"
+            public_csv_tmp="$root/examples/$f.tmp"
+            if python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.public_csv(sys.argv[2]), end="")' \
+              "$root" "$root/$f" > "$public_csv_tmp"; then
+              mv "$public_csv_tmp" "$root/examples/$f"
+            else
+              rm -f "$public_csv_tmp"
+              echo "Could not create a safe public $f; skipping publish." >&2
+              exit 1
+            fi
           fi
           files="$files examples/$f"
         fi

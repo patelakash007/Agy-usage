@@ -103,6 +103,26 @@ class RecordsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             records.public_findings("Unmarked private notes")
 
+    def test_public_csv_allows_only_aggregate_columns(self):
+        path = self.root / "history.csv"
+        path.write_text(
+            "timestamp_local,notes,scope,model_ids,lifetime_calls\n"
+            "today,private note,secret-workspace,model-a,3\n"
+        )
+        text = records.public_csv(path)
+        self.assertEqual(text, "timestamp_local,model_ids,lifetime_calls\n"
+                               "today,model-a,3\n")
+
+    def test_unknown_price_blocks_limit_comparison(self):
+        before = dict(timestamp_local="a", gemini_5h_reset="same",
+                      gemini_weekly_reset="same", gemini_5h_rem=1,
+                      gemini_weekly_rem=1, lifetime_gemini_usd=20,
+                      lifetime_gemini_unpriced=0, rate_id="a")
+        after = dict(before, timestamp_local="b", gemini_5h_rem=.9,
+                     gemini_weekly_rem=.975, lifetime_gemini_usd=23,
+                     lifetime_gemini_unpriced=1)
+        self.assertFalse(list(records.comparisons([before, after])))
+
     def test_limit_chart_does_not_claim_a_cause_for_nonmatches(self):
         point = dict(pool="gemini", rate_id="r", cap_5h=20, cap_weekly=80,
                      ratio=4, end="2026-12-20 12:00")
@@ -181,6 +201,16 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(html.count("10 calls ≈"), 1)
         self.assertNotIn("Average call value in", html)
         self.assertEqual(dashboard.context_cost_card([]), "")
+
+    def test_unknown_model_does_not_render_zero_dollar_value(self):
+        ms = dict(cost=0.0, calls=1, pool="gemini", known_price=False, rates=None,
+                  thinking=0, out=100, cache_hit_pct=0.0, total=100,
+                  fresh_in=100, cache_read=0, visible=100)
+        html = dashboard._render_model_card("Future Model", ms, 0.0, 1.0, {})
+        self.assertIn("Price unavailable", html)
+        self.assertIn("share unavailable", html)
+        self.assertNotIn("$0.00", html)
+        self.assertNotIn("$0.0000", html)
 
     def test_switch_cost_skips_undated_or_simultaneous_followups(self):
         a = self.call(ts=1)

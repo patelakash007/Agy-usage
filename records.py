@@ -13,6 +13,29 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+PUBLIC_CSV_FIELDS = {
+    "history.csv": (
+        "timestamp_local", "cli_version",
+        "gemini_5h_rem", "gemini_weekly_rem", "gemini_5h_reset", "gemini_weekly_reset",
+        "3p_5h_rem", "3p_weekly_rem", "3p_5h_reset", "3p_weekly_reset",
+        "lifetime_calls", "lifetime_total_tokens", "lifetime_fresh_in", "lifetime_cache_read",
+        "lifetime_cache_hit_pct", "lifetime_output", "lifetime_thinking", "lifetime_thinking_pct",
+        "lifetime_api_usd", "lifetime_gemini_usd", "lifetime_3p_usd",
+        "lifetime_unpriced", "lifetime_gemini_unpriced", "lifetime_3p_unpriced",
+        "last_5h_tokens", "last_5h_usd", "last_7d_tokens", "last_7d_usd",
+        "last_7d_cache_hit_pct", "last_30d_tokens", "last_30d_usd",
+        "gemini_models", "3p_models", "rate_id", "quality", "source", "alerts", "model_ids",
+        "gemini_cache_usd", "3p_cache_usd", "gemini_discount_usd", "3p_discount_usd",
+    ),
+    "daily_history.csv": (
+        "day", "recorded", "rate_id", "calls", "fresh_in", "cache_read", "out",
+        "thinking", "visible", "total", "cache_hit_pct", "cost", "gemini_cost",
+        "3p_cost", "cache_saved",
+    ),
+    "cap_history.csv": (
+        "start", "end", "pool", "rate_id", "spend_usd", "ratio", "cap_5h", "cap_weekly",
+    ),
+}
 DEFAULT_CAPS = {
     "gemini_5h": 30.00,
     "gemini_weekly": 120.00,
@@ -76,6 +99,29 @@ def public_findings(text):
     if not found:
         raise ValueError("FINDINGS.md has no automatic-summary boundary")
     return summary + marker + "\n"
+
+
+def public_csv(path):
+    """Return only the explicitly aggregate columns allowed in public samples."""
+    path = Path(path)
+    allowed = PUBLIC_CSV_FIELDS.get(path.name)
+    if allowed is None:
+        raise ValueError(f"{path.name} is not a public aggregate CSV.")
+    with path.open(newline="", encoding="utf-8") as source:
+        reader = csv.DictReader(source, strict=True)
+        if not reader.fieldnames:
+            raise ValueError(f"{path.name} has no CSV header.")
+        if len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError(f"{path.name} has duplicate CSV columns.")
+        fields = [name for name in reader.fieldnames if name in allowed]
+        if not fields:
+            raise ValueError(f"{path.name} has no public aggregate columns.")
+        output = io.StringIO(newline="")
+        writer = csv.DictWriter(output, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        for row in reader:
+            writer.writerow({name: row.get(name, "") for name in fields})
+    return output.getvalue()
 
 
 def rates(caps, models, exact, enums):
@@ -163,6 +209,25 @@ def _interval(before, after, pool):
         delta = float(after[cost]) - float(before[cost])
     except (KeyError, TypeError, ValueError):
         return None
+    unknown_key = "lifetime_" + pool + "_unpriced"
+    before_unknown = before.get(unknown_key)
+    after_unknown = after.get(unknown_key)
+    if before_unknown in (None, "") and after_unknown in (None, ""):
+        pass
+    elif before_unknown in (None, ""):
+        try:
+            if int(after_unknown) != 0:
+                return None
+        except (TypeError, ValueError):
+            return None
+    elif after_unknown in (None, ""):
+        return None
+    else:
+        try:
+            if int(before_unknown) != int(after_unknown):
+                return None
+        except (TypeError, ValueError):
+            return None
     if not math.isfinite(delta) or delta < 0:
         return None
     return (*drops, delta)

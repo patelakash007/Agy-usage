@@ -845,6 +845,9 @@ def agg(calls):
         "cost_uncached": sum(c["cost_uncached"] for c in calls),
         "gemini_cost": sum(c["cost"] for c in calls if c["pool"] == "gemini"),
         "3p_cost": sum(c["cost"] for c in calls if c["pool"] == "3p"),
+        "unpriced": sum(not c["known_price"] for c in calls),
+        "gemini_unpriced": sum(not c["known_price"] for c in calls if c["pool"] == "gemini"),
+        "3p_unpriced": sum(not c["known_price"] for c in calls if c["pool"] == "3p"),
     }
     tot_in = s["fresh_in"] + s["cache_read"]
     s["total_in"] = tot_in
@@ -927,6 +930,7 @@ CSV_FIELDS = [
     "3p_models",
     "rate_id", "quality", "source", "alerts", "model_ids",
     "gemini_cache_usd", "3p_cache_usd", "gemini_discount_usd", "3p_discount_usd",
+    "lifetime_unpriced", "lifetime_gemini_unpriced", "lifetime_3p_unpriced",
 ]
 
 
@@ -1667,6 +1671,9 @@ def refresh():
         "lifetime_api_usd": f"{stats_all['cost']:.4f}",
         "lifetime_gemini_usd": f"{stats_all['gemini_cost']:.4f}",
         "lifetime_3p_usd": f"{stats_all['3p_cost']:.4f}",
+        "lifetime_unpriced": stats_all["unpriced"],
+        "lifetime_gemini_unpriced": stats_all["gemini_unpriced"],
+        "lifetime_3p_unpriced": stats_all["3p_unpriced"],
         "last_5h_tokens": stats_5h["total"],
         "last_5h_usd": f"{stats_5h['cost']:.4f}",
         "last_7d_tokens": stats_7d["total"],

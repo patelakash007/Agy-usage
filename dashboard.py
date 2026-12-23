@@ -979,9 +979,10 @@ def model_tradeoffs_card(tradeoffs):
 
 
 def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, wl_entry=None):
-    avg_cost = ms["cost"] / ms["calls"] if ms["calls"] else 0.0
-    spend_pct = ms["cost"] / max(1e-9, total_cost) * 100.0
-    bar_w = max(4.0, ms["cost"] / max(1e-9, max_model_cost) * 100.0) if ms["cost"] > 0 else 0.0
+    priced = ms.get("known_price", True)
+    avg_cost = ms["cost"] / ms["calls"] if priced and ms["calls"] else None
+    spend_pct = ms["cost"] / max(1e-9, total_cost) * 100.0 if priced else None
+    bar_w = max(4.0, ms["cost"] / max(1e-9, max_model_cost) * 100.0) if priced and ms["cost"] > 0 else 0.0
     is_gem = ms["pool"] == "gemini"
     pool_cls = "pool-g" if is_gem else "pool-p"
     bar_col = "var(--mint)" if is_gem else "var(--lav)"
@@ -1022,18 +1023,21 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
         ("Thinking", f'{ms["thinking_pct"]:.0f}%') if ms.get("thinking", 0) > 0
         else ("Out/call", _fmt_tok(ms["out"] / max(1, ms["calls"])))
     )
+    cost_text = f'${ms["cost"]:.2f}' if priced else "—"
+    share_text = f'{spend_pct:.1f}% share' if spend_pct is not None else "share unavailable"
+    avg_text = f'${avg_cost:.4f}' if avg_cost is not None else "—"
     return (
         f'<div class="model-card {pool_cls}">'
         '<div class="mc-head">'
         f'<div><div class="mc-title">{escape(mname)}</div>'
         f'<div class="mc-badges">{pool_badge}{verdict_badge}{est_badge}{c7_badge}</div></div>'
-        f'<div class="mc-cost"><strong>${ms["cost"]:.2f}</strong><span>{spend_pct:.1f}% share</span></div>'
+        f'<div class="mc-cost"><strong>{cost_text}</strong><span>{share_text}</span></div>'
         "</div>"
         f"{price_line}"
         f'<div class="stack-bar stack-xs">{f"<div style=\"width:{bar_w:.1f}%;background:{bar_col}\"></div>" if bar_w > 0 else ""}</div>'
         '<div class="mc-stats">'
         f'<div><span>Calls</span><b>{ms["calls"]:,d}</b></div>'
-        f'<div><span>Avg/Call</span><b>${avg_cost:.4f}</b></div>'
+        f'<div><span>Avg/Call</span><b>{avg_text}</b></div>'
         f'<div><span>Cache</span><b>{ms["cache_hit_pct"]:.1f}%</b></div>'
         f"<div><span>{out_lbl}</span><b>{out_val}</b></div>"
         f"<div><span>Solo week</span><b>{wk_fit_s}</b></div>"
