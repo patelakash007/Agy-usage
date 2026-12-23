@@ -89,6 +89,16 @@ class TrackerTests(unittest.TestCase):
         for name in ("gpt-oss-120b-turbo", "DeepSeek V4", "o3-mini"):
             self.assertEqual(tracker.get_model_price_and_pool(name, "")[1:], ("3p", False))
 
+    def test_unknown_model_has_no_invented_api_value(self):
+        record = tracker._build_call_record(
+            1, "unknown", False, "Future Model", "future-model",
+            {2: 1_000_000, 3: 100_000},
+        )
+        self.assertFalse(record["known_price"])
+        self.assertIsNone(record["rates"])
+        self.assertEqual(record["cost"], 0.0)
+        self.assertEqual(tracker.agg([record])["cost"], 0.0)
+
     def test_renamed_models_merge_and_stay_priced(self):
         self.assertEqual(tracker.canonical_model_label("Gemini Neon (High)"), "Gemini 4 Neon (High)")
         self.assertEqual(tracker.canonical_model_label("Gemini 4 Neon (Medium)"), "Gemini 4 Neon (Medium)")

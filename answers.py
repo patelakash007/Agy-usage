@@ -124,7 +124,7 @@ def receipt(d, fx):
             first = cycle["recorded_from"]
             body += note(f"Partial coverage. Records begin {first:%d %b %Y}." if first else "No dated records for this period.")
         if not cycle["priced"]:
-            body += note("Some prices are unknown. Totals include fallback estimates.")
+            body += note("Some prices are unknown. Dollar totals exclude those calls.")
         paid = cycle["paid"]
         if paid:
             body += line("Paid", f"₹{paid:,.2f}")

@@ -986,7 +986,7 @@ def _render_model_card(mname, ms, total_cost, max_model_cost, recent_by_model, w
     pool_cls = "pool-g" if is_gem else "pool-p"
     bar_col = "var(--mint)" if is_gem else "var(--lav)"
     pool_badge = '<span class="tag tag-g">Gemini</span>' if is_gem else '<span class="tag tag-p">Claude/GPT</span>'
-    est_badge = "" if ms.get("known_price", True) else '<span class="tag tag-est">Est. rate</span>'
+    est_badge = "" if ms.get("known_price", True) else '<span class="tag tag-est">Price unavailable</span>'
     c7 = recent_by_model.get(mname, 0.0)
     c7_badge = f'<span class="tag">Weekly quota ${c7:.2f}</span>' if c7 >= 0.005 else ""
 

@@ -1657,7 +1657,8 @@ def switch_impact_stats(calls, agg):
         if _dated_followup(prev, c) and (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
             cand = min(c["fresh_in"], max(0, prev["fresh_in"] + prev["cache_read"] - c["cache_read"]))
             extra_tokens += cand
-            est_extra_usd += cand * max(0.0, c["rates"][0] - c["rates"][1]) / 1e6
+            if c.get("known_price") and c.get("rates"):
+                est_extra_usd += cand * max(0.0, c["rates"][0] - c["rates"][1]) / 1e6
 
     same_n = len(same)
     sw_n = len(switched)

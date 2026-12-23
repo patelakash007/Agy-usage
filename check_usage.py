@@ -89,8 +89,8 @@ EXACT_SLUG_PRICES = {
     "gemini-pro-orchestrator": ((4.00, 0.20, 20.00), "gemini"),
 }
 
-# Fallback model enum -> (label, slug) for steps-only calls (e.g. context compaction)
-# Dynamic mappings learned from gen_metadata take priority over this fallback table.
+# Model enum -> (label, slug) for steps-only calls (e.g. context compaction).
+# Dynamic mappings learned from gen_metadata take priority over this table.
 MODEL_ENUM_FALLBACK = {
     342: ("GPT-OSS 120B (Medium)", "gpt-oss-120b-medium"),
     1198: ("Gemini 3.5 Flash Lite", "gemini-3.5-flash-lite"),
@@ -136,7 +136,9 @@ def get_model_price_and_pool(label, slug):
         or bool(re.search(r"\bo[134]\b", key))
     )
     pool = "3p" if is_3p else "gemini"
-    return (3.00, 0.15, 15.00), pool, False
+    # Keep the pool classification for quota diagnostics, but never invent a
+    # list price for a model that is not in the verified price table.
+    return None, pool, False
 
 
 # --- Minimal Protobuf Wire Decoder (stdlib only) ---
@@ -377,7 +379,8 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
         vi_t = out_t - th_t
 
     model_name = canonical_model_label(label or slug or "Unknown Model")
-    (r_in, r_ca, r_out), pool, known_price = get_model_price_and_pool(label, slug)
+    rates, pool, known_price = get_model_price_and_pool(label, slug)
+    r_in, r_ca, r_out = rates or (0.0, 0.0, 0.0)
     cost_fresh = (in_t * r_in) / 1_000_000.0
     cost_cache = (ca_t * r_ca) / 1_000_000.0
     cost_thinking = (th_t * r_out) / 1_000_000.0
@@ -410,7 +413,7 @@ def _build_call_record(ts, cid, is_sub, label, slug, u_v, ctx_used=0, ctx_limit=
         "ctx_limit": ctx_limit,
         "ttft_s": ttft_s,
         "gen_s": gen_s,
-        "rates": (r_in, r_ca, r_out),
+        "rates": rates,
         "timed": False,
     }
 
@@ -1196,7 +1199,7 @@ def detect_changes(
 
     if unknown_models:
         notes.append(
-            "New unpriced model(s) seen in DBs (using Est. rate): "
+            "New unpriced model(s) seen in DBs (API value excluded): "
             + ", ".join(sorted(unknown_models))
         )
         has_alert = True
