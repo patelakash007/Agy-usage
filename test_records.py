@@ -1350,20 +1350,17 @@ class QuotaRegressionTests(unittest.TestCase):
                           "what if you reached", "yearly view", "cumulative api value", "cost per 1m tokens"):
             self.assertNotIn(forbidden, doc.lower())
         self.assertIn('id="theme-flip"', doc)
-        self.assertIn('id="t-advanced"', doc)
+        self.assertNotIn('id="t-advanced"', doc)
         self.assertIn('class="tabs-rail"', doc)
-        self.assertEqual(doc.count('<label for="t-'), 8)  # 6 core tabs + Advanced + All
-        self.assertIn('class="kpi-strip"', doc)
-        self.assertLess(doc.index("card live-quota"), doc.index("card brief-card"))
-        for sec in ("overview", "quota", "value", "activity", "models", "changes", "advanced"):
+        self.assertEqual(doc.count('<label for="t-'), 6)  # 6 clean tabs only (Advanced hidden)
+        for sec in ("overview", "quota", "value", "activity", "models", "changes"):
             self.assertIn(f'id="{sec}"', doc)
-        self.assertIn("Live quota", doc)
+        self.assertNotIn('id="advanced"', doc)
         for label in ("Day", "5-hour quota", "Weekly quota", "Lifetime", "12 AM"):
             self.assertIn(label, doc)
         for label in ("Last 7 days", "Rolling 7d", "30 days", "30-day", "Monthly pace"):
             self.assertNotIn(label, doc)
-        self.assertIn("Plain-English summary", doc)
-        self.assertIn("Video", doc)
+        self.assertIn("Cache efficiency (observed)", doc)
 
     def test_gemini_helium_pricing_and_fallback(self):
         for label, slug in (

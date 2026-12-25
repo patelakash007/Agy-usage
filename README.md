@@ -7,7 +7,7 @@ A simple, private, offline-first usage and quota dashboard for **Antigravity CLI
 - **Where is my budget going?** See what happens after you send a message — fresh input, prompt caching savings, hidden thinking, replies, tools, and helper agents.
 - **Did anything change?** Track weekly shifts, CLI updates, model behavior, and quota limits over time.
 
-Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 core tabs + **Advanced** + **All**, pure-CSS light/dark toggle, crisp inline SVG charts, zero JavaScript, zero tables, zero collapsibles).
+Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 clean tabs: **Home**, **Quota**, **Value**, **Usage**, **Models**, **Changes**, pure-CSS light/dark toggle, crisp inline SVG charts, GitHub-style activity calendar, zero JavaScript, zero tables, zero collapsibles).
 
 - **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS. Windows isn't supported (file locking uses `fcntl`).
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
@@ -18,12 +18,12 @@ Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 c
 
 ## Live Demo & Public Samples
 
-> **Live interactive demo:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/)
+> **Live interactive dashboard:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/) (`index.html`)
 >
 > **Plain-language project guide:** [What the dashboard shows](README.md#what-the-dashboard-shows) — what Agy-usage measures and how to read its answers.
 >
-> Browse real public sample outputs from Android Termux in [`examples/`](examples/):
-> [`examples/report.html`](examples/report.html) · [`examples/FINDINGS.md`](examples/FINDINGS.md) · [`examples/history.csv`](examples/history.csv) · [`examples/daily_history.csv`](examples/daily_history.csv) · [`examples/cap_history.csv`](examples/cap_history.csv)
+> Public aggregate data samples from Android Termux live in [`examples/`](examples/):
+> [`examples/FINDINGS.md`](examples/FINDINGS.md) · [`examples/history.csv`](examples/history.csv) · [`examples/daily_history.csv`](examples/daily_history.csv) · [`examples/cap_history.csv`](examples/cap_history.csv)
 
 ---
 
@@ -45,7 +45,7 @@ ln -sf ~/Agy-usage/agy-watch ~/.local/bin/agy-watch
 | --- | --- |
 | `./agy-watch` or `./agy-watch status` | Shows your latest saved summary and quota without going online |
 | `./agy-watch refresh` | Checks live quota, scans local Antigravity logs, and updates `report.html`, `FINDINGS.md`, and CSVs |
-| `./agy-watch publish` | Runs `refresh`, copies the fresh snapshot into `examples/`, commits only `examples/`, and pushes `main` to update GitHub Pages. It leaves local notes out of the public findings and refuses payment flags (`--paid-inr`, `--total-paid-inr`), `--no-log`, and any branch other than `main` |
+| `./agy-watch publish` | Runs `refresh`, updates the single live dashboard (`index.html`) and public aggregate samples in `examples/`, commits only those public files, and pushes `main` to update GitHub Pages. It leaves local notes out of public findings and refuses payment flags (`--paid-inr`, `--total-paid-inr`), `--no-log`, and any branch other than `main` |
 | `./agy-watch open` | Opens `report.html` in your browser (`termux-open` on Android, `open` on macOS, `xdg-open` on Linux) |
 
 Optional refresh flags:
@@ -54,6 +54,7 @@ Optional refresh flags:
 - `./agy-watch refresh --no-log` — regenerate `report.html` without adding a new row to `history.csv`.
 - `./agy-watch refresh --changelog` — also show the latest Antigravity CLI changelog headings.
 - `./agy-watch refresh --baseline 2026-12-25` — compare new comparable cap checks from that date onward against your earlier baseline to spot quota buffs or nerfs (and track same-reset-time bonus quota refills automatically).
+- `./agy-watch refresh --no-cache` — force a full rescan of all local conversation DBs instead of reusing the incremental scan cache.
 
 ---
 
@@ -66,7 +67,7 @@ Optional refresh flags:
 5. **Models** — The top three by active weekly calls, with lifetime rankings filling gaps. Compare daily speed, wait time, reasoning, reply length, cache reuse, tool mix and how your workload fits each model.
 6. **Changes** — Compare similar work across weekly quotas, see CLI updates, and review experiment and allowance changes.
 
-Open **Advanced** for full details (sample sizes, timeline, experiment sets, individual quota checks, anonymous chat sizes, every model, and the daily ledger), or **All** to view every section on one page.
+Detailed logs and raw history stay cleanly in `history.csv`, `daily_history.csv`, `cap_history.csv`, `FINDINGS.md`, and `archive/` for deeper checks without cluttering the phone dashboard.
 
 ---
 

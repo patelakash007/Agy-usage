@@ -393,7 +393,7 @@ def comparison(rows, labels=("Earlier", "Now"), empty_note=None):
             '<div class="deltas">' + "".join(result) + '</div>')
 
 
-def changes(data):
+def changes(data, include_experiments=True):
     if not data:
         return ""
     intro = note("We compare the same model at the same point in two weekly quotas. "
@@ -413,8 +413,9 @@ def changes(data):
             start, stop, current = info["dates"]
             a, b = info["counts"]
             detail = note(f'{start} to {stop} · {a:,} calls. From {current} through refresh · {b:,} calls.')
-            switches = info["switches"]
-            detail += line("Experiment switches within chats", f"{switches[0]} → {switches[1]}")
+            if include_experiments:
+                switches = info["switches"]
+                detail += line("Experiment switches within chats", f"{switches[0]} → {switches[1]}")
             empty_msg = (
                 "No calls in the earlier cycle yet — comparison starts once two cycles have calls."
                 if a == 0 else None
@@ -423,20 +424,22 @@ def changes(data):
         else:
             detail = note("Waiting for a weekly reset and an earlier recorded cycle with enough local history.")
         output += card(name, detail, "Earlier → now")
-        text = line(name, f'{len(info["sets"])} sets · {sum(info["changes"].values())} switches')
-        if "pair" in info:
-            i, j = info["pair"]
-            text += note(f'Two most observed sets, ordered by first appearance. Set {i} → set {j}.')
-            text += comparison(info["experiment"], (f"Set {i}", f"Set {j}"))
-        experiments.append(text + study_card(info.get("study")))
+        if include_experiments:
+            text = line(name, f'{len(info["sets"])} sets · {sum(info["changes"].values())} switches')
+            if "pair" in info:
+                i, j = info["pair"]
+                text += note(f'Two most observed sets, ordered by first appearance. Set {i} → set {j}.')
+                text += comparison(info["experiment"], (f"Set {i}", f"Set {j}"))
+            experiments.append(text + study_card(info.get("study")))
         if "version" in info:
             a, b = info["version_counts"]
             versions.append(line(name, f'{a:,} → {b:,} calls') + comparison(info["version"], ver_labels))
     output += workload_changes(data)
-    output += card("Did experiment assignments change?",
-                   note(f'{data["sets"]:,} different sets of experiment IDs across {data["experiments"]:,} calls. '
-                        "Switches count changes within one chat and model variant. Sets can overlap in time.")
-                   + "".join(experiments), "Lifetime", "sun")
+    if include_experiments:
+        output += card("Did experiment assignments change?",
+                       note(f'{data["sets"]:,} different sets of experiment IDs across {data["experiments"]:,} calls. '
+                            "Switches count changes within one chat and model variant. Sets can overlap in time.")
+                       + "".join(experiments), "Lifetime", "sun")
     if len(data["versions"]) >= 2 and data["history_ok"]:
         a, b = data["versions"][-2:]
         text = note("We only know CLI versions at refresh. These spans use first and last sightings, so exact upgrade time and version per call remain unknown.")

@@ -35,6 +35,7 @@ import sqlite3
 import statistics
 import subprocess
 import tempfile
+import threading
 import fcntl
 import urllib.request
 from collections import Counter, defaultdict
@@ -508,271 +509,286 @@ def _enrich(rec, top, inner, ctx, runs, step):
         rec["assignment"] = None
 
 
-def scan_all_calls(conv_meta, now=None, windows=None):
-    calls = []
-    seen_resp = set()
-    # Calls without a response ID are matched between response rows and
-    # steps.metadata by content signature; flag them if a CLI change makes
-    # response IDs disappear so duplicate matching does not shift usage quietly.
-    seen_unkeyed = Counter()
-    enum_to_model = {}
-    step_usage_candidates = []
-    step_stats = {
-        "total_steps": 0,
-        "user_prompts": 0,
-        "ai_turns": 0,
-        "tool_calls": 0,
-        "compactions": 0,
-        "error_steps": 0,
-        "tool_durs": [],
-        "by_day": {},
-        "by_model": {},
-    }
-    # A step's model may only be identified later. Count against both pool
-    # windows now and retain the matching counts when its model is resolved.
+SCAN_CACHE_VERSION = 1
+
+
+def _db_sig(dbp, is_sub):
+    st = os.stat(dbp)
+    wal = dbp + "-wal"
+    try:
+        wst = os.stat(wal)
+        wm, ws = wst.st_mtime_ns, wst.st_size
+    except OSError:
+        wm, ws = 0, 0
+    return [st.st_mtime_ns, st.st_size, wm, ws, int(bool(is_sub))]
+
+
+def _scan_one_db(dbp, cid, is_sub):
+    """Extract all raw metadata from one conversation SQLite DB into a JSON-cacheable dict."""
+    fallback_ts = os.path.getmtime(dbp)
+    exits = Counter()
+    events = []
+    step_totals = [0, 0, 0, 0, 0, 0]  # total, prompts, turns, tools, compactions, errors
+    tool_durs = []
+    by_day = {}
+    enum_steps = []
+    enum_models = {}
+    gm_items = []
+    step_cands = []
+    db_errors = 0
+    row_errors = 0
+    skipped_zero_tok = 0
+    try:
+        with closing(sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)) as conn:
+            resp_ts = {}
+            steps_by_response = {}
+            local_runs = defaultdict(count(1).__next__)
+            previous = None
+            turns = 0
+            if any(r[1] == "data" for r in conn.execute("PRAGMA table_info(executor_metadata)")):
+                for (blob,) in conn.execute("SELECT data FROM executor_metadata"):
+                    reason = _fields(blob).get(1)
+                    exits[reason if isinstance(reason, int) else 0] += 1
+            step_ts_list = []
+            step_cols = {r[1] for r in conn.execute("PRAGMA table_info(steps)")}
+            has_full_steps = {"step_type", "error_details"}.issubset(step_cols)
+            kind = "step_type" if "step_type" in step_cols else "NULL"
+            status = "status" if "status" in step_cols else "NULL"
+            error = "error_details IS NOT NULL" if "error_details" in step_cols else "0"
+            payload = ("CASE WHEN step_type=15 THEN step_payload END"
+                       if {"step_payload", "step_type"} <= step_cols else "NULL")
+            step_sql = f"SELECT idx,{kind},{error},metadata,{status},{payload} FROM steps ORDER BY idx"
+            for idx, st_type, has_err, meta, state, data in conn.execute(step_sql):
+                ev_idx = len(events)
+                event = dict(kind=st_type, state=state, cid=cid, sub=is_sub, ts=None, run=None,
+                             failed=bool(has_err or state == 7))
+                if st_type is not None:
+                    events.append(event)
+                else:
+                    ev_idx = None
+                if has_full_steps:
+                    step_totals[0] += 1
+                    if event["failed"]:
+                        step_totals[5] += 1
+                    if st_type == 14:
+                        step_totals[1] += 1
+                    elif st_type == 15:
+                        step_totals[2] += 1
+                    elif st_type == 132:
+                        step_totals[3] += 1
+                    elif st_type == 23:
+                        step_totals[4] += 1
+                if meta is None:
+                    continue
+                try:
+                    m = _decode_shallow(meta)
+                    t1 = None
+                    t7 = None
+                    rid = None
+                    u_blob = None
+                    step_eid = None
+                    for fn, wt, v in m:
+                        if fn == 1 and wt == "b" and t1 is None:
+                            t1 = _parse_pb_ts(v)
+                        elif fn == 7 and wt == "b":
+                            parsed_7 = _parse_pb_ts(v)
+                            if parsed_7:
+                                t7 = parsed_7
+                        elif fn == 11 and wt == "v":
+                            step_eid = v
+                        elif fn == 35 and wt == "b":
+                            rid = v.decode("utf-8", "replace")
+                        elif fn == 9 and wt == "b":
+                            u_blob = v
+                            if not rid:
+                                for ufn, uwt, uv in _decode_shallow(v):
+                                    if ufn == 7 and uwt == "b":
+                                        rid = uv.decode("utf-8", "replace")
+                    fields = {n: v for n, _, v in m}
+                    execution = fields.get(12)
+                    start = _optional_time(fields.get(32))
+                    end = _optional_time(fields.get(8))
+                    ts = t7 or t1
+                    event["eid"] = step_eid
+                    event.update(ts=ts or start or end, end=end, run=local_runs[execution] if execution else None)
+                    if st_type == 14:
+                        previous = "Message"
+                    elif st_type == 132:
+                        previous = TOOL_TYPES.get(_fields(fields.get(4)).get(2), "Other tools")
+                        event["category"] = previous
+                        if start and end and 0 <= end - start <= 86400:
+                            event["duration"] = end - start
+                        if start and t1 and 0 <= start - t1 <= 86400:
+                            event["queue"] = start - t1
+                    elif st_type == 15:
+                        planner = _fields(_fields(data).get(20))
+                        event.update(started=start or t1, think_s=_optional_time(planner.get(11), duration=True),
+                                     preceding=previous, stage=0 if not turns else 1 if turns < 10 else 2)
+                        turns += 1
+                        previous = "Continuation"
+                    if rid and (st_type == 15 or rid not in steps_by_response):
+                        steps_by_response[rid] = event
+                    if rid and ts:
+                        resp_ts[rid] = ts
+                    if u_blob and ts:
+                        step_ts_list.append(ts)
+                    if u_blob:
+                        u_v = {}
+                        c_rid = rid or ""
+                        for ufn, uwt, uv in _decode_shallow(u_blob):
+                            if uwt == "v":
+                                u_v[str(ufn)] = uv
+                            elif ufn == 7 and uwt == "b" and not c_rid:
+                                c_rid = uv.decode("utf-8", "replace")
+                        step_cands.append([ts or fallback_ts, c_rid, u_v, bool(ts), ev_idx])
+                    if has_full_steps:
+                        dur = event.get("duration")
+                        if st_type == 132 and dur is not None:
+                            tool_durs.append(dur)
+                        if step_eid and st_type in (15, 132):
+                            enum_steps.append([step_eid, st_type, ts, dur, event["failed"]])
+                        if ts and st_type in (14, 15, 132):
+                            day_key = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
+                            ds = by_day.setdefault(day_key, [0, 0, 0, 0])
+                            if st_type == 14:
+                                ds[0] += 1
+                            elif st_type == 15:
+                                ds[1] += 1
+                            elif st_type == 132:
+                                ds[2] += 1
+                            if event["failed"]:
+                                ds[3] += 1
+                except Exception:
+                    row_errors += 1
+
+            gm_rows = conn.execute("SELECT idx, data FROM gen_metadata ORDER BY idx").fetchall()
+
+        for pos, (_gidx, data) in enumerate(gm_rows):
+            try:
+                top = _decode_shallow(data)
+                f1 = [v for fn, wt, v in top if fn == 1 and wt == "b"]
+                if not f1:
+                    continue
+                inner = _decode_shallow(f1[0])
+                slug = ""
+                label = ""
+                u_blob = None
+                ctx = {}
+                ctx_used = 0
+                ctx_limit = 0
+                ttft_s = None
+                gen_s = None
+                for ifn, iwt, iv in inner:
+                    if ifn == 4 and iwt == "b":
+                        u_blob = iv
+                    elif ifn == 11 and iwt == "b":
+                        ttft_s = _parse_pb_dur(iv)
+                    elif ifn == 12 and iwt == "b":
+                        gen_s = _parse_pb_dur(iv)
+                    elif ifn == 19 and iwt == "b":
+                        slug = iv.decode("utf-8", "replace")
+                    elif ifn == 21 and iwt == "b":
+                        label = iv.decode("utf-8", "replace")
+                    elif ifn == 9 and iwt == "b":
+                        for cfn, cwt, cv in _decode_shallow(iv):
+                            if cfn == 10 and cwt == "b":
+                                ctx = _fields(cv)
+                                ctx_used = ctx[1] if isinstance(ctx.get(1), int) else 0
+                                ctx_limit = ctx[4] if isinstance(ctx.get(4), int) else 0
+                if not u_blob:
+                    continue
+                u_v = {}
+                rid = ""
+                for ufn, uwt, uv in _decode_shallow(u_blob):
+                    if uwt == "v":
+                        u_v[str(ufn)] = uv
+                    elif ufn == 7 and uwt == "b":
+                        rid = uv.decode("utf-8", "replace")
+                eid = u_v.get("1")
+                if eid and (label or slug):
+                    prev_m = enum_models.get(str(eid))
+                    if not prev_m or (slug and not prev_m[1]):
+                        enum_models[str(eid)] = [label, slug]
+                in_t = int(u_v.get("2", 0))
+                out_t = int(u_v.get("3", 0))
+                ca_t = int(u_v.get("5", 0))
+                if in_t + ca_t + out_t == 0:
+                    skipped_zero_tok += 1
+                    continue
+                ts = resp_ts.get(rid)
+                if not ts and len(step_ts_list) == len(gm_rows):
+                    ts = step_ts_list[pos]
+                if not ts:
+                    ts = fallback_ts
+                step = steps_by_response.get(rid, {})
+                run_raw = next((v for n, wt, v in top if n == 4 and wt == "b" and v), None)
+                run_local = local_runs[run_raw] if run_raw else step.get("run")
+                if step.get("run") and run_local != step["run"]:
+                    run_local = None
+                retries = next((v for n, wt, v in inner if n == 14 and wt == "v"), 0)
+                helper = None
+                if is_sub:
+                    for n, wt, v in inner:
+                        if n == 20 and wt == "b":
+                            item = _fields(v)
+                            if item.get(1) == b"subagent_type":
+                                helper = {b"research": "Research", b"self": "General",
+                                          b"image-generator": "Images"}.get(item.get(2), "Other")
+                compressed = ctx.get(2) == 2
+                context = _context_split(ctx.get(3), ctx_used)
+                try:
+                    assign = _assignment(top)
+                    assign_hex = assign.hex() if assign else None
+                except ValueError:
+                    assign_hex = None
+                gm_items.append([
+                    ts, rid, eid, label, slug, u_v, ctx_used, ctx_limit, ttft_s, gen_s,
+                    bool(resp_ts.get(rid)), run_local, step.get("started"), step.get("think_s"),
+                    step.get("preceding"), step.get("stage"), step.get("failed"),
+                    retries, helper, compressed, context, assign_hex,
+                ])
+            except Exception:
+                row_errors += 1
+    except Exception:
+        db_errors += 1
+    return dict(
+        exits={str(k): v for k, v in exits.items()},
+        events=events,
+        step_totals=step_totals,
+        tool_durs=tool_durs,
+        by_day=by_day,
+        enum_steps=enum_steps,
+        enum_models=enum_models,
+        gm_items=gm_items,
+        step_cands=step_cands,
+        db_errors=db_errors,
+        row_errors=row_errors,
+        skipped_zero_tok=skipped_zero_tok,
+    )
+
+
+def _apply_windows_to_steps(step_stats, enum_steps_all, enum_to_model, windows, now):
     intervals = []
     for (pool, kind), window in (windows or {}).items():
         if kind == "weekly" and "old_start" in window:
             intervals.append((pool, "prior", window["old_start"], window["old_stop"]))
             intervals.append((pool, "recent", window["start"], now))
     raw_by_enum = {}
-    run_numbers = count(1)
-    events = []
-    exits = Counter()
-    scan_diag = {
-        "db_errors": 0,
-        "row_errors": 0,
-        "skipped_zero_tok": 0,
-        "steps_only_calls": 0,
-        "unkeyed_calls": 0,
-        "step_stats": step_stats, "events": events, "exits": exits,
-    }
-    db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
-
-    for dbp in db_files:
-        cid = os.path.basename(dbp)[:-3]
-        fallback_ts = os.path.getmtime(dbp)
-        is_sub = bool(conv_meta.get(cid, {}).get("parent_id"))
-        try:
-            with closing(sqlite3.connect(f"file:{dbp}?mode=ro", uri=True)) as conn:
-                resp_ts = {}
-                steps_by_response = {}
-                runs = defaultdict(run_numbers.__next__)
-                previous = None
-                turns = 0
-                if any(r[1] == "data" for r in conn.execute("PRAGMA table_info(executor_metadata)")):
-                    for (blob,) in conn.execute("SELECT data FROM executor_metadata"):
-                        reason = _fields(blob).get(1)
-                        exits[reason if isinstance(reason, int) else 0] += 1
-                step_ts_list = []
-                step_cols = {r[1] for r in conn.execute("PRAGMA table_info(steps)")}
-                has_full_steps = {"step_type", "error_details"}.issubset(step_cols)
-                kind = "step_type" if "step_type" in step_cols else "NULL"
-                status = "status" if "status" in step_cols else "NULL"
-                error = "error_details IS NOT NULL" if "error_details" in step_cols else "0"
-                payload = ("CASE WHEN step_type=15 THEN step_payload END"
-                           if {"step_payload", "step_type"} <= step_cols else "NULL")
-                step_sql = f"SELECT idx,{kind},{error},metadata,{status},{payload} FROM steps ORDER BY idx"
-                for idx, st_type, has_err, meta, state, data in conn.execute(step_sql):
-                    event = dict(kind=st_type, state=state, cid=cid, sub=is_sub, ts=None, run=None,
-                                 failed=bool(has_err or state == 7))
-                    if st_type is not None:
-                        events.append(event)
-                    if has_full_steps:
-                        step_stats["total_steps"] += 1
-                        if event["failed"]:
-                            step_stats["error_steps"] += 1
-                        if st_type == 14:
-                            step_stats["user_prompts"] += 1
-                        elif st_type == 15:
-                            step_stats["ai_turns"] += 1
-                        elif st_type == 132:
-                            step_stats["tool_calls"] += 1
-                        elif st_type == 23:
-                            step_stats["compactions"] += 1
-                    if meta is None:
-                        continue
-                    try:
-                        m = _decode_shallow(meta)
-                        t1 = None
-                        t7 = None
-                        rid = None
-                        u_blob = None
-                        step_eid = None
-                        for fn, wt, v in m:
-                            if fn == 1 and wt == "b" and t1 is None:
-                                t1 = _parse_pb_ts(v)
-                            elif fn == 7 and wt == "b":
-                                parsed_7 = _parse_pb_ts(v)
-                                if parsed_7:
-                                    t7 = parsed_7
-                            elif fn == 11 and wt == "v":
-                                step_eid = v
-                            elif fn == 35 and wt == "b":
-                                rid = v.decode("utf-8", "replace")
-                            elif fn == 9 and wt == "b":
-                                u_blob = v
-                                if not rid:
-                                    for ufn, uwt, uv in _decode_shallow(v):
-                                        if ufn == 7 and uwt == "b":
-                                            rid = uv.decode("utf-8", "replace")
-                        fields = {n: v for n, _, v in m}
-                        execution = fields.get(12)
-                        start = _optional_time(fields.get(32))
-                        end = _optional_time(fields.get(8))
-                        ts = t7 or t1
-                        event["eid"] = step_eid
-                        event.update(ts=ts or start or end, end=end, run=runs[execution] if execution else None)
-                        if st_type == 14:
-                            previous = "Message"
-                        elif st_type == 132:
-                            previous = TOOL_TYPES.get(_fields(fields.get(4)).get(2), "Other tools")
-                            event["category"] = previous
-                            if start and end and 0 <= end - start <= 86400:
-                                event["duration"] = end - start
-                            if start and t1 and 0 <= start - t1 <= 86400:
-                                event["queue"] = start - t1
-                        elif st_type == 15:
-                            planner = _fields(_fields(data).get(20))
-                            event.update(started=start or t1, think_s=_optional_time(planner.get(11), duration=True),
-                                         preceding=previous, stage=0 if not turns else 1 if turns < 10 else 2)
-                            turns += 1
-                            previous = "Continuation"
-                        if rid and (st_type == 15 or rid not in steps_by_response):
-                            steps_by_response[rid] = event
-                        if rid and ts:
-                            resp_ts[rid] = ts
-                        if u_blob and ts:
-                            step_ts_list.append(ts)
-                        if u_blob:
-                            step_usage_candidates.append(
-                                (cid, is_sub, ts or fallback_ts, rid or "", u_blob, bool(ts), event)
-                            )
-                        if has_full_steps:
-                            dur = event.get("duration")
-                            if st_type == 132 and dur is not None:
-                                step_stats["tool_durs"].append(dur)
-                            if step_eid and st_type in (15, 132):
-                                em = raw_by_enum.setdefault(step_eid, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
-                                for pool, period, start, stop in intervals:
-                                    if ts and start <= ts <= stop:
-                                        bucket = em.setdefault((pool, period), Counter())
-                                        bucket["turns" if st_type == 15 else "tools"] += 1
-                                if st_type == 15:
-                                    em["turns"] += 1
-                                elif st_type == 132:
-                                    em["tools"] += 1
-                                    if dur is not None:
-                                        em["tool_durs"].append(dur)
-                                if event["failed"]:
-                                    em["errors"] += 1
-                            if ts and st_type in (14, 15, 132):
-                                day_key = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
-                                ds = step_stats["by_day"].setdefault(day_key, {"prompts": 0, "turns": 0, "tools": 0, "errors": 0})
-                                if st_type == 14:
-                                    ds["prompts"] += 1
-                                elif st_type == 15:
-                                    ds["turns"] += 1
-                                elif st_type == 132:
-                                    ds["tools"] += 1
-                                if event["failed"]:
-                                    ds["errors"] += 1
-                    except Exception:
-                        scan_diag["row_errors"] += 1
-
-                gm_rows = conn.execute(
-                    "SELECT idx, data FROM gen_metadata ORDER BY idx"
-                ).fetchall()
-
-            for pos, (_gidx, data) in enumerate(gm_rows):
-                try:
-                    top = _decode_shallow(data)
-                    f1 = [v for fn, wt, v in top if fn == 1 and wt == "b"]
-                    if not f1:
-                        continue
-                    inner = _decode_shallow(f1[0])
-                    slug = ""
-                    label = ""
-                    u_blob = None
-                    ctx = {}
-                    ctx_used = 0
-                    ctx_limit = 0
-                    ttft_s = None
-                    gen_s = None
-                    for ifn, iwt, iv in inner:
-                        if ifn == 4 and iwt == "b":
-                            u_blob = iv
-                        elif ifn == 11 and iwt == "b":
-                            ttft_s = _parse_pb_dur(iv)
-                        elif ifn == 12 and iwt == "b":
-                            gen_s = _parse_pb_dur(iv)
-                        elif ifn == 19 and iwt == "b":
-                            slug = iv.decode("utf-8", "replace")
-                        elif ifn == 21 and iwt == "b":
-                            label = iv.decode("utf-8", "replace")
-                        elif ifn == 9 and iwt == "b":
-                            for cfn, cwt, cv in _decode_shallow(iv):
-                                if cfn == 10 and cwt == "b":
-                                    ctx = _fields(cv)
-                                    ctx_used = ctx[1] if isinstance(ctx.get(1), int) else 0
-                                    ctx_limit = ctx[4] if isinstance(ctx.get(4), int) else 0
-                    if not u_blob:
-                        continue
-                    u_v = {}
-                    rid = ""
-                    for ufn, uwt, uv in _decode_shallow(u_blob):
-                        if uwt == "v":
-                            u_v[ufn] = uv
-                        elif ufn == 7 and uwt == "b":
-                            rid = uv.decode("utf-8", "replace")
-
-                    eid = u_v.get(1)
-                    if eid and (label or slug):
-                        prev_m = enum_to_model.get(eid)
-                        if not prev_m or (slug and not prev_m[1]):
-                            enum_to_model[eid] = (label, slug)
-
-                    in_t = int(u_v.get(2, 0))
-                    out_t = int(u_v.get(3, 0))
-                    ca_t = int(u_v.get(5, 0))
-                    if in_t + ca_t + out_t == 0:
-                        scan_diag["skipped_zero_tok"] += 1
-                        continue
-
-                    if rid and rid in seen_resp:
-                        continue
-                    if rid:
-                        seen_resp.add(rid)
-                    else:
-                        scan_diag["unkeyed_calls"] += 1
-                        sig = (cid, eid, in_t, out_t, ca_t, int(u_v.get(9, 0)), int(u_v.get(10, 0)))
-                        seen_unkeyed[sig] += 1
-
-                    ts = resp_ts.get(rid)
-                    if not ts and len(step_ts_list) == len(gm_rows):
-                        ts = step_ts_list[pos]
-                    if not ts:
-                        ts = fallback_ts
-
-                    rec = _build_call_record(
-                        ts, cid, is_sub, label, slug, u_v,
-                        ctx_used=ctx_used, ctx_limit=ctx_limit, ttft_s=ttft_s, gen_s=gen_s,
-                    )
-                    if rec:
-                        rec["timed"] = bool(resp_ts.get(rid))
-                        _enrich(rec, top, inner, ctx, runs, steps_by_response.get(rid, {}))
-                        calls.append(rec)
-                except Exception:
-                    scan_diag["row_errors"] += 1
-        except Exception:
-            scan_diag["db_errors"] += 1
-
-    for event in events:
-        eid = event.pop("eid", None)
-        ident = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid)
-        if ident and event["kind"] in (15, 132):
-            event["model"] = canonical_model_label(ident[0] or ident[1])
-            event["pool"] = get_model_price_and_pool(*ident)[1]
+    for step_eid, st_type, ts, dur, failed in enum_steps_all:
+        em = raw_by_enum.setdefault(step_eid, {"turns": 0, "tools": 0, "errors": 0, "tool_durs": []})
+        for pool, period, start, stop in intervals:
+            if ts and start <= ts <= stop:
+                bucket = em.setdefault((pool, period), Counter())
+                bucket["turns" if st_type == 15 else "tools"] += 1
+        if st_type == 15:
+            em["turns"] += 1
+        elif st_type == 132:
+            em["tools"] += 1
+            if dur is not None:
+                em["tool_durs"].append(dur)
+        if failed:
+            em["errors"] += 1
+    step_stats["by_model"] = {}
     for eid, em in raw_by_enum.items():
         lbl, slg = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid) or (f"Model #{eid}", "")
         mname = canonical_model_label(lbl or slg or f"Model #{eid}")
@@ -786,15 +802,165 @@ def scan_all_calls(conv_meta, now=None, windows=None):
             if (pool, period) in em:
                 dst.setdefault(period, Counter()).update(em[pool, period])
 
-    # Capture real billed calls recorded only in steps.metadata (e.g. context compaction steps)
-    for cid, is_sub, ts, rid, u_blob, timed, event in step_usage_candidates:
+
+def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cache=False):
+    calls = []
+    seen_resp = set()
+    seen_unkeyed = Counter()
+    enum_to_model = {}
+    step_usage_candidates = []
+    enum_steps_all = []
+    step_stats = {
+        "total_steps": 0,
+        "user_prompts": 0,
+        "ai_turns": 0,
+        "tool_calls": 0,
+        "compactions": 0,
+        "error_steps": 0,
+        "tool_durs": [],
+        "by_day": {},
+        "by_model": {},
+    }
+    run_numbers = count(1)
+    events = []
+    exits = Counter()
+    scan_diag = {
+        "db_errors": 0,
+        "row_errors": 0,
+        "skipped_zero_tok": 0,
+        "steps_only_calls": 0,
+        "unkeyed_calls": 0,
+        "step_stats": step_stats, "events": events, "exits": exits,
+        "enum_steps": enum_steps_all, "enum_to_model": enum_to_model,
+    }
+    db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
+    cache_path = records.ROOT / "archive" / "scan_cache.json"
+    cache_dbs = {}
+    if use_cache and cache_path.exists():
         try:
-            u_v = {}
-            for ufn, uwt, uv in _decode_shallow(u_blob):
-                if uwt == "v":
-                    u_v[ufn] = uv
-                elif ufn == 7 and uwt == "b" and not rid:
-                    rid = uv.decode("utf-8", "replace")
+            loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and loaded.get("version") == SCAN_CACHE_VERSION and isinstance(loaded.get("dbs"), dict):
+                cache_dbs = loaded["dbs"]
+        except (OSError, ValueError, TypeError):
+            cache_dbs = {}
+    new_cache = {}
+    cache_dirty = False
+
+    for dbp in db_files:
+        cid = os.path.basename(dbp)[:-3]
+        is_sub = bool(conv_meta.get(cid, {}).get("parent_id"))
+        sig = None
+        cached = None
+        if use_cache:
+            try:
+                sig = _db_sig(dbp, is_sub)
+                entry = cache_dbs.get(cid)
+                if isinstance(entry, dict) and entry.get("sig") == sig and isinstance(entry.get("data"), dict):
+                    cached = entry["data"]
+            except OSError:
+                sig = None
+        if cached is None:
+            parsed = _scan_one_db(dbp, cid, is_sub)
+            cache_dirty = True
+        else:
+            parsed = cached
+        if sig is not None and not parsed["db_errors"] and not parsed["row_errors"]:
+            new_cache[cid] = {"sig": sig, "data": parsed}
+
+        scan_diag["db_errors"] += parsed["db_errors"]
+        scan_diag["row_errors"] += parsed["row_errors"]
+        scan_diag["skipped_zero_tok"] += parsed["skipped_zero_tok"]
+        for k, v in parsed["exits"].items():
+            exits[int(k)] += v
+        st = parsed["step_totals"]
+        step_stats["total_steps"] += st[0]
+        step_stats["user_prompts"] += st[1]
+        step_stats["ai_turns"] += st[2]
+        step_stats["tool_calls"] += st[3]
+        step_stats["compactions"] += st[4]
+        step_stats["error_steps"] += st[5]
+        step_stats["tool_durs"].extend(parsed["tool_durs"])
+        for dk, dv in parsed["by_day"].items():
+            ds = step_stats["by_day"].setdefault(dk, {"prompts": 0, "turns": 0, "tools": 0, "errors": 0})
+            ds["prompts"] += dv[0]
+            ds["turns"] += dv[1]
+            ds["tools"] += dv[2]
+            ds["errors"] += dv[3]
+        enum_steps_all.extend(parsed["enum_steps"])
+        for eid_s, pair in parsed["enum_models"].items():
+            eid = int(eid_s)
+            prev_m = enum_to_model.get(eid)
+            if not prev_m or (pair[1] and not prev_m[1]):
+                enum_to_model[eid] = (pair[0], pair[1])
+
+        run_map = {}
+        def map_run(local_r):
+            if local_r is None:
+                return None
+            if local_r not in run_map:
+                run_map[local_r] = next(run_numbers)
+            return run_map[local_r]
+
+        ev_base = len(events)
+        for ev in parsed["events"]:
+            ev_copy = dict(ev)
+            ev_copy["run"] = map_run(ev_copy.get("run"))
+            events.append(ev_copy)
+
+        for item in parsed["gm_items"]:
+            (ts, rid, eid, label, slug, u_v_raw, ctx_used, ctx_limit, ttft_s, gen_s,
+             timed, run_local, started, think_s, preceding, stage, failed,
+             retries, helper, compressed, context, assign_hex) = item
+            u_v = {int(k): v for k, v in u_v_raw.items()}
+            in_t = int(u_v.get(2, 0))
+            out_t = int(u_v.get(3, 0))
+            ca_t = int(u_v.get(5, 0))
+            if rid and rid in seen_resp:
+                continue
+            if rid:
+                seen_resp.add(rid)
+            else:
+                scan_diag["unkeyed_calls"] += 1
+                sig_k = (cid, eid, in_t, out_t, ca_t, int(u_v.get(9, 0)), int(u_v.get(10, 0)))
+                seen_unkeyed[sig_k] += 1
+            rec = _build_call_record(
+                ts, cid, is_sub, label, slug, u_v,
+                ctx_used=ctx_used, ctx_limit=ctx_limit, ttft_s=ttft_s, gen_s=gen_s,
+            )
+            if rec:
+                rec["timed"] = timed
+                rec.update(
+                    run=map_run(run_local), started=started, think_s=think_s,
+                    preceding=preceding, stage=stage, failed=failed,
+                    retries=retries, compressed=compressed, context=context,
+                    assignment=bytes.fromhex(assign_hex) if assign_hex else None,
+                )
+                if helper is not None:
+                    rec["helper"] = helper
+                calls.append(rec)
+
+        for ts, rid, u_v_raw, timed, ev_idx in parsed["step_cands"]:
+            ev_obj = events[ev_base + ev_idx] if ev_idx is not None else {}
+            step_usage_candidates.append((cid, is_sub, ts, rid, u_v_raw, timed, ev_obj))
+
+    if save_cache and (cache_dirty or len(new_cache) != len(cache_dbs)):
+        try:
+            records.save(cache_path, json.dumps({"version": SCAN_CACHE_VERSION, "dbs": new_cache}, separators=(",", ":")))
+        except OSError:
+            pass
+
+    for event in events:
+        eid = event.pop("eid", None)
+        ident = enum_to_model.get(eid) or MODEL_ENUM_FALLBACK.get(eid)
+        if ident and event["kind"] in (15, 132):
+            event["model"] = canonical_model_label(ident[0] or ident[1])
+            event["pool"] = get_model_price_and_pool(*ident)[1]
+
+    _apply_windows_to_steps(step_stats, enum_steps_all, enum_to_model, windows, now)
+
+    for cid, is_sub, ts, rid, u_v_raw, timed, event in step_usage_candidates:
+        try:
+            u_v = {int(k): v for k, v in u_v_raw.items()}
             if rid and rid in seen_resp:
                 continue
             in_t = int(u_v.get(2, 0))
@@ -804,9 +970,9 @@ def scan_all_calls(conv_meta, now=None, windows=None):
                 continue
             eid = u_v.get(1)
             if not rid:
-                sig = (cid, eid, in_t, out_t, ca_t, int(u_v.get(9, 0)), int(u_v.get(10, 0)))
-                if seen_unkeyed[sig] > 0:
-                    seen_unkeyed[sig] -= 1
+                sig_k = (cid, eid, in_t, out_t, ca_t, int(u_v.get(9, 0)), int(u_v.get(10, 0)))
+                if seen_unkeyed[sig_k] > 0:
+                    seen_unkeyed[sig_k] -= 1
                     continue
             else:
                 seen_resp.add(rid)
@@ -1443,12 +1609,11 @@ def render_html(
     periods = analysis.get("periods")
     partial = quota.get("reason") == "partial"
     home = answers.home(detail, periods, analysis["forecast"], data, analysis.get("week_explain") or {}, partial) if detail else ""
-    quota_html = answers.quotas(analysis["forecast"], stability, partial)
+    has_baseline = bool(analysis.get("baseline"))
+    quota_html = answers.quotas(analysis["forecast"], () if has_baseline else stability, partial)
     quota_html += answers.baseline_and_resets(analysis.get("baseline"), analysis.get("bonus_resets"), partial)
     if not partial:
         quota_html += views.room_left(data, analysis["forecast"])
-    quota_html += views.headroom(data)
-    quota_html += dashboard.capacity_card(analysis.get("comparisons", ()), data.get("messages"))
     if detail:
         cycle = detail["cycles"][0]
         periods = dict(periods, plan=cycle["stats"], plan_title=(
@@ -1461,7 +1626,6 @@ def render_html(
     activity_html = dashboard.period_card(periods, panels)
     if detail:
         activity_html += answers.rhythm(by_day, detail["today"])
-    activity_html += views.work_detail(data)
     activity_html += dashboard.usage_view(
         day_items,
         daily_stats,
@@ -1472,49 +1636,19 @@ def render_html(
         daily_budget,
         budget_label,
     )
-    comparisons = analysis.get("comparisons", ())
     value_html = answers.receipt(detail, fx) if detail else ""
     if not detail or not detail["plan_count"] or paid_inr or data.get("total_paid"):
         value_html += views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
-    value_html += (dashboard.token_cost_mix_card(stats_all)
-                  + dashboard.plan_value_visual(CAPS, stats_all["cost"])
-                  + dashboard.cache_comparison_card(comparisons))
-    if analysis.get("chat_fit"):
-        quota_html += '<div class="card">' + dashboard.chat_fit_visual(analysis["chat_fit"]) + '</div>'
-    profile_details = (views.profiles(data, by_model, stats_all, recent_by_model, wl_models)
-                   or dashboard.active_models_card(by_model, stats_all["cost"], recent_by_model, wl_models))
-    models_html = answers.profiles(detail, data) if detail else ""
-    models_html += (dashboard.model_tradeoffs_card(analysis.get("tradeoffs")) + views.context(data)
-                    + dashboard.context_cost_card(comparisons))
+    value_html += dashboard.token_cost_mix_card(stats_all)
     value_html += dashboard.cache_efficiency_card(
         stats_all, analysis.get("cache_upside"), analysis.get("cache_gaps"),
         analysis.get("switch_impact"), analysis.get("cache_vs_overall"),
     )
+    models_html = answers.profiles(detail, data) if detail else ""
+    models_html += dashboard.model_tradeoffs_card(analysis.get("tradeoffs"))
     changes_html = ((answers.cycle_changes(detail) if detail else "")
-                    + views.changes(data) + views.timeline(data, 8)
-                    + dashboard.limit_stability_card(stability, comparisons)
-                    + dashboard.limit_detection_card(changes, has_alert, saved_notices_html))
-    advanced_html = dashboard.advanced_view(
-        trends,
-        analysis.get("peaks"),
-        analysis.get("top_chats"),
-        model_changes_html,
-        analysis.get("speed"),
-        analysis.get("ctx_depth"),
-        analysis.get("sub_split"),
-        stats_all,
-        by_model,
-        recent_by_model,
-        wl_models,
-        value_details_html,
-        diag_note=diag_note,
-    )
-
-    advanced_html = profile_details + views.evidence(data) + advanced_html
-    if not partial:
-        advanced_html = dashboard.overview_view(analysis, stats_all, live_quota) + advanced_html
-    advanced_html += dashboard.speed_summary_card(analysis.get("speed"))
-    advanced_html += dashboard.tools_summary_card(analysis.get("tools"))
+                    + views.changes(data, include_experiments=False)
+                    + views.timeline(data, 10))
     metadata = f"CLI {version} · {len(by_day)} days"
     plan_label = "Plan unverified" if partial else PLAN_NAME
     return f"""<!DOCTYPE html>
@@ -1543,9 +1677,6 @@ def render_html(
 {dashboard.heading("changes", "What changed?")}
 {changes_html}
 </section>
-{dashboard.heading("advanced", "Advanced diagnostics")}
-{advanced_html}
-</section>
 </main>
 </div>
 </body>
@@ -1566,6 +1697,7 @@ def parse_args(argv=None):
     parser.add_argument("--total-paid-inr", type=float, help="Total paid across the retained history. Shown in the report.")
     parser.add_argument("--inr-per-usd", type=float, default=85, help="INR conversion assumption for --paid-inr")
     parser.add_argument("--baseline", type=str, default=records.BASELINE_DATE, help="YYYY-MM-DD start date to compare new quota checks against earlier baseline")
+    parser.add_argument("--no-cache", action="store_true", help="Rescan all local conversation DBs without using scan cache")
     args = parser.parse_args(argv)
     if args.baseline:
         try:
@@ -1579,15 +1711,38 @@ def parse_args(argv=None):
 
 def refresh():
     args = parse_args()
-    version = get_agy_version()
-    quota = get_live_quota()
+    # Run network CLI queries in parallel with local SQLite scanning.
+    remote = {}
+    def _fetch_version():
+        remote["version"] = get_agy_version()
+    def _fetch_quota():
+        remote["quota"] = get_live_quota()
+    t_ver = threading.Thread(target=_fetch_version, daemon=True)
+    t_qta = threading.Thread(target=_fetch_quota, daemon=True)
+    t_ver.start()
+    t_qta.start()
+
     now_dt = datetime.now().astimezone()
     now_ts = now_dt.timestamp()
     conv_meta, meta_error = load_conversation_meta()
     history = load_history()
+    use_cache = not args.no_cache
+    save_cache = use_cache and not args.no_log
+    calls, db_count, scan_diag = scan_all_calls(
+        conv_meta, now_ts, None, use_cache=use_cache, save_cache=save_cache
+    )
+    t_ver.join()
+    t_qta.join()
+    version = remote["version"]
+    quota = remote["quota"]
+    now_dt = datetime.now().astimezone()
+    now_ts = now_dt.timestamp()
     live_quota_ctx = _build_live_quota(quota, now_ts)
     windows = insights.quota_windows(now_ts, live_quota_ctx, history)
-    calls, db_count, scan_diag = scan_all_calls(conv_meta, now_ts, windows)
+    if scan_diag.get("enum_steps") is not None and scan_diag.get("enum_to_model") is not None:
+        _apply_windows_to_steps(
+            scan_diag["step_stats"], scan_diag["enum_steps"], scan_diag["enum_to_model"], windows, now_ts
+        )
 
     stats_all = agg(calls)
     # Keep historical CSV fields comparable. Dashboard periods come from reset times.

@@ -1729,13 +1729,23 @@ main { max-width: 930px; font-variant-numeric: tabular-nums; }
 .rail i { display:block; height: 100%; border-radius: inherit; }
 .now .reading { border: 0; }
 .take { padding: 12px; border-radius: 10px; background: var(--well); font-weight: 750; }
-.heat { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; max-width:500px; }
-.heat span { text-align:center; border-radius:6px; padding:7px 0; font-weight:750; font-size:13px; }
-.heat-0 { background:var(--well); }
-.heat-1 { background:#d9efff; color:#142535; }
-.heat-2 { background:#8cd1ff; color:#142535; }
-.heat-3 { background:#3567aa; color:white; }
-.heat-4 { background:#193762; color:white; }
+.heat-dow { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; max-width:420px; margin:12px 0 4px; font:800 11px var(--mono); color:var(--muted); text-align:center; }
+.heat-month { font:800 12px var(--mono); color:var(--muted); margin:10px 0 4px; letter-spacing:.04em; text-transform:uppercase; }
+.heat { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; max-width:420px; }
+.heat span { text-align:center; border-radius:6px; padding:7px 0; font-weight:750; font-size:12px; }
+.heat .heat-pad { background:transparent; }
+.heat-0 { background:var(--well); color:var(--muted); }
+.heat-1 { background:#9be9a8; color:#0e4429; }
+.heat-2 { background:#40c463; color:#0b2e13; }
+.heat-3 { background:#30a14e; color:#ffffff; }
+.heat-4 { background:#216e39; color:#ffffff; }
+.heat-today { outline:2px solid var(--border-ink); outline-offset:-2px; }
+#theme-flip:checked ~ .page .heat-1 { background:#0e4429; color:#a7f3d0; }
+#theme-flip:checked ~ .page .heat-2 { background:#006d32; color:#d1fae5; }
+#theme-flip:checked ~ .page .heat-3 { background:#26a641; color:#052e16; }
+#theme-flip:checked ~ .page .heat-4 { background:#39d353; color:#052e16; }
+.heat-legend { display:flex; align-items:center; gap:5px; margin-top:10px; font:700 11px var(--mono); color:var(--muted); }
+.heat-legend i { display:inline-block; width:14px; height:14px; border-radius:4px; border:1px solid var(--line); }
 .usage-periods .period { grid-template-columns:repeat(5,minmax(0,1fr)); }
 .usage-periods .period label { text-align:center; padding:4px; }
 @media (max-width:620px) {

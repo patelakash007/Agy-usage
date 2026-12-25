@@ -69,11 +69,11 @@ case "${1:-status}" in
         exit 1
       fi
       files="examples/preview.html"
-      sed 's|<header class="hero">|<p class="kpi-sub"><b>Preview · Partial quota</b> · <a style="color:inherit" href="report.html">Last complete demo</a></p><header class="hero">|' "$public_html" > "$root/$files"
+      sed 's|<header class="hero">|<p class="kpi-sub"><b>Preview · Partial quota</b> · <a style="color:inherit" href="../index.html">Last complete demo</a></p><header class="hero">|' "$public_html" > "$root/$files"
       echo "Publishing a separate partial preview. The last complete demo stays unchanged."
     else
-      files="examples/report.html"
-      cp "$public_html" "$root/examples/report.html"
+      files="index.html"
+      cp "$public_html" "$root/index.html"
       for f in FINDINGS.md history.csv daily_history.csv cap_history.csv; do
         if [ -f "$root/$f" ]; then
           if [ "$f" = "FINDINGS.md" ]; then
@@ -102,6 +102,7 @@ case "${1:-status}" in
       done
       if [ -f "$root/examples/FINDINGS.md" ]; then
         sed -e 's|(README\.md)|(../README.md)|g' \
+            -e 's|(report\.html)|(../index.html)|g' \
             -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
             "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
         mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"

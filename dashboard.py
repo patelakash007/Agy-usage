@@ -114,7 +114,7 @@ def header(plan, updated, metadata):
     radios = "".join(
         f'<input type="radio" name="tab" id="{tid}" class="sr-only" '
         f'aria-label="{name}"{" checked" if tid == "t-overview" else ""}>'
-        for tid, name in tabs + (("t-advanced", "Advanced"), ("t-all", "All"))
+        for tid, name in tabs
     )
     nav = "".join(
         f'<label for="{tid}">{icon(name)}<span>{name}</span></label>'
@@ -137,8 +137,6 @@ def header(plan, updated, metadata):
     </div>
   </div>
   <div class="hero-actions">
-    <label for="t-advanced" class="adv-btn" title="Open infrequently needed diagnostics">⚙ Advanced</label>
-    <label for="t-all" class="all-btn" title="Show all sections on one page">⊞ All</label>
     <label for="theme-flip" class="theme-btn" title="Switch between light and dark theme" aria-label="Switch theme">◐ Theme</label>
   </div>
 </header>
@@ -1290,17 +1288,6 @@ def efficiency_note(s, comparisons):
     )
 
 
-def models_view(by_model, total_cost, total_calls, recent_by_model, tradeoffs, wl_models, chat_fit):
-    mix_items = [(m, ms["cost"], ms["calls"], ms["thinking"], ms["visible"]) for m, ms in by_model]
-    mix_html = model_mix_visual(mix_items, total_cost, total_calls)
-    mix_card = f'<div class="card">{mix_html}</div>' if mix_html else ""
-    to_card = model_tradeoffs_card(tradeoffs)
-    deck_card = active_models_card(by_model, total_cost, recent_by_model, wl_models)
-    fit_html = chat_fit_visual(chat_fit)
-    fit_card = f'<div class="card">{fit_html}</div>' if fit_html else ""
-    return mix_card + to_card + deck_card + fit_card
-
-
 # ---------------------------------------------------------------------------
 # Tab 4: Performance (Cache + Switching + Speed + Latency + Agent Effort & Reliability)
 # ---------------------------------------------------------------------------
@@ -1632,25 +1619,6 @@ def context_cost_card(comparisons):
     )
 
 
-def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tools, comparisons=()):
-    tiles = []
-    if stats and stats.get("calls"):
-        fresh_pct = max(0.0, 100.0 - stats["cache_hit_pct"])
-        tiles.append(_kpi_tile("tone-mint", "Overall cache", "Cache", f'{stats["cache_hit_pct"]:.1f}%', f"{fresh_pct:.1f}% fresh input"))
-    if speed and speed.get("n_calls", 0) > 0:
-        tiles.append(_kpi_tile("tone-blue", "Start wait", "Clock", f'{speed["med_ttft"]:.2f}s', f'p90 under {speed["p90_ttft"]:.1f}s'))
-        tps_v = f'{speed["med_tps"]:.0f}<span class="unit-sm"> tok/s</span>' if speed["n_speed"] else "—"
-        tiles.append(_kpi_tile("tone-lav", "Output speed", "Speed", tps_v, f'Med turn {speed["med_turn"]:.1f}s'))
-    if tools and tools.get("total_steps", 0) > 0:
-        err_pct = 100.0 - tools["success_pct"]
-        tone = "tone-mint" if err_pct < 2.0 else ("tone-amber" if err_pct < 5.0 else "tone-primary")
-        tiles.append(_kpi_tile(tone, "Reliability", "Shield", f'{tools["success_pct"]:.1f}%', f'{tools["tools_per_turn"]:.2f} tools/turn'))
-    strip = f'<div class="kpi-strip">{"".join(tiles)}</div>' if tiles else ""
-    return (strip + cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact)
-            + cache_comparison_card(comparisons) + context_cost_card(comparisons)
-            + speed_summary_card(speed) + tools_summary_card(tools))
-
-
 # ---------------------------------------------------------------------------
 # Tab 5: Limits
 # ---------------------------------------------------------------------------
@@ -1750,14 +1718,6 @@ def limit_detection_card(changes, has_alert, saved_notices_html):
         f"{notes_html}"
         f'{f"<div class=\"viz-sub\">{saved_notices_html}</div>" if saved_notices_html else ""}'
         '<p class="kpi-sub" style="margin-top:10px">Open <strong>Advanced</strong> for implied-cap verification plots, raw interval readings, and price-set boundaries.</p></div>'
-    )
-
-
-def limits_view(stability, caps, forecast, lifetime, paid_inr, fx, changes, has_alert, saved_notices_html, comparisons=()):
-    return (
-        limit_stability_card(stability, comparisons)
-        + plan_value_visual(caps, lifetime, paid_inr, fx, forecast)
-        + limit_detection_card(changes, has_alert, saved_notices_html)
     )
 
 

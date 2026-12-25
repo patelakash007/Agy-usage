@@ -212,3 +212,39 @@ class TrackerTests(unittest.TestCase):
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             tracker.parse_args(["--paid-inr", "-1"])
         self.assertEqual(tracker.parse_args(["--total-paid-inr", "978"]).total_paid_inr, 978)
+        self.assertTrue(tracker.parse_args(["--no-cache"]).no_cache)
+
+    def test_incremental_scan_cache_hits_and_invalidates_on_edit(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            conv_dir = root / "conversations"
+            conv_dir.mkdir()
+            dbp = conv_dir / "chat1.db"
+            con = sqlite3.connect(dbp)
+            con.execute("CREATE TABLE steps (idx INT, step_type INT, status INT, metadata BLOB, error_details BLOB, step_payload BLOB)")
+            con.execute("CREATE TABLE gen_metadata (idx INT, data BLOB)")
+            u1 = bytes([8, 1318 & 0x7F | 0x80, 1318 >> 7, 16, 100, 24, 50])
+            inner1 = b"\x22" + bytes([len(u1)]) + u1 + b"\xaa\x01\x04Test"
+            top1 = b"\x0a" + bytes([len(inner1)]) + inner1
+            con.execute("INSERT INTO gen_metadata VALUES (1, ?)", (top1,))
+            con.commit()
+            con.close()
+            with patch.object(tracker, "AGY_DIR", str(root)), patch.object(records, "ROOT", root):
+                calls1, n1, _ = tracker.scan_all_calls({}, use_cache=True, save_cache=True)
+                self.assertEqual((len(calls1), n1), (1, 1))
+                self.assertTrue((root / "archive" / "scan_cache.json").exists())
+                # Second scan must hit cache without calling _scan_one_db
+                with patch.object(tracker, "_scan_one_db", side_effect=AssertionError("should hit cache")):
+                    calls2, n2, _ = tracker.scan_all_calls({}, use_cache=True, save_cache=True)
+                self.assertEqual((len(calls2), n2), (1, 1))
+                # Resuming the old chat modifies DB size/mtime -> must rescan automatically
+                con = sqlite3.connect(dbp)
+                u2 = bytes([8, 1318 & 0x7F | 0x80, 1318 >> 7, 16, 120, 24, 60])
+                inner2 = b"\x22" + bytes([len(u2)]) + u2 + b"\xaa\x01\x04Test"
+                top2 = b"\x0a" + bytes([len(inner2)]) + inner2
+                con.execute("INSERT INTO gen_metadata VALUES (2, ?)", (top2,))
+                con.commit()
+                con.close()
+                calls3, _, _ = tracker.scan_all_calls({}, use_cache=True, save_cache=True)
+                self.assertEqual(len(calls3), 2)

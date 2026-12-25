@@ -245,19 +245,19 @@ class DailyTests(unittest.TestCase):
             run("git", "remote", "add", "origin", "../remote")
             shutil.copy(Path(__file__).with_name("agy-watch"), root)
             (root / "examples").mkdir()
-            (root / "examples/report.html").write_text("complete")
+            (root / "index.html").write_text("complete")
             (root / "report.html").write_text("private")
             (root / "check_usage.py").write_text(
                 'import os, pathlib\nassert os.environ["AGY_PUBLIC_REPORT"] == "1"\n'
                 'pathlib.Path(os.environ["AGY_PUBLIC_DIR"],"report.html").write_text('
                 '\'<header class="hero"><span>Live quota incomplete</span></header>\')\n')
-            run("git", "add", "examples")
+            run("git", "add", "index.html")
             run("git", "commit", "-m", "Seed")
             self.assertNotEqual(run("sh", "agy-watch", "publish", check=False).returncode, 0)
             self.assertFalse((root / "examples/preview.html").exists())
             run("sh", "agy-watch", "publish", "--preview-if-incomplete")
             self.assertIn("Partial quota", (root / "examples/preview.html").read_text())
-            self.assertEqual((root / "examples/report.html").read_text(), "complete")
+            self.assertEqual((root / "index.html").read_text(), "complete")
             self.assertEqual((root / "report.html").read_text(), "private")
             self.assertEqual(run("git", "diff", "--name-only", "HEAD^", "HEAD").stdout.strip(),
                              "examples/preview.html")
@@ -279,16 +279,31 @@ class DailyTests(unittest.TestCase):
             run("git", "remote", "add", "origin", "../remote")
             shutil.copy(Path(__file__).with_name("agy-watch"), root)
             (root / "examples").mkdir()
-            (root / "examples/report.html").write_text("complete")
+            (root / "index.html").write_text("complete")
             (root / "report.html").write_text("private")
             (root / "check_usage.py").write_text(
                 'import os, pathlib\n'
                 'pathlib.Path(os.environ["AGY_PUBLIC_DIR"],"report.html").write_text('
                 '\'<header class="hero"><span>Local history scan was incomplete</span></header>\')\n')
-            run("git", "add", "examples")
+            run("git", "add", "index.html")
             run("git", "commit", "-m", "Seed")
             result = run("sh", "agy-watch", "publish", check=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Local history scan was incomplete", result.stderr)
-            self.assertEqual((root / "examples/report.html").read_text(), "complete")
+            self.assertEqual((root / "index.html").read_text(), "complete")
             self.assertFalse((root / "examples/preview.html").exists())
+
+    def test_github_activity_calendar_and_streaks(self):
+        by_day = {
+            "2026-12-22": dict(cost=0.0, calls=0),
+            "2026-12-23": dict(cost=4.0, calls=50),
+            "2026-12-24": dict(cost=12.0, calls=120),
+            "2026-12-25": dict(cost=2.0, calls=20),
+        }
+        html = answers.rhythm(by_day, date(2026, 12, 25))
+        self.assertIn("Activity calendar", html)
+        self.assertIn("Dec 2026", html)
+        self.assertIn("heat-dow", html)
+        self.assertIn("heat-today", html)
+        self.assertIn("3d", html)  # 3-day active streak Dec 23-25
+        self.assertIn("heat-legend", html)

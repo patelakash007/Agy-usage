@@ -204,26 +204,63 @@ def receipt(d, fx):
 
 
 def rhythm(by_day, today):
-    complete = [(date.fromisoformat(k), v["cost"], v["calls"]) for k, v in sorted(by_day.items())
-                if k < today.isoformat()]
-    active = [r for r in complete if r[2]]
-    if not active:
+    all_days = [(date.fromisoformat(k), v["cost"], v["calls"]) for k, v in sorted(by_day.items())
+                if k <= today.isoformat()]
+    active_all = [r for r in all_days if r[2]]
+    if not active_all:
         return ""
-    body = line("Typical active day", amount(median(x[1] for x in active)))
-    for label, row in (("Most expensive", max(active, key=lambda x:x[1])),
-                       ("Quietest active", min(active, key=lambda x:x[1])),
-                       ("Most calls", max(active, key=lambda x:x[2]))):
-        body += line(label, f"{row[0]:%d %b %Y} · {amount(row[1])} · {row[2]:,} calls")
-    body += line("Days with no calls", len(complete)-len(active))
-    recent = complete[-42:]
-    peak = max(x[1] for x in recent)
-    cells = []
-    for dt, cost, n in recent:
-        level = 0 if not n else 1 + round(3*(cost/peak)**.5) if peak else 1
-        cells.append(f'<span class="heat-{level}" title="{dt} · {amount(cost)} · {n} calls">{dt.day}</span>')
-    body += note(f'{recent[0][0]:%d %b} – {recent[-1][0]:%d %b} · Darker blue means more API value.')
-    body += '<div class="heat">' + "".join(cells) + '</div>'
-    return card("How busy are my days?", body, "Before today")
+    complete = [r for r in all_days if r[0] < today]
+    active_done = [r for r in complete if r[2]]
+    # Streaks across calendar days through today
+    longest = cur = 0
+    for _, _, n in all_days:
+        if n:
+            cur += 1
+            longest = max(longest, cur)
+        else:
+            cur = 0
+    # If today has 0 calls so far, keep yesterday's active streak alive
+    streak = cur
+    if not streak and all_days and all_days[-1][0] == today and not all_days[-1][2]:
+        for _, _, n in reversed(all_days[:-1]):
+            if n:
+                streak += 1
+            else:
+                break
+    body = figures(
+        (f"{len(active_all)}", "Active days"),
+        (f"{len(all_days) - len(active_all)}", "Quiet days"),
+        (f"{streak}d", "Current streak"),
+        (f"{longest}d", "Longest streak"),
+    )
+    if active_done:
+        body += line("Typical active day", amount(median(x[1] for x in active_done)))
+    peak_row = max(active_all, key=lambda x: x[1])
+    body += line("Most expensive day", f"{peak_row[0]:%d %b %Y} · {amount(peak_row[1])} · {peak_row[2]:,} calls")
+
+    # GitHub-style weekday-aligned calendar (recent 3 months max so phone stays snappy)
+    by_month = {}
+    for row in all_days:
+        by_month.setdefault((row[0].year, row[0].month), []).append(row)
+    months = sorted(by_month.keys())[-3:]
+    shown = [r for m in months for r in by_month[m]]
+    peak = max((x[1] for x in shown), default=0.0)
+    cal_html = '<div class="heat-dow"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>'
+    for ym in months:
+        m_rows = by_month[ym]
+        cal_html += f'<div class="heat-month">{m_rows[0][0]:%b %Y}</div><div class="heat">'
+        # Pad empty cells before the first date's real weekday (Mon=0..Sun=6)
+        cal_html += '<span class="heat-pad" aria-hidden="true"></span>' * m_rows[0][0].weekday()
+        for dt, cost, n in m_rows:
+            level = 0 if not n else 1 + round(3 * (cost / peak) ** 0.5) if peak else 1
+            today_cls = " heat-today" if dt == today else ""
+            cal_html += f'<span class="heat-{level}{today_cls}" title="{dt:%d %b %Y} · {amount(cost)} · {n:,} calls">{dt.day}</span>'
+        cal_html += '</div>'
+    legend = ('<div class="heat-legend"><span>Less</span>'
+              '<i class="heat-0"></i><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><i class="heat-4"></i>'
+              '<span>More</span></div>')
+    body += cal_html + legend
+    return card("Activity calendar", body, "GitHub style", "mint")
 
 
 def history_strips(series, today):
