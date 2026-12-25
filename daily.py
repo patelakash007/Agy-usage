@@ -108,13 +108,16 @@ def typical(group, steps, direct):
     }
 
 
-def pace(group, all_dated, today, caps):
+def pace(group, all_dated, today, caps, call_day=None):
     """Replay the phone's call counts at one model's observed mean cost."""
     if not group or not all(c["known_price"] for c in group):
         return {}
     pool = group[0]["pool"]
     cost = sum(c["cost"] for c in group) / len(group)
-    counts = Counter(day(c["ts"]) for c in all_dated if day(c["ts"]) < today)
+    if call_day is not None:
+        counts = Counter(d for c in all_dated if (d := call_day[id(c)]) < today)
+    else:
+        counts = Counter(d for c in all_dated if (d := day(c["ts"])) < today)
     if not counts or not cost or not caps.get(pool + "_weekly") or not caps.get(pool + "_5h"):
         return {}
     # A rolling peak is a workload stress test, independent of live reset windows.
@@ -184,7 +187,7 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
             mix=tool_mix(e for e in events if e.get("model") == name),
             samples=[len(g) for g in samples], series=series if ok else {},
             comparison=[typical(g, es, linked) for g, es in zip(samples, actions)] if ok else [],
-            pace=pace(batch, dated, today, caps) if ok else {})
+            pace=pace(batch, dated, today, caps, call_day=call_day) if ok else {})
     ranges = []
     transition_days = set()
     for row in plans:
@@ -210,6 +213,9 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
         gap_calls = [c for c in dated if lo < c["ts"] < hi and call_day[id(c)] not in transition_days]
         if gap_calls:
             gap_start = older_r[1] if older_r[4] else datetime.combine(older_r[1].date() + timedelta(days=1), time.min)
+            if not older_r[4]:
+                while gap_start.date() in transition_days:
+                    gap_start += timedelta(days=1)
             gap_end = newer_r[0] if newer_r[3] else datetime.combine(newer_r[0].date() - timedelta(days=1), time.max)
             result["gaps"].append(dict(
                 after=newer_r[0].date(),
@@ -254,13 +260,17 @@ def compare_plans(older, newer, calls, steps, now, agg):
             if plan.get("start_time"):
                 h, m = map(int, plan["start_time"].split(":"))
                 start_clock = max(start_clock, time(h, m))
+    end_clock = local.time() if ongoing else time.max
+    for plan in plans:
+        if plan.get("end") and plan["start"] + timedelta(days=last) == plan["end"] and plan.get("end_time"):
+            h, m = map(int, plan["end_time"].split(":"))
+            end_clock = min(end_clock, time(h, m))
     samples = []
     for plan in plans:
         start = plan["start"] + timedelta(days=first)
         end = plan["start"] + timedelta(days=last)
-        stop = local.time() if ongoing else datetime.max.time()
         lo = max(datetime.combine(start, start_clock).timestamp(), plan.get("lo", float("-inf")))
-        hi = min(datetime.combine(end, stop).timestamp(), plan.get("hi", float("inf")))
+        hi = min(datetime.combine(end, end_clock).timestamp(), plan.get("hi", float("inf")))
         if lo > hi:
             return None
         batch = [c for c in calls if lo <= c["ts"] <= hi]
@@ -280,4 +290,4 @@ def compare_plans(older, newer, calls, steps, now, agg):
     common = samples[0]["models"].keys() & samples[1]["models"].keys()
     ranked = sorted(common, key=lambda k: (-samples[1]["models"][k]["calls"], k))
     return dict(samples=samples, ranked=ranked[:3], first=first+1, last=last+1,
-                until=local.strftime("%H:%M") if ongoing else "")
+                until=end_clock.strftime("%H:%M") if end_clock < time.max else "")

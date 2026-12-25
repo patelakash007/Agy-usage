@@ -8,8 +8,8 @@ from report_views import amount, card, figures, fmt, line, metric, note
 
 
 def meter(label, value, fraction, color="mint"):
-    return (line(label, value) + '<div class="rail">'
-            f'<i style="width:{min(1, max(0, fraction)):.2%};background:var(--{color})"></i></div>')
+    return ('<div class="meter">' + line(label, value) + '<div class="rail">'
+            f'<i style="width:{min(1, max(0, fraction)):.2%};background:var(--{color})"></i></div></div>')
 
 
 def home(d, periods, forecast, data, summary, partial=False):
@@ -200,8 +200,10 @@ def receipt(d, fx):
             body += line("Paid", f"₹{paid:,.2f}")
             if a["calls"] and cycle["priced"] and fx > 0:
                 value = fx*a["cost"]
+                diff = value - paid
+                sign = "+" if diff >= 0 else "−"
                 body += line(f"API value at ₹{fx:g}/$", f"₹{value:,.0f}")
-                body += line("Value per ₹1 paid", f"₹{value/paid:.2f}") + line("Difference", f"₹{value-paid:+,.0f}")
+                body += line("Value per ₹1 paid", f"₹{value/paid:.2f}") + line("Difference", f"{sign}₹{abs(diff):,.0f}")
         for key, potential in cycle["potential"].items():
             if potential:
                 used = a[key + "_cost"]
@@ -234,9 +236,13 @@ def rhythm(by_day, today, today_excluded=None):
     if not active_all:
         return ""
     if today_excluded is False:
-        active_typical = active_all
+        stats_days = all_days
+    elif today_excluded is True and len(all_days) > 1 and all_days[-1][0] == today:
+        stats_days = all_days[:-1]
     else:
-        active_typical = [r for r in all_days if r[0] < today and r[2]]
+        stats_days = all_days
+    active_stats = [r for r in stats_days if r[2]]
+    active_typical = active_stats if today_excluded is not None else [r for r in all_days if r[0] < today and r[2]]
     # Streaks across calendar days through today
     longest = cur = 0
     for _, _, n in all_days:
@@ -254,8 +260,8 @@ def rhythm(by_day, today, today_excluded=None):
             else:
                 break
     body = figures(
-        (f"{len(active_all)}", "Active days"),
-        (f"{len(all_days) - len(active_all)}", "Quiet days"),
+        (f"{len(active_stats)}", "Active days"),
+        (f"{len(stats_days) - len(active_stats)}", "Quiet days"),
         (f"{streak}d", "Current streak"),
         (f"{longest}d", "Longest streak"),
     )
@@ -303,7 +309,7 @@ def history_strips(series, today):
             height = 2 if value is None else max(3, 33*value / peak)
             color = "line-strong" if value is None else "mint" if stamp == today else "blue"
             columns.append(f'<rect x="{i*20+1}" y="{35-height:.1f}" width="16" height="{height:.1f}" '
-                           f'rx="1" fill="var(--{color})"><title>{description}</title></rect>')
+                           f'rx="1" fill="var(--{color})"><title>{escape(description)}</title></rect>')
         rows.append(line(name, f"{metric(name, min(present))} – {metric(name, max(present))}") +
                     '<svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians">' +
                     "".join(columns) + "</svg>")

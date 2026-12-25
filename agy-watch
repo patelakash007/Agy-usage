@@ -78,41 +78,39 @@ case "${1:-status}" in
       echo "Publishing a separate partial preview. The last complete demo stays unchanged."
     else
       files="index.html"
-      cp "$public_html" "$root/index.html"
+      staged_examples=""
       for f in FINDINGS.md history.csv daily_history.csv cap_history.csv; do
         if [ -f "$root/$f" ]; then
           if [ "$f" = "FINDINGS.md" ]; then
-            public_findings_tmp="$root/examples/FINDINGS.md.tmp"
+            public_findings_tmp="$public_dir/$f"
             if python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.public_findings(open(sys.argv[2], encoding="utf-8").read()), end="")' \
               "$root" "$root/$f" > "$public_findings_tmp"; then
-              mv "$public_findings_tmp" "$root/examples/$f"
+              # shellcheck disable=SC2016
+              sed -e 's|(README\.md)|(../README.md)|g' \
+                  -e 's|(report\.html)|(../index.html)|g' \
+                  -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
+                  "$public_findings_tmp" > "$public_findings_tmp.clean"
+              mv "$public_findings_tmp.clean" "$public_findings_tmp"
             else
-              rm -f "$public_findings_tmp"
               echo "Could not create a safe public FINDINGS.md; skipping publish." >&2
               exit 1
             fi
           else
-            public_csv_tmp="$root/examples/$f.tmp"
-            if python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.public_csv(sys.argv[2]), end="")' \
+            public_csv_tmp="$public_dir/$f"
+            if ! python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import records; print(records.public_csv(sys.argv[2]), end="")' \
               "$root" "$root/$f" > "$public_csv_tmp"; then
-              mv "$public_csv_tmp" "$root/examples/$f"
-            else
-              rm -f "$public_csv_tmp"
               echo "Could not create a safe public $f; skipping publish." >&2
               exit 1
             fi
           fi
+          staged_examples="$staged_examples $f"
           files="$files examples/$f"
         fi
       done
-      if [ -f "$root/examples/FINDINGS.md" ]; then
-        # shellcheck disable=SC2016
-        sed -e 's|(README\.md)|(../README.md)|g' \
-            -e 's|(report\.html)|(../index.html)|g' \
-            -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
-            "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
-        mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"
-      fi
+      for f in $staged_examples; do
+        cp "$public_dir/$f" "$root/examples/$f"
+      done
+      cp "$public_html" "$root/index.html"
       if [ -e "$root/examples/preview.html" ]; then
         rm -f "$root/examples/preview.html"
         if git -C "$root" ls-files --error-unmatch examples/preview.html >/dev/null 2>&1; then

@@ -353,3 +353,56 @@ class DailyTests(unittest.TestCase):
         html = answers.profiles(d, data)
         self.assertIn("Today so far", html)
         self.assertNotIn("— →", html)
+
+    def test_plan_end_time_symmetry_transition_gap_and_public_statement(self):
+        # 1. Symmetric end_time cutoff in compare_plans (older expires at 03:00 on Day 2).
+        import report_views as views
+        older_start = date(2026, 12, 1)
+        newer_start = date(2026, 12, 5)
+        calls = [
+            call(datetime(2026, 12, 1, 10, 0).timestamp(), 1),
+            call(datetime(2026, 12, 2, 2, 0).timestamp(), 2),   # before 03:00 on older Day 2
+            call(datetime(2026, 12, 5, 10, 0).timestamp(), 3),
+            call(datetime(2026, 12, 6, 2, 0).timestamp(), 4),   # before 03:00 on newer Day 2
+            call(datetime(2026, 12, 6, 18, 0).timestamp(), 5),  # AFTER 03:00 on newer Day 2 -> must be excluded
+        ]
+        for c in calls:
+            c["values"] = observations.metrics(c)
+        older = dict(start=older_start, end=date(2026, 12, 2), end_time="03:00",
+                     through=date(2026, 12, 2), recorded_from=older_start,
+                     lo=datetime(2026, 12, 1, 0, 0).timestamp(),
+                     hi=datetime(2026, 12, 2, 3, 0).timestamp())
+        newer = dict(start=newer_start, end=date(2026, 12, 8), end_time="",
+                     through=date(2026, 12, 8), recorded_from=newer_start,
+                     lo=datetime(2026, 12, 5, 0, 0).timestamp(),
+                     hi=datetime(2026, 12, 8, 23, 59, 59).timestamp())
+        cmp = daily.compare_plans(older, newer, calls, [], datetime(2026, 12, 9, 12, 0).timestamp(), tracker.agg)
+        self.assertEqual(cmp["samples"][0]["stats"]["calls"], 2)
+        self.assertEqual(cmp["samples"][1]["stats"]["calls"], 2)
+        self.assertEqual(cmp["until"], "03:00")
+
+        # 2. Transition day is not included in a subsequent between-plans gap label.
+        plans = [
+            (datetime(2026, 11, 1, 0, 0), datetime(2026, 12, 1, 23, 59, 59), 500.0, True, False, False),
+            (datetime(2026, 12, 4, 0, 0), datetime(2026, 12, 31, 23, 59, 59), 500.0, False, False, False),
+        ]
+        gap_calls = [
+            call(datetime(2026, 12, 1, 12, 0).timestamp(), 10),  # transition day
+            call(datetime(2026, 12, 2, 12, 0).timestamp(), 11),  # free gap day
+            call(datetime(2026, 12, 5, 12, 0).timestamp(), 12),  # newer plan
+        ]
+        data = dict(history_ok=True, profiles={}, active=Counter())
+        d = daily.build(gap_calls, (), datetime(2026, 12, 6, 12, 0).timestamp(),
+                        tracker.agg, tracker.CAPS, data, observations.prepare(gap_calls, ()), plans)
+        self.assertEqual(len(d["gaps"]), 1)
+        self.assertEqual(d["gaps"][0]["start"], date(2026, 12, 2))
+        self.assertEqual(d["gaps"][0]["end"], date(2026, 12, 3))
+
+        # 3. INR difference formats sign before rupee symbol; public statement hides rupee hint.
+        rec_html = answers.receipt(d, 85)
+        self.assertNotIn("₹+", rec_html)
+        self.assertNotIn("₹-", rec_html)
+        pub_stmt = views.statement(tracker.agg(gap_calls), None, 85, 20.0, {}, public=True)
+        self.assertNotIn("per rupee", pub_stmt)
+        priv_stmt = views.statement(tracker.agg(gap_calls), None, 85, 20.0, {}, public=False)
+        self.assertIn("per rupee", priv_stmt)

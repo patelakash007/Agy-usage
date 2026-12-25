@@ -382,7 +382,7 @@ def load_conversation_meta():
             ):
                 meta[cid] = {"parent_id": pid or ""}
     except Exception as e:
-        meta_error = str(e)
+        meta_error = type(e).__name__
     return meta, meta_error
 
 
@@ -531,7 +531,7 @@ def _enrich(rec, top, inner, ctx, runs, step):
         rec["assignment"] = None
 
 
-SCAN_CACHE_VERSION = 2
+SCAN_CACHE_VERSION = 3
 
 _EVENT_FIELDS = (
     "kind", "state", "ts", "run", "failed", "eid", "end",
@@ -539,10 +539,10 @@ _EVENT_FIELDS = (
 )
 
 
-def _cache_version_key():
+def _cache_version_key(collect_steps=True):
     offset = datetime.now().astimezone().utcoffset()
     minutes = int(offset.total_seconds() // 60) if offset is not None else 0
-    return f"{SCAN_CACHE_VERSION}:{minutes}"
+    return f"{SCAN_CACHE_VERSION}:{minutes}:{int(bool(collect_steps))}"
 
 
 def _pack_event(event):
@@ -587,7 +587,7 @@ def _db_sig(dbp, is_sub):
     return [st.st_mtime_ns, st.st_size, wm, ws, int(bool(is_sub))]
 
 
-def _scan_one_db(dbp, cid, is_sub):
+def _scan_one_db(dbp, cid, is_sub, collect_steps=True):
     """Extract all raw metadata from one conversation SQLite DB into a JSON-cacheable dict."""
     fallback_ts = os.path.getmtime(dbp)
     exits = Counter()
@@ -705,7 +705,7 @@ def _scan_one_db(dbp, cid, is_sub):
                             elif ufn == 7 and uwt == "b" and not c_rid:
                                 c_rid = uv.decode("utf-8", "replace")
                         step_cands.append([ts or fallback_ts, c_rid, u_v, bool(ts), ev_idx])
-                    if has_full_steps:
+                    if collect_steps and has_full_steps:
                         dur = event.get("duration")
                         if st_type == 132 and dur is not None:
                             tool_durs.append(dur)
@@ -813,15 +813,20 @@ def _scan_one_db(dbp, cid, is_sub):
                 ])
             except Exception:
                 row_errors += 1
+        # Drop same-DB step candidates already covered by gen_metadata (99%+ of rows).
+        if step_cands and gm_items:
+            gm_rids = {item[1] for item in gm_items if item[1]}
+            if gm_rids:
+                step_cands = [sc for sc in step_cands if not (sc[1] and sc[1] in gm_rids)]
     except Exception:
         db_errors += 1
     return dict(
         exits={str(k): v for k, v in exits.items()},
         events=events,
-        step_totals=step_totals,
-        tool_durs=tool_durs,
-        by_day=by_day,
-        enum_steps=enum_steps,
+        step_totals=step_totals if collect_steps else [0, 0, 0, 0, 0, 0],
+        tool_durs=tool_durs if collect_steps else [],
+        by_day=by_day if collect_steps else {},
+        enum_steps=enum_steps if collect_steps else [],
         enum_models=enum_models,
         gm_items=gm_items,
         step_cands=step_cands,
@@ -867,7 +872,7 @@ def _apply_windows_to_steps(step_stats, enum_steps_all, enum_to_model, windows, 
                 dst.setdefault(period, Counter()).update(em[pool, period])
 
 
-def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cache=False):
+def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cache=False, collect_steps=True):
     calls = []
     seen_resp = set()
     seen_unkeyed = Counter()
@@ -900,7 +905,7 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
     db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
     cache_path = records.ROOT / "archive" / "scan_cache.json"
     cache_dbs = {}
-    cache_ver = _cache_version_key()
+    cache_ver = _cache_version_key(collect_steps)
     if use_cache and cache_path.exists():
         try:
             loaded = json.loads(cache_path.read_text(encoding="utf-8"))
@@ -925,13 +930,13 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
             except OSError:
                 sig = None
         if cached is None:
-            parsed = _scan_one_db(dbp, cid, is_sub)
+            parsed = _scan_one_db(dbp, cid, is_sub, collect_steps=collect_steps)
             if sig is not None and not parsed["db_errors"] and not parsed["row_errors"]:
-                parsed["events"] = [_pack_event(ev) for ev in parsed["events"]]
-                new_cache[cid] = {"sig": sig, "data": parsed}
+                new_cache[cid] = {
+                    "sig": sig,
+                    "data": {**parsed, "events": [_pack_event(ev) for ev in parsed["events"]]},
+                }
                 cache_dirty = True
-            else:
-                parsed["events"] = [_pack_event(ev) for ev in parsed["events"]]
         else:
             parsed = cached
             if sig is not None:
@@ -942,21 +947,22 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
         scan_diag["skipped_zero_tok"] += parsed["skipped_zero_tok"]
         for k, v in parsed["exits"].items():
             exits[int(k)] += v
-        st = parsed["step_totals"]
-        step_stats["total_steps"] += st[0]
-        step_stats["user_prompts"] += st[1]
-        step_stats["ai_turns"] += st[2]
-        step_stats["tool_calls"] += st[3]
-        step_stats["compactions"] += st[4]
-        step_stats["error_steps"] += st[5]
-        step_stats["tool_durs"].extend(parsed["tool_durs"])
-        for dk, dv in parsed["by_day"].items():
-            ds = step_stats["by_day"].setdefault(dk, {"prompts": 0, "turns": 0, "tools": 0, "errors": 0})
-            ds["prompts"] += dv[0]
-            ds["turns"] += dv[1]
-            ds["tools"] += dv[2]
-            ds["errors"] += dv[3]
-        enum_steps_all.extend(parsed["enum_steps"])
+        if collect_steps:
+            st = parsed["step_totals"]
+            step_stats["total_steps"] += st[0]
+            step_stats["user_prompts"] += st[1]
+            step_stats["ai_turns"] += st[2]
+            step_stats["tool_calls"] += st[3]
+            step_stats["compactions"] += st[4]
+            step_stats["error_steps"] += st[5]
+            step_stats["tool_durs"].extend(parsed["tool_durs"])
+            for dk, dv in parsed["by_day"].items():
+                ds = step_stats["by_day"].setdefault(dk, {"prompts": 0, "turns": 0, "tools": 0, "errors": 0})
+                ds["prompts"] += dv[0]
+                ds["turns"] += dv[1]
+                ds["tools"] += dv[2]
+                ds["errors"] += dv[3]
+            enum_steps_all.extend(parsed["enum_steps"])
         for eid_s, pair in parsed["enum_models"].items():
             eid = int(eid_s)
             prev_m = enum_to_model.get(eid)
@@ -1026,7 +1032,8 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
             event["model"] = canonical_model_label(ident[0] or ident[1])
             event["pool"] = get_model_price_and_pool(*ident)[1]
 
-    _apply_windows_to_steps(step_stats, enum_steps_all, enum_to_model, windows, now)
+    if collect_steps:
+        _apply_windows_to_steps(step_stats, enum_steps_all, enum_to_model, windows, now)
 
     for cid, is_sub, ts, rid, u_v_raw, timed, event in step_usage_candidates:
         try:
@@ -1173,7 +1180,7 @@ CSV_FIELDS = [
 def load_history():
     if not os.path.exists(HISTORY_CSV):
         return []
-    with open(HISTORY_CSV, "r", newline="") as f:
+    with open(HISTORY_CSV, "r", newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
@@ -1336,9 +1343,10 @@ def _check_pool_window(
                 f"{pool_label} usage ratio matched ({ratio:.2f}:1) — 5h fell {d5*100:.2f}% and weekly fell {dw*100:.2f}%."
             )
 
+        pool_caps = {pool + "_5h": cap_5h, pool + "_weekly": cap_wk}
         off_dev = (
             p_loc is not None and c_loc is not None
-            and records._off_device((d5, dw, c_loc - p_loc), pool, CAPS)
+            and records._off_device((d5, dw, c_loc - p_loc), pool, pool_caps)
             and (d5 * cap_5h >= 0.05 or c_loc - p_loc < 1e-6)
         )
         if off_dev:
@@ -1514,7 +1522,7 @@ def detect_changes(
     if quota_ok:
         bad_pools = set(unknown_pools or ())
         for pool, label, display in (("gemini", "Gemini", "Gemini"), ("3p", "3P", "Claude & GPT")):
-            if pool in bad_pools:
+            if pool in bad_pools or records.unpriced_changed(prev, cur, pool):
                 notes.append(f"Skipping {display} limit estimates because an unpriced model was used in that pool.")
                 continue
             short, week = pool + "_5h", pool + "_weekly"
@@ -1529,9 +1537,17 @@ def detect_changes(
 
             alert, checked, details = assess(prev)
             start = records.comparison_start(history, prev, cur, pool, CAPS)
-            if start is not prev:
+            if start is not prev and not records.unpriced_changed(start, cur, pool):
                 cumulative, confirmed, combined = assess(start)
-                if (not alert and (cumulative or confirmed)) or (alert and not cumulative and confirmed):
+                prev_spend = (
+                    (_safe_float(cur.get(f"lifetime_{pool}_usd")) or 0.0)
+                    - (_safe_float(prev.get(f"lifetime_{pool}_usd")) or 0.0)
+                )
+                if (
+                    (not alert and (cumulative or confirmed))
+                    or (alert and not cumulative and confirmed)
+                    or (alert and cumulative and prev_spend < 0.05 and combined)
+                ):
                     alert, checked = cumulative, confirmed
                     details = [f"{display} combined readings since {start.get('timestamp_local', 'the earlier check')}."]
                     details.extend(combined)
@@ -1681,8 +1697,9 @@ def render_html(
         budget_label,
     )
     value_html = answers.receipt(detail, fx) if detail else ""
+    is_public = bool(os.environ.get("AGY_PUBLIC_REPORT"))
     if not detail or not detail["plan_count"] or paid_inr or data.get("total_paid"):
-        value_html += views.statement(stats_all, paid_inr, fx, PLAN_USD, data)
+        value_html += views.statement(stats_all, paid_inr, fx, PLAN_USD, data, public=is_public)
     value_html += dashboard.token_cost_mix_card(stats_all)
     value_html += dashboard.cache_efficiency_card(
         stats_all, analysis.get("cache_upside"), analysis.get("cache_gaps"),
@@ -1745,7 +1762,7 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.baseline:
         try:
-            datetime.strptime(args.baseline, "%Y-%m-%d")
+            args.baseline = datetime.strptime(args.baseline, "%Y-%m-%d").strftime("%Y-%m-%d")
         except ValueError:
             parser.error("--baseline must be a valid YYYY-MM-DD date.")
     if os.environ.get("AGY_PUBLIC_REPORT") and (args.paid_inr is not None or args.total_paid_inr is not None):
@@ -1773,9 +1790,9 @@ def refresh():
     conv_meta, meta_error = load_conversation_meta()
     history = load_history()
     use_cache = not args.no_cache
-    save_cache = use_cache and not args.no_log
+    save_cache = use_cache and not args.no_log and not meta_error
     calls, db_count, scan_diag = scan_all_calls(
-        conv_meta, now_ts, None, use_cache=use_cache, save_cache=save_cache
+        conv_meta, now_ts, None, use_cache=use_cache, save_cache=save_cache, collect_steps=False
     )
     t_ver.join()
     t_qta.join()
@@ -1900,9 +1917,8 @@ def refresh():
 
     rate, rate_text = records.rates(CAPS, MODEL_PRICES, EXACT_SLUG_PRICES, MODEL_ENUM_FALLBACK)
     prev = history[-1] if history else None
-    scan_ok = not scan_diag["row_errors"] and not scan_diag["db_errors"]
+    scan_ok = not scan_diag["row_errors"] and not scan_diag["db_errors"] and not meta_error
     dropped = bool(prev and len(calls) < (_safe_float(prev.get("lifetime_calls")) or 0))
-    unknown_pools = {c["pool"] for c in calls if not c.get("known_price")}
     row.update(rate_id=rate, source="manual",
                quality="complete" if scan_ok and not dropped else "partial")
     ids = sorted({c["slug"] for c in calls if c["slug"]})
@@ -1921,7 +1937,6 @@ def refresh():
         history=history,
         scan_diag=scan_diag,
         meta_error=meta_error,
-        unknown_pools=unknown_pools,
     )
 
     if prev and prev.get("model_ids") and scan_ok:
@@ -1969,7 +1984,7 @@ def refresh():
     periods = analysis["periods"]
     data = observations.build(
         calls, scan_diag, conv_meta, periods, history, now_ts, version, rate, stability, CAPS,
-        include_experiments=False,
+        include_experiments=False, include_unused=False, refills=refills,
     )
     observations.journal(data, now_ts, save=will_log and scan_ok and not dropped)
     plans = []
@@ -2021,7 +2036,7 @@ def refresh():
     today_cache_note = ""
     if today_cache:
         saved = today_cache["saved_usd"]
-        if abs(saved) >= 0.005:
+        if saved is not None and abs(saved) >= 0.005:
             verb = f"${saved:,.2f} less" if saved > 0 else f"${abs(saved):,.2f} more"
             today_cache_note = f" (today {today_cache['hit_pct']:.1f}%, {today_cache['diff_pts']:+.1f} pts · {verb} than avg)"
         else:

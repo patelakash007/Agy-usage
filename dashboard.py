@@ -103,7 +103,6 @@ def header(plan, updated, metadata):
     <div class="hero-art">{art}</div>
     <div class="hero-copy">
       <div class="brand">
-        <span class="eyebrow">{PRODUCT}</span>
         <h1>{PRODUCT} Usage</h1>
         <span class="plan">{escape(plan)}</span>
       </div>
@@ -148,8 +147,8 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
         return ""
     spike_days = set(spike_days or ())
     n = len(day_items)
-    w, h = 420, 188
-    pl, pr, pt, pb = 38, 16, 26, 28
+    w, h = 420, 192
+    pl, pr, pt, pb = 40, 16, 28, 30
     pw, ph = w - pl - pr, h - pt - pb
     max_cost = max(max((d["cost"] for _, d in day_items), default=0.0), daily_budget * 1.15, 1.0) * 1.12
 
@@ -159,7 +158,7 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
         val_usd = max_cost * frac
         grid.append(
             f'<line x1="{pl}" y1="{gy:.1f}" x2="{w-pr}" y2="{gy:.1f}" stroke="var(--line)" stroke-dasharray="4 4"/>'
-            f'<text x="{pl-5}" y="{gy+3:.1f}" text-anchor="end" font-size="9" font-weight="800" fill="var(--muted)">${val_usd:.0f}</text>'
+            f'<text x="{pl-5}" y="{gy+3.5:.1f}" text-anchor="end" font-size="10.5" font-weight="800" fill="var(--muted)">${val_usd:.0f}</text>'
         )
 
     step = pw / max(1, n)
@@ -187,28 +186,30 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
                 bars.append(_mini_star(cx, max(12.0, by - 7.5), 4.4))
         if label_every == 1 or (i % label_every == 0 and (n - 1 - i) >= 2) or i == n - 1:
             x_labels.append(
-                f'<text x="{cx:.1f}" y="{h-9}" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">{escape(day[5:])}</text>'
+                f'<text x="{cx:.1f}" y="{h-9}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--muted)">{escape(day[5:])}</text>'
             )
 
     base_axis = f'<path d="M{pl} {pt+ph:.1f} H{w-pr}" stroke="var(--border-ink)" stroke-width="2.2" stroke-linecap="round"/>'
-    axis_hdr = f'<text x="{pl}" y="14.5" text-anchor="start" font-size="8" font-weight="850" fill="var(--muted)">DAILY SPEND ($)</text>'
+    axis_hdr = f'<text x="{pl}" y="16" text-anchor="start" font-size="10" font-weight="850" fill="var(--muted)">DAILY SPEND ($)</text>'
     bud_svg = ""
     bud_pill = ""
+    bud_leg = ""
     if daily_budget > 0:
         bud_y = pt + ph * (1.0 - daily_budget / max_cost)
         bud_svg = (
             f'<line x1="{pl}" y1="{bud_y:.1f}" x2="{w-pr}" y2="{bud_y:.1f}" '
             'stroke="var(--border-ink)" stroke-width="2" stroke-dasharray="6 4" opacity=".75"/>'
         )
-        pill_w, pill_h = 74, 13
-        pill_x, pill_y = w - pr - pill_w, 5.0
+        pill_w, pill_h = 84, 15
+        pill_x, pill_y = w - pr - pill_w, 4.5
         bud_pill = (
             f'<line x1="{pill_x-14:.1f}" y1="{pill_y + pill_h/2:.1f}" x2="{pill_x-3:.1f}" y2="{pill_y + pill_h/2:.1f}" '
             'stroke="var(--border-ink)" stroke-width="1.6" stroke-dasharray="3 2"/>'
             f'<rect x="{pill_x:.1f}" y="{pill_y:.1f}" width="{pill_w}" height="{pill_h}" rx="4" '
             'fill="var(--sun)" stroke="var(--border-ink)" stroke-width="1.4"/>'
-            f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 9.5:.1f}" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">${daily_budget:.0f}/D REF</text>'
+            f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 10.8:.1f}" text-anchor="middle" font-size="9.5" font-weight="900" fill="#141412">${daily_budget:.0f}/D REF</text>'
         )
+        bud_leg = f'<span><span class="dot" style="background:var(--amber)"></span>{escape(budget_label)} (${daily_budget:.2f}/d)</span>'
 
     spike_leg = (
         '<span><span class="dot" style="background:var(--primary)"></span>Unusual spike day</span>'
@@ -219,8 +220,7 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
         f'{"".join(grid)}{"".join(bars)}{base_axis}{bud_svg}{axis_hdr}{bud_pill}{"".join(x_labels)}</svg>'
         '<div class="legend" style="margin-top:8px">'
         '<span><span class="dot" style="background:var(--blue)"></span>Daily API value ($)</span>'
-        f"{spike_leg}"
-        f'<span><span class="dot" style="background:var(--amber)"></span>{escape(budget_label)} (${daily_budget:.2f}/d)</span>'
+        f"{spike_leg}{bud_leg}"
         "</div>"
     )
 
@@ -313,7 +313,7 @@ def weekly_cost_chart(bridge):
     for label, value in bridge["parts"]:
         side = "increase" if value >= 0 else "decrease"
         rows.append(
-            f'<div class="driver"><span>{label}</span><div class="driver-axis" aria-hidden="true">'
+            f'<div class="driver"><span>{escape(label)}</span><div class="driver-axis" aria-hidden="true">'
             f'<i class="{side}" style="width:{abs(value) / largest * 50:.2f}%"></i></div>'
             f'<b>{signed(value)}</b></div>'
         )
@@ -397,10 +397,11 @@ def period_card(periods, activity=None):
         note += f' {periods["excluded"]:,} calls without a reliable time at refresh appear only in Lifetime here.'
     if not periods["history_ok"]:
         note += " Local history is incomplete. Comparisons are paused."
+    period_cls = "period period-4" if len(choices) == 3 else "period"
     return (
         '<div class="card usage-periods"><div class="row-between"><strong>What did I use?</strong>'
         '<span class="pill pill-sun">On this device</span></div>'
-        f'<div class="period" role="group" aria-label="Usage period">{"".join(controls)}</div>'
+        f'<div class="{period_cls}" role="group" aria-label="Usage period">{"".join(controls)}</div>'
         f'{"".join(panels)}<p class="kpi-sub research-note">Dollar amounts estimate what this work '
         f'would cost at public API prices. Your subscription is billed separately.{note}</p></div>'
     )
@@ -524,7 +525,7 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
         '<div class="legend" style="margin-top:6px">'
         '<span><span class="dot" style="background:var(--mint)"></span>Gemini</span>'
         '<span><span class="dot" style="background:var(--lav)"></span>Claude &amp; GPT</span></div>'
-        f'<div class="ledger-list">{"".join(rows) if rows else "<p class=kpi-sub>No daily calls recorded yet.</p>"}</div>'
+        f'<div class="ledger-list">{"".join(rows) if rows else "<p class=\"kpi-sub\">No daily calls recorded yet.</p>"}</div>'
         f"{more_note}</div>"
     )
     return daily_card + weekly_card + ledger_card
@@ -585,7 +586,7 @@ def model_tradeoffs_card(tradeoffs):
         '<div class="card">'
         '<div class="row-between"><strong>Model-switching trade-offs &amp; potential quota savings</strong>'
         f'<span class="pill pill-sun">Est. · {escape(tradeoffs["pool_label"])} pool</span></div>'
-        f'<div class="kpi-sub">Compared against your top model <strong>{escape(tradeoffs["anchor"])}</strong> '
+        f'<div class="kpi-sub">Compared against your highest-spend model <strong>{escape(tradeoffs["anchor"])}</strong> '
         f'(observed ${tradeoffs["anchor_avg"]:.4f}/call · list {rate_s} per 1M · {tradeoffs["anchor_calls"]:,} calls).</div>'
         f'<div class="tradeoff-grid">{"".join(cards)}</div>'
         '<p class="kpi-sub" style="margin-top:9px">Estimates use your observed averages across different tasks; actual savings depend on task difficulty and call count. '
@@ -599,8 +600,8 @@ def model_tradeoffs_card(tradeoffs):
 def _cache_gap_svg(cache_gaps):
     if not cache_gaps or not any(b["calls"] > 0 for b in cache_gaps):
         return '<p class="kpi-sub">No follow-up gap timings recorded yet.</p>'
-    w, h = 420, 148
-    pl, pr, pt, pb = 18, 18, 22, 34
+    w, h = 420, 158
+    pl, pr, pt, pb = 14, 14, 24, 38
     pw, ph = w - pl - pr, h - pt - pb
     step = pw / len(cache_gaps)
     bar_w = min(44.0, step * 0.62)
@@ -624,14 +625,15 @@ def _cache_gap_svg(cache_gaps):
                     f'fill="{fill}" stroke="var(--border-ink)" stroke-width="1.6">'
                     f'<title>{escape(b["name"])}: {hit_pct:.1f}% input reused · {b["any_pct"]:.0f}% any reuse · {b["calls"]:,} calls</title></rect>'
                 )
-            bars.append(f'<text x="{cx:.1f}" y="{max(12.0, by - 5.0):.1f}" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">{hit_pct:.0f}%</text>')
-            cnt_lbl = f'{b["calls"]:,} · {b["any_pct"]:.0f}% hit'
+            bars.append(f'<text x="{cx:.1f}" y="{max(14.0, by - 6.0):.1f}" text-anchor="middle" font-size="11" font-weight="900" fill="var(--ink)">{hit_pct:.0f}%</text>')
+            cnt_txt = f"{b['calls']/1000:.1f}k" if b["calls"] >= 10000 else f"{b['calls']:,}"
+            cnt_lbl = f'{cnt_txt} · {b["any_pct"]:.0f}%'
         else:
-            bars.append(f'<text x="{cx:.1f}" y="{pt + ph - 5.0:.1f}" text-anchor="middle" font-size="9" font-weight="750" fill="var(--muted)">—</text>')
+            bars.append(f'<text x="{cx:.1f}" y="{pt + ph - 6.0:.1f}" text-anchor="middle" font-size="10.5" font-weight="750" fill="var(--muted)">—</text>')
             cnt_lbl = "0 calls"
         bars.append(
-            f'<text x="{cx:.1f}" y="{h-19}" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">{escape(b["short"])}</text>'
-            f'<text x="{cx:.1f}" y="{h-7}" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">{escape(cnt_lbl)}</text>'
+            f'<text x="{cx:.1f}" y="{h-21}" text-anchor="middle" font-size="11" font-weight="850" fill="var(--ink)">{escape(b["short"])}</text>'
+            f'<text x="{cx:.1f}" y="{h-7}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">{escape(cnt_lbl)}</text>'
         )
     base = f'<path d="M{pl-2} {pt+ph:.1f} H{w-pr+2}" stroke="var(--border-ink)" stroke-width="2.2" stroke-linecap="round"/>'
     return (
@@ -660,7 +662,9 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact, cache_
             if not cmp:
                 continue
             saved = cmp["saved_usd"]
-            if abs(saved) < 0.005:
+            if saved is None:
+                delta_lbl = "unpriced models — dollar diff paused"
+            elif abs(saved) < 0.005:
                 delta_lbl = "on par with your overall average"
             elif saved > 0:
                 delta_lbl = f'{_fmt_usd(saved)} less than at your {cmp["baseline_pct"]:.1f}% average'
@@ -762,8 +766,7 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact, cache_
         '<div class="cache-bars">'
         '<div class="row-between"><strong>Cache efficiency (observed)</strong>'
         f'<span class="pill pill-mint">{pct:.1f}% overall average</span></div>'
-        f'<p class="kpi-sub">Recorded usage is worth <strong>${cost:,.2f}</strong> at API prices. '
-        f"Output &amp; thinking are {out_tok_pct:.2f}% of tokens but <strong>{out_share:.0f}%</strong> of cost.</p>"
+        f'<p class="kpi-sub">Recorded usage is worth <strong>${cost:,.2f}</strong> at API prices across {stats["calls"]:,} calls.</p>'
         f"{miss_html}</div></div>"
         f"{vs_html}"
         '<div class="viz-sub">'

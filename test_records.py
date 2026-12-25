@@ -921,7 +921,7 @@ class QuotaRegressionTests(unittest.TestCase):
         dsc14 = dashboard.daily_spend_chart(days14, daily_budget=17.14)
         self.assertIn(">12-14</text>", dsc14)
         self.assertNotIn(">12-13</text>", dsc14)
-        self.assertIn('y="5.0" width="74"', dsc14)
+        self.assertIn('y="4.5" width="84"', dsc14)
 
         # 2. trend_html outlier suppresses colliding $0 tick, shows date ticks, preserves polyline count.
         p1 = dict(pool="gemini", end="2026-12-01 10:00", rate_id="r1", cap_5h=500.0, cap_weekly=120.0, ratio=4.0)
@@ -1009,7 +1009,7 @@ class QuotaRegressionTests(unittest.TestCase):
             ("2026-12-10", {"cost": 10.0, "total": 10_000_000, "calls": 100, "cache_hit_pct": 88.0}),
             ("2026-12-11", {"cost": 35.0, "total": 50_000_000, "calls": 400, "cache_hit_pct": 96.0}),
         ]
-        self.assertIn('y="5.0" width="74"', dashboard.daily_spend_chart(days, daily_budget=17.14))
+        self.assertIn('y="4.5" width="84"', dashboard.daily_spend_chart(days, daily_budget=17.14))
 
         # 6. trend_html legacy -> first hash does not trigger false "Reference rates changed" notice.
         p_leg = dict(pool="gemini", end="2026-12-12 10:00", rate_id="legacy", cap_5h=30.0, cap_weekly=120.0, ratio=4.0)
@@ -1164,17 +1164,6 @@ class QuotaRegressionTests(unittest.TestCase):
         lvl_s, title_s, _ = records.verdict({"ok": False, "reason": "schema"}, True, [], [], tracker.CAPS)
         self.assertEqual(lvl_s, "warn")
         self.assertIn("format changed", title_s)
-
-        # 5. notice_summary routes cache, missing DBs, and flat meters cleanly without double-filing cache as limit
-        ns = records.notice_summary([
-            {"timestamp_local": "2026-12-16 10:00", "alerts": "Lifetime cache hit rate dropped -3.50 pts"},
-            {"timestamp_local": "2026-12-16 11:00", "alerts": "Warning: 1 local conversation DB(s) failed to open/read."},
-            {"timestamp_local": "2026-12-16 12:00", "alerts": "Gemini meters stayed flat"},
-        ])
-        self.assertIn("Cache changes · 1 check", ns)
-        self.assertIn("Missing records · 1 check", ns)
-        self.assertIn("Limit or meter differences · 1 check", ns)
-        self.assertNotIn("Other notices", ns)
 
         # 6. chat_fit_stats uses peak 5h burst for 5h fit on multi-day marathon chats
         c_day1 = tracker._build_call_record(1_700_000_000, "m1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000000, 5: 0, 3: 500000})
@@ -1719,3 +1708,75 @@ class QuotaRegressionTests(unittest.TestCase):
             txt = (Path(tmp) / "FINDINGS.md").read_text(encoding="utf-8")
             self.assertIn("### Most-used models", txt)
             self.assertNotIn("Will my usual pace fit each model?", txt)
+
+    def test_repo_audit_edge_cases(self):
+        import dashboard
+        import observations
+        from datetime import timezone
+
+        # 1. Direct bonus refill still detected even when a local DB hiccup marked quality=partial.
+        b = dict(timestamp_local="2026-12-25 10:00:00", quality="partial",
+                 gemini_weekly_reset="2027-01-01T00:00:00Z", gemini_weekly_rem="0.50",
+                 gemini_5h_reset="2026-12-25T15:00:00Z", gemini_5h_rem="0.50")
+        a = dict(b, timestamp_local="2026-12-25 11:00:00", quality="complete", gemini_weekly_rem="1.00")
+        hit = records.detect_bonus_refill(b, a, "gemini", 30.0, 120.0)
+        self.assertIsNotNone(hit)
+        self.assertTrue(hit["full_reset"])
+
+        # 2. Missing 5h reset time on a spent meter yields s5_status='unknown', not 'idle'.
+        now = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc).timestamp()
+        fc = insights.quota_forecast(
+            dict(ok=True, pools=[dict(
+                pool="gemini", name="Gemini",
+                rem_5h=0.45, reset_5h="—", reset_5h_iso="",
+                rem_weekly=0.80, reset_weekly="Jan 01", reset_weekly_iso="2027-01-01T00:00:00Z",
+            )]),
+            tracker.CAPS, now,
+        )
+        self.assertEqual(fc["pools"][0]["s5_status"], "unknown")
+
+        # 3. All-unpriced calls return saved_usd=None in cache_vs_baseline and pause dollar diff in weekly_explanations.
+        u = dict(tracker._build_call_record(now - 60, "u1", False, "Future Model", "future-model",
+                                            {2: 50000, 5: 50000, 3: 1000}), timed=True)
+        cv = insights.cache_vs_baseline([u], 90.0)
+        self.assertIsNone(cv["saved_usd"])
+        we = insights.weekly_explanations([u], [u], True, tracker.agg, tracker.CAPS)
+        self.assertIn("unpriced", we["headline"].lower())
+        self.assertFalse(we["pools"][0]["priced"])
+
+        # 4. daily_spend_chart hides the budget legend entry when daily_budget <= 0.
+        days = [("2026-12-25", {"cost": 5.0, "total": 1000, "calls": 10, "cache_hit_pct": 90.0})]
+        self.assertNotIn("$0.00/d", dashboard.daily_spend_chart(days, daily_budget=0.0))
+
+        # 5. usage_periods checks global earliest record, not per-pool first call.
+        wk_end = now + 3 * 86400
+        old_end = wk_end - 7 * 86400
+        live = dict(ok=True, pools=[
+            dict(pool="gemini", name="Gemini", rem_5h=1.0, reset_5h="", reset_5h_iso="",
+                 rem_weekly=0.9, reset_weekly="", reset_weekly_iso=datetime.fromtimestamp(wk_end, tz=timezone.utc).isoformat()),
+            dict(pool="3p", name="Claude & GPT", rem_5h=1.0, reset_5h="", reset_5h_iso="",
+                 rem_weekly=0.9, reset_weekly="", reset_weekly_iso=datetime.fromtimestamp(wk_end, tz=timezone.utc).isoformat()),
+        ])
+        hist = [dict(
+            timestamp_local=datetime.fromtimestamp(old_end - 3600).strftime("%Y-%m-%d %H:%M:%S"),
+            **{"3p_weekly_reset": datetime.fromtimestamp(old_end, tz=timezone.utc).isoformat()},
+        )]
+        early_gem = dict(tracker._build_call_record(old_end - 10 * 86400, "g0", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 1000, 5: 0, 3: 100}), timed=True)
+        later_3p_old = dict(tracker._build_call_record(old_end - 6 * 86400, "c0", False, "Claude Opus 5.5 (High)", "claude-opus-5-5", {2: 1000, 5: 0, 3: 100}), timed=True)
+        later_3p_new = dict(tracker._build_call_record(now - 3600, "c1", False, "Claude Opus 5.5 (High)", "claude-opus-5-5", {2: 1000, 5: 0, 3: 100}), timed=True)
+        periods, _, _, _, _, _ = insights.usage_periods([early_gem, later_3p_old, later_3p_new], now, live, hist, tracker.agg, tracker.CAPS, True)
+        p3 = next(p for p in periods["pools"] if p["key"] == "3p")
+        self.assertIn("previous", p3["weekly"])
+        self.assertEqual(p3["weekly"]["previous"]["calls"], 1)
+
+        # 6. journal deduplicates Bonus reset events across cap updates.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(records, "ROOT", Path(tmp)):
+            d1 = dict(alerts=[], cautions=[], timeline=[
+                ("2026-12-25 10:00", "Bonus reset", "Gemini · full refill (est. +$40.00 / +33.3%, weekly reset unchanged)")
+            ])
+            observations.journal(d1, now, save=True)
+            d2 = dict(alerts=[], cautions=[], timeline=[
+                ("2026-12-25 10:00", "Bonus reset", "Gemini · full refill (est. +$45.00 / +33.3%, weekly reset unchanged)")
+            ])
+            observations.journal(d2, now, save=True)
+            self.assertEqual(sum(k == "Bonus reset" for _, k, _ in d2["timeline"]), 1)

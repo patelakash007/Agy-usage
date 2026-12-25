@@ -312,7 +312,7 @@ def model_tables(agg, prior, recent, complete, by_model, step_stats=None):
         for name, group in grouped.items():
             stats = agg(group)
             timed = [c for c in group if _has_wait(c)]
-            speeds = [c["out"]/c["gen_s"] for c in timed if _has_speed(c)]
+            speeds = [c["out"]/c["gen_s"] for c in group if _has_speed(c)]
             stats["wait"] = statistics.median(c["ttft_s"] for c in timed) if len(timed) >= 10 else None
             stats["speed"] = statistics.median(speeds) if len(speeds) >= 10 else None
             result[name] = stats
@@ -370,8 +370,9 @@ def weekly_summary(calls, now, agg, prior=None, recent=None, complete=None):
             groups = [[c for c in group if c["pool"] == pool] for group in (prior, recent)]
             a, b = map(agg, groups)
             if a["calls"] or b["calls"]:
-                impact = chat_contribution(*groups, a["cost"], b["cost"])
-                pools.append(dict(pool=pool, label=label, prior=a, recent=b, impact=impact))
+                priced = not a["unpriced"] and not b["unpriced"]
+                impact = chat_contribution(*groups, a["cost"], b["cost"]) if priced else None
+                pools.append(dict(pool=pool, label=label, prior=a, recent=b, impact=impact, priced=priced))
     return dict(complete=complete, pools=pools)
 
 
@@ -795,6 +796,17 @@ def cache_vs_baseline(calls, baseline_pct):
     hit_pct = sum(c["cache_read"] for c in calls) / tot_in * 100.0
     ratio = max(0.0, min(1.0, baseline_pct / 100.0))
     priced = [c for c in calls if c.get("known_price") and c.get("rates")]
+    if not priced:
+        return dict(
+            calls=len(calls),
+            hit_pct=hit_pct,
+            baseline_pct=baseline_pct,
+            diff_pts=hit_pct - baseline_pct,
+            saved_usd=None,
+            actual_cost=None,
+            baseline_cost=None,
+            unpriced=len(calls),
+        )
     actual_in_cost = 0.0
     expected_in_cost = 0.0
     for c in priced:
@@ -812,6 +824,7 @@ def cache_vs_baseline(calls, baseline_pct):
         saved_usd=saved_usd,
         actual_cost=actual_total,
         baseline_cost=actual_total + saved_usd,
+        unpriced=len(calls) - len(priced),
     )
 
 
@@ -961,9 +974,9 @@ def reuse_groups(calls):
     return groups
 
 
-def cache_gap_stats(calls, agg):
+def cache_gap_stats(calls, agg, groups=None):
     """Structured cache reuse percentages across break-duration buckets."""
-    groups = reuse_groups(calls)
+    groups = groups if groups is not None else reuse_groups(calls)
     specs = (
         ("Under 5 min", "<5m"),
         ("5–15 min", "5–15m"),
@@ -1305,7 +1318,7 @@ def quota_forecast(live_quota, caps, now_ts):
                     wk_note = "Too early in this weekly window to forecast exhaustion reliably."
 
         # 5-hour session forecast (only when >=30 min elapsed & >=10% used)
-        s5_status = "idle"
+        s5_status = "unknown"
         s5_note = ""
         s5_hrs_to_empty = None
         if rem_5h is not None:
@@ -1458,9 +1471,23 @@ def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True
         if not a["calls"] and not b["calls"]:
             continue
         cap_wk = caps.get(pool + "_weekly", 0.0)
-        cap_pct = (b["cost"] / cap_wk * 100.0) if cap_wk > 0 else 0.0
+        priced = (a["unpriced"] == 0 and b["unpriced"] == 0)
+        cap_pct = (b["cost"] / cap_wk * 100.0) if (cap_wk > 0 and priced) else 0.0
         why_parts = []
-        if a["calls"] and b["calls"]:
+        if not priced:
+            if a["calls"] and b["calls"]:
+                call_pct = (b["calls"] / a["calls"] - 1.0) * 100.0
+                if abs(call_pct) >= 5:
+                    why_parts.append(f'{"more" if call_pct > 0 else "fewer"} calls ({call_pct:+.0f}%)')
+                cd = b["cache_hit_pct"] - a["cache_hit_pct"]
+                if cd >= 1.5:
+                    why_parts.append(f'caching improved ({a["cache_hit_pct"]:.1f}% → {b["cache_hit_pct"]:.1f}%)')
+                elif cd <= -1.5:
+                    why_parts.append(f'cache hit fell ({a["cache_hit_pct"]:.1f}% → {b["cache_hit_pct"]:.1f}%)')
+            why_parts.append("unpriced model calls excluded from dollar comparison")
+            sentence = (f'{label} calls moved from {a["calls"]:,} to {b["calls"]:,} '
+                        '(dollar comparison paused while unpriced models are present).')
+        elif a["calls"] and b["calls"]:
             d_list = drivers(a, b)
             vol_usd = dict(d_list).get("call volume", 0.0)
             per_call_usd = (b["cost"] - a["cost"]) - vol_usd
@@ -1497,7 +1524,7 @@ def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True
         else:
             sentence = f'{label} went from ${a["cost"]:.2f} to ${b["cost"]:.2f} (one week had no calls).'
 
-        if cap_wk > 0:
+        if cap_wk > 0 and priced:
             if cap_pct > 100.0:
                 meaning = f'Local API value so far (${b["cost"]:.2f}) exceeded the ${cap_wk:g}/wk reference ({cap_pct:.0f}%).'
             elif cap_pct >= 80.0:
@@ -1511,14 +1538,17 @@ def weekly_explanations(prior, recent, complete, agg, caps, *, explain_cost=True
             label=label,
             prior=a,
             recent=b,
+            priced=priced,
             sentence=sentence,
-            bridge=weekly_cost_bridge(gp, gr, agg) if explain_cost else None,
+            bridge=weekly_cost_bridge(gp, gr, agg) if (explain_cost and priced) else None,
             why=why_parts,
             meaning=meaning,
             cap_pct=cap_pct,
         ))
 
-    if tot_a["cost"] > 0:
+    if tot_a["unpriced"] or tot_b["unpriced"]:
+        headline = f'Matched pools moved from {tot_a["calls"]:,} to {tot_b["calls"]:,} calls (unpriced models paused dollar comparison).'
+    elif tot_a["cost"] > 0:
         tot_chg = (tot_b["cost"] / tot_a["cost"] - 1.0) * 100.0
         if abs(tot_chg) < 5:
             headline = f'API value across matched pools stayed steady (${tot_a["cost"]:.2f} → ${tot_b["cost"]:.2f}).'
@@ -1535,11 +1565,14 @@ def model_tradeoffs(calls, by_model, recent, caps, now):
     """Evidence-based, model-neutral comparison of the user's top model vs lighter models they already use."""
     if not by_model or not calls:
         return dict(ready=False, reason="Not enough model history yet to compare switching trade-offs.")
-    # Determine dominant pool from recent calls (falling back to lifetime)
+    # Determine dominant pool from recent calls (falling back to lifetime if recent has no priced calls)
     pool_spend = defaultdict(float)
-    for c in (recent or calls):
-        if c.get("known_price") and c.get("pool") in ("gemini", "3p"):
-            pool_spend[c["pool"]] += c["cost"]
+    for source in (recent, calls) if recent else (calls,):
+        for c in source:
+            if c.get("known_price") and c.get("pool") in ("gemini", "3p"):
+                pool_spend[c["pool"]] += c["cost"]
+        if pool_spend:
+            break
     if not pool_spend:
         return dict(ready=False, reason="Need priced model calls before comparing quota trade-offs.")
     dom_pool = max(pool_spend, key=pool_spend.get)
@@ -1564,8 +1597,8 @@ def model_tradeoffs(calls, by_model, recent, caps, now):
             m_rates[mn] = c["rates"]
         if _has_wait(c):
             m_wait[mn].append(c["ttft_s"])
-            if _has_speed(c):
-                m_speed[mn].append(c["out"] / c["gen_s"])
+        if _has_speed(c):
+            m_speed[mn].append(c["out"] / c["gen_s"])
     for c in (recent or ()):
         if c["model"] == anchor_name:
             recent_anchor_calls += 1
@@ -1636,9 +1669,9 @@ def model_tradeoffs(calls, by_model, recent, caps, now):
     )
 
 
-def switch_impact_stats(calls, agg):
+def switch_impact_stats(calls, agg, groups=None):
     """Measure observed mid-chat model/effort switching impact on cache hit rate and cold-start cost."""
-    groups = reuse_groups(calls)
+    groups = groups if groups is not None else reuse_groups(calls)
     same = groups["Unchanged model and effort"]
     switched = groups["After a model or effort switch"]
     s_same = agg(same)
@@ -1788,10 +1821,11 @@ def quota_windows(now, live, history):
     return windows
 
 
-def usage_periods(calls, now, live, history, agg, caps, history_ok=True):
+def usage_periods(calls, now, live, history, agg, caps, history_ok=True, include_peaks=True):
     """Use local midnight for Day and reset-derived, per-pool intervals for quotas."""
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     timed = [c for c in calls if c.get("timed") and c["ts"] <= now]
+    earliest_ts = min((c["ts"] for c in timed), default=None)
     periods = dict(day=agg([c for c in timed if c["ts"] >= midnight]), lifetime=agg(calls),
                    excluded=len(calls)-len(timed), history_ok=history_ok, pools=[])
     windows = quota_windows(now, live, history)
@@ -1808,7 +1842,7 @@ def usage_periods(calls, now, live, history, agg, caps, history_ok=True):
             if kind == "5h":
                 short_ends[key] = ends + ([window["end"]] if "end" in window else [])
             cap = caps.get(key + "_" + kind, 0)
-            if ends and cap > 0 and history_ok:
+            if include_peaks and ends and cap > 0 and history_ok:
                 best = 0
                 for stop in ends:
                     batch = group[bisect_left(times, stop-duration):bisect_left(times, stop)]
@@ -1824,7 +1858,7 @@ def usage_periods(calls, now, live, history, agg, caps, history_ok=True):
             window.update(stats=agg(batch), priced=all(c.get("known_price") for c in batch))
             if kind == "weekly":
                 current.extend(batch)
-            if not history_ok or "old_start" not in window or not times or times[0] > window["old_start"]:
+            if not history_ok or "old_start" not in window or earliest_ts is None or earliest_ts > window["old_start"]:
                 continue
             before = group[bisect_left(times, window["old_start"]):bisect_right(times, window["old_stop"])]
             window["previous"] = agg(before)
@@ -1871,20 +1905,22 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
             include_unused=True):
     stats = agg(calls)
     periods, prior, matched, recent, peaks, short_ends = usage_periods(
-        calls, now, live_quota, history, agg, caps, history_ok)
+        calls, now, live_quota, history, agg, caps, history_ok, include_peaks=include_unused)
     complete = bool(prior or matched)
     week_viz = weekly_summary(calls, now, agg, prior=prior, recent=matched, complete=complete)
     week_explain = weekly_explanations(prior, matched, complete, agg, caps)
     summary = ["Weekly quota at the same point · " + p["sentence"] for p in week_explain["pools"]]
-    fit = []
-    for pool in periods["pools"]:
-        short, weekly = pool["5h"], pool["weekly"]
-        key = pool["key"]
-        if (short.get("priced") and weekly.get("priced")
-                and min(caps[key+"_5h"], caps[key+"_weekly"]) > 0):
-            fit.append(dict(name=pool["name"], burst=short["stats"]["cost"], cost=weekly["stats"]["cost"],
-                            short=caps[key+"_5h"], weekly=caps[key+"_weekly"]))
-    overview = dict(today=periods["day"], history_ok=history_ok, pools=fit, full_week=bool(fit))
+    overview = None
+    if include_unused:
+        fit = []
+        for pool in periods["pools"]:
+            short, weekly = pool["5h"], pool["weekly"]
+            key = pool["key"]
+            if (short.get("priced") and weekly.get("priced")
+                    and min(caps[key+"_5h"], caps[key+"_weekly"]) > 0):
+                fit.append(dict(name=pool["name"], burst=short["stats"]["cost"], cost=weekly["stats"]["cost"],
+                                short=caps[key+"_5h"], weekly=caps[key+"_weekly"]))
+        overview = dict(today=periods["day"], history_ok=history_ok, pools=fit, full_week=bool(fit))
     overall_hit_pct = stats["cache_hit_pct"] if stats.get("total_in") else None
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     today_calls = [c for c in calls if c.get("timed") and midnight <= c["ts"] <= now]
@@ -1895,8 +1931,9 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     )
     spikes = spending_spikes(days, calls, daily_budget=daily_budget, today_excluded=today_excluded)
     cache_upside = cache_upside_data(calls, stats)
-    cache_gaps = cache_gap_stats(calls, agg)
-    switch_impact = switch_impact_stats(calls, agg)
+    groups = reuse_groups(calls)
+    cache_gaps = cache_gap_stats(calls, agg, groups=groups)
+    switch_impact = switch_impact_stats(calls, agg, groups=groups)
     tradeoffs = model_tradeoffs(calls, by_model, recent, caps, now)
     simulations = [f'{name} · {s["calls"]:,} lifetime calls' for name, s in
                    sorted(by_model, key=lambda item: -item[1]["calls"])[:3]]
@@ -1937,8 +1974,9 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
     facts = summary + worth + reuse + simulations + shifts[:3]
 
     recent_by_model = defaultdict(float)
-    for c in recent:
-        recent_by_model[c["model"]] += c["cost"]
+    if include_unused:
+        for c in recent:
+            recent_by_model[c["model"]] += c["cost"]
 
     return dict(
         periods=periods,

@@ -267,3 +267,28 @@ class TrackerTests(unittest.TestCase):
                 con.close()
                 calls3, _, _ = tracker.scan_all_calls({}, use_cache=True, save_cache=True)
                 self.assertEqual(len(calls3), 2)
+
+    def test_baseline_normalization_meta_error_and_unpriced_window_only(self):
+        # 1. --baseline normalizes unpadded dates so lexicographical splits stay valid.
+        self.assertEqual(tracker.parse_args(["--baseline", "2026-1-5"]).baseline, "2026-01-05")
+
+        # 2. conversation_summaries.db failure returns sanitized exception type (no file path).
+        with tempfile.TemporaryDirectory() as td, patch.object(tracker, "AGY_DIR", td):
+            (Path(td) / "conversation_summaries.db").write_bytes(b"not sqlite" * 20)
+            meta, err = tracker.load_conversation_meta()
+        self.assertEqual(meta, {})
+        self.assertEqual(err, "DatabaseError")
+        self.assertNotIn(td, err)
+
+        # 3. Historical unpriced calls (unchanged count) do NOT permanently block live cap checks.
+        prev = dict(gemini_5h_reset="a", gemini_weekly_reset="b", gemini_5h_rem=1.0, gemini_weekly_rem=1.0,
+                    lifetime_gemini_usd=0.0, lifetime_gemini_unpriced="2", quality="complete")
+        cur_same = dict(prev, gemini_5h_rem=0.9, gemini_weekly_rem=0.975, lifetime_gemini_usd=3.0,
+                        lifetime_gemini_unpriced="2")
+        cur_new = dict(cur_same, lifetime_gemini_unpriced="3")
+        _, alert_same, ver_same = tracker.detect_changes(prev, cur_same, quota={"ok": True})
+        self.assertFalse(alert_same)
+        self.assertIn("Gemini", ver_same)
+        notes_new, _, ver_new = tracker.detect_changes(prev, cur_new, quota={"ok": True})
+        self.assertNotIn("Gemini", ver_new)
+        self.assertIn("Skipping Gemini", " ".join(notes_new))

@@ -94,6 +94,13 @@ def caution(data, limit=1):
                 if cov and abs(cov[1] - cov[0]) >= .15:
                     reason = (f"Measurement coverage shifted from {cov[0]:.0%} to {cov[1]:.0%}, "
                               "so the two samples are not directly comparable.")
+                else:
+                    dropped = next((t for t in result["checks"] if t[2] is None and t[1]
+                                    and ("chat" in t[0] or "day" in t[0])), None)
+                    if dropped:
+                        noun = "chat" if "chat" in dropped[0] else "day"
+                        reason = (f"Removing the busiest {noun} ({dropped[1]:,} calls) leaves too few "
+                                  "matched calls to confirm this shift.")
         blocks.append('<div class="signal-note sensitive"><b>' + escape(f"{name} · {key}") + '</b>'
                       + note(reason) + '</div>')
     return "".join(blocks)
@@ -145,37 +152,6 @@ def room_left(data, forecast):
                        "Long tasks, helper work and cloud activity can use more."), "Estimate", "mint")
 
 
-def highlights(data, stats):
-    if not data or not stats["calls"]:
-        return ""
-    a = data["activity"]["day"]
-    if a["interactions"]:
-        text = (f'Of {a["messages"]:,} messages today, {a["interactions"]:,} linked to {a["linked"]:,} model calls '
-                f'and {a["linked_tools"]:,} tool actions on this device.')
-    elif not a["steps"]:
-        text = "No dated activity steps recorded since 12 AM."
-    else:
-        text = f'{a["messages"]:,} messages recorded today. No direct links to model calls yet.'
-    more = ""
-    if data["alerts"]:
-        name, label, delta = data["alerts"][0]
-        result = data["investigations"].get(name, {}).get("weekly", {}).get(label)
-        if result:
-            change = f'{metric(label, result["old"])} → {metric(label, result["new"])}'
-            detail = (f'{change} per comparable call at the same point in two weekly quotas. '
-                      'See Changes for details.')
-        else:
-            detail = "See Changes for the repeated allowance checks."
-        more = (f'<div class="signal-note"><b>{escape(name)} · {escape(label)} {escape(delta)}</b>'
-                + note(detail) + "</div>")
-    elif data.get("cautions"):
-        more = caution(data, limit=1)
-    elif data["active"]:
-        top, n = data["active"].most_common(1)[0]
-        more = line("Most used in active weekly quotas", f"{top} · {n:,} calls")
-    return card("What stands out?", f'<p class="lead">{escape(text)}</p>{more}', "On this device", "mint")
-
-
 def workload_changes(data):
     rows = []
     for pool, pair in data.get("workload", {}).items():
@@ -201,7 +177,7 @@ def workload_changes(data):
     return "".join(rows)
 
 
-def statement(stats, paid, fx, plan, observations):
+def statement(stats, paid, fx, plan, observations, public=False):
     a = observations.get("activity", {}).get("lifetime")
     total_paid = observations.get("total_paid")
     bill = f"₹{paid:,.0f}" if paid and paid > 0 else f"${plan:g}"
@@ -215,11 +191,8 @@ def statement(stats, paid, fx, plan, observations):
     if total_paid and fx > 0:
         body += line("Total paid for this history", f"₹{total_paid:,.2f}")
         body += line("Estimated API value per ₹1 paid", f'₹{stats["cost"]*fx/total_paid:,.2f}')
-    else:
+    elif not public:
         body += note("Add your total paid to see API value per rupee.")
-    if stats["total"] and stats["cost"]:
-        body += (f'<div class="signal-note">Reasoning and replies account for <b>{stats["out"]/stats["total"]:.1%}</b> '
-                 f'of tokens and <b>{(stats["cost_thinking"]+stats["cost_visible"])/stats["cost"]:.1%}</b> of API value.</div>')
     if a and a["interactions"]:
         body += line("Typical linked message", amount(a["median_cost"]))
     return card("What did my payment cover?", body, "Estimated", "sun")

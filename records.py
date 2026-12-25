@@ -146,7 +146,7 @@ def daily(days, stamp, rate):
     path = ROOT / "daily_history.csv"
     old = {}
     if path.exists():
-        with path.open(newline="") as f:
+        with path.open(newline="", encoding="utf-8") as f:
             old = {r["day"]: r for r in csv.DictReader(f, strict=True)}
     start = min([*days, *old, stamp[:10]])
     day = date.fromisoformat(start)
@@ -191,6 +191,26 @@ def idle_start(before, after, pool="3p"):
         return False
 
 
+def unpriced_changed(before, after, pool):
+    """Return True if a pool gained (or lost/corrupted) unpriced calls between two rows."""
+    unknown_key = "lifetime_" + pool + "_unpriced"
+    before_unknown = (before or {}).get(unknown_key)
+    after_unknown = (after or {}).get(unknown_key)
+    if before_unknown in (None, "") and after_unknown in (None, ""):
+        return False
+    if before_unknown in (None, ""):
+        try:
+            return int(after_unknown) != 0
+        except (TypeError, ValueError):
+            return True
+    if after_unknown in (None, ""):
+        return True
+    try:
+        return int(before_unknown) != int(after_unknown)
+    except (TypeError, ValueError):
+        return True
+
+
 def _interval(before, after, pool):
     """Return meter drops and spend only for compatible full readings."""
     if (before.get("rate_id") or "") != (after.get("rate_id") or ""):
@@ -213,25 +233,8 @@ def _interval(before, after, pool):
         delta = float(after[cost]) - float(before[cost])
     except (KeyError, TypeError, ValueError):
         return None
-    unknown_key = "lifetime_" + pool + "_unpriced"
-    before_unknown = before.get(unknown_key)
-    after_unknown = after.get(unknown_key)
-    if before_unknown in (None, "") and after_unknown in (None, ""):
-        pass
-    elif before_unknown in (None, ""):
-        try:
-            if int(after_unknown) != 0:
-                return None
-        except (TypeError, ValueError):
-            return None
-    elif after_unknown in (None, ""):
+    if unpriced_changed(before, after, pool):
         return None
-    else:
-        try:
-            if int(before_unknown) != int(after_unknown):
-                return None
-        except (TypeError, ValueError):
-            return None
     if not math.isfinite(delta) or delta < 0:
         return None
     return (*drops, delta)
@@ -299,8 +302,7 @@ def detect_bonus_refill(before, after, pool, cap_5h, cap_wk):
     """Detect same-reset-time weekly quota refills (both visible jumps and silent resets)."""
     if not before or not after or cap_5h <= 0 or cap_wk <= 0:
         return None
-    if any(r.get("quality") == "partial" for r in (before, after)):
-        return None
+    partial_local = any(r.get("quality") == "partial" for r in (before, after))
     pr_wk = before.get(pool + "_weekly_reset") or ""
     cr_wk = after.get(pool + "_weekly_reset") or ""
     if not (pr_wk and cr_wk and pr_wk == cr_wk):
@@ -353,7 +355,7 @@ def detect_bonus_refill(before, after, pool, cap_5h, cap_wk):
         prior_used = (1.0 - pw) * cap_wk
         # Guard against a 5h-only limit cut: if phone spend matches the weekly drop
         # while only the 5h meter dropped much faster, that's a 5h nerf, not a refill.
-        if (before.get("rate_id") or "") == (after.get("rate_id") or ""):
+        if not partial_local and (before.get("rate_id") or "") == (after.get("rate_id") or ""):
             try:
                 p_loc = before.get("lifetime_" + pool + "_usd")
                 c_loc = after.get("lifetime_" + pool + "_usd")
@@ -494,6 +496,8 @@ def _point_direction(point, caps):
     pool = point["pool"]
     ref_5h = caps[pool + "_5h"]
     ref_wk = caps[pool + "_weekly"]
+    if ref_5h <= 0 or ref_wk <= 0:
+        return "normal"
     exp_ratio = ref_wk / ref_5h
     d5 = point["cap_5h"] / ref_5h - 1
     dw = point["cap_weekly"] / ref_wk - 1
@@ -762,34 +766,6 @@ def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True
     )
 
 
-def notice_summary(history):
-    """Group saved notices for display without changing the original records."""
-    rows = [r for r in history if r.get("alerts")][-10:]
-    if not rows:
-        return ""
-    topics = {
-        "CLI or model updates": ("cli version", "models changed", "new model", "unpriced", "new quota pool", "quota format"),
-        "Changes to reference rates": ("reference rates changed",),
-        "Cache changes": ("cache hit", "cache rate", "cache drift"),
-        "Missing records": ("missing", "partial", "failed to open/read", "failed to decode"),
-        "Resets or adjustments": ("early reset", "adjustment", "bonus quota refill"),
-        "Limit or meter differences": ("implied", "usually ", "quota dropped", "stayed flat", "live meter dropped", "local cost fell"),
-    }
-    groups = {}
-    for row in rows:
-        text = row["alerts"].lower()
-        matches = [topic for topic, words in topics.items() if any(w in text for w in words)]
-        for topic in matches or ["Other notices"]:
-            groups.setdefault(topic, []).append(row["timestamp_local"])
-    items = "".join(f'<span class="notice-chip">{topic} · {len(dates)} {"checks" if len(dates)!=1 else "check"}'
-                    f' · latest {escape(dates[-1][5:16])}</span>' for topic, dates in groups.items())
-    return (f'<div class="viz-box"><div class="row-between"><strong>Saved notices · last {len(rows)} flagged checks</strong>'
-            f'<span class="pill pill-sun">{len(groups)} {"topic" if len(groups) == 1 else "topics"}</span></div>'
-            f'<div class="notice-chips">{items}</div>'
-            '<p class="kpi-sub" style="margin-top:8px">One check can cover several topics. '
-            'Full notes remain in history.csv.</p></div>')
-
-
 def trend_html(points, caps, rate_id=None):
     out = ['<div class="grid-2">']
     for pool, name in (("gemini", "Gemini"), ("3p", "Claude &amp; GPT")):
@@ -799,11 +775,11 @@ def trend_html(points, caps, rate_id=None):
         if not samples:
             out.append('<p class="kpi-sub">Waiting for two checks with enough phone usage before either reset.</p></div>')
             continue
-        rate = rate_id or samples[-1]["rate_id"]
-        recent = [p for p in samples if p["rate_id"] == rate]
+        rate = rate_id or all_pool[-1]["rate_id"]
+        recent = [p for p in all_pool if p["rate_id"] == rate]
+        streak = repeated_shifts(all_pool, caps, rate).get(pool)
         if len(recent) >= 2:
             normal = sum(_point_direction(p, caps) == "normal" for p in recent)
-            streak = repeated_shifts(recent, caps, rate).get(pool)
             if streak:
                 direction = "lower" if streak[0].startswith("lower") else "higher"
                 status = f"{streak[1]} consecutive estimates look {direction}. Worth checking."
@@ -815,6 +791,10 @@ def trend_html(points, caps, rate_id=None):
             med_wk = statistics.median(p["cap_weekly"] for p in recent)
             out.append(f'<div class="impact"><strong>{normal} of {len(recent)} checks matched</strong>'
                        f'<div>{status}</div><div class="kpi-sub">Median ~${med_5h:.2f}/5h · ~${med_wk:.2f}/wk · non-matches can reflect meter lag, off-device use, or a limit change</div></div>')
+        elif streak:
+            direction = "lower" if streak[0].startswith("lower") else "higher"
+            out.append(f'<div class="impact"><strong>{streak[1]} consecutive estimates look {direction}</strong>'
+                       '<div>From the previous price set (no checks at current prices yet). Worth checking.</div></div>')
         else:
             out.append('<p class="kpi-sub">Too few checks at current prices to establish a pattern.</p>')
         # Start a separate line for each contiguous pricing period.
@@ -919,7 +899,7 @@ def findings(stamp, version, quota, stats, rolling, start, history, changes, poi
     path = ROOT / "FINDINGS.md"
     marker = "<!-- end automatic summary -->"
     quick_marker = "<!-- end quick status -->"
-    original = path.read_text() if path.exists() else ""
+    original = path.read_text(encoding="utf-8") if path.exists() else ""
     if marker in original:
         notes = original.split(marker, 1)[1]
     elif "## 3. Earlier" in original:

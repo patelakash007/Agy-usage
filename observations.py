@@ -151,14 +151,6 @@ def activity(group, steps, direct):
                 retries_sample=sum(c.get("retries") is not None for c in group))
 
 
-def workload(c, match_cache):
-    """Use only conditions known before output. Never group by a measured outcome."""
-    size = c["fresh_in"] + c["cache_read"]
-    reuse = c["cache_read"] / size if size else 0
-    return (c["model"], c.get("slug"), c["is_sub"], c.get("helper"), c["stage"],
-            c["preceding"], c["gap"], band(c), (reuse >= .5, reuse >= .9) if match_cache else None)
-
-
 def compare(before, after, narrow=False, balanced=False, _meta=None):
     """Average within-group medians with identical weights in both samples."""
     meta = _meta if _meta is not None else _compare_meta(before + after)
@@ -240,12 +232,13 @@ def reviewed(before, after):
     day_of = {id(c): _day_str(c["ts"]) for c in before + after if c.get("ts")}
     for get, label in ((lambda c: c["cid"], "chat"), (lambda c: day_of.get(id(c), ""), "day")):
         leaders = [Counter(map(get, batch)).most_common(1)[0] for batch in (before, after)]
-        for side, (leader, n) in enumerate(leaders):
+        for side, (leader, _count) in enumerate(leaders):
             if side and leader == leaders[0][0]:
                 continue
             reduced = [[c for c in batch if get(c) != leader] for batch in (before, after)]
+            removed = sum(get(c) == leader for batch in (before, after) for c in batch)
             title = "Both" if leaders[0][0] == leaders[1][0] else ("Earlier" if not side else "Later")
-            variants.append((f"{title} · busiest {label}", n, compare(*reduced, _meta=meta)))
+            variants.append((f"{title} · busiest {label}", removed, compare(*reduced, _meta=meta)))
         if leaders[0][0] != leaders[1][0]:
             reduced = [[c for c in batch if get(c) not in {leaders[0][0], leaders[1][0]}]
                        for batch in (before, after)]
@@ -455,16 +448,20 @@ def investigate(batch, pool, spans, ok, include_experiments=True):
         row["weekly"] = reviewed(a, b)
         row["dates"] = [stamp(win[k]) for k in ("old_start", "old_stop", "start")]
         row["counts"] = (len(a), len(b))
-        row["switches"] = tuple(sum(assignments(group)[1].values()) for group in (a, b))
-    sets, changes = assignments(batch)
-    row.update(changes=changes, sets=[(stamp(g[0]["ts"]), stamp(g[-1]["ts"]), len(g)) for g in sets])
-    # Compare the two most represented sets, chosen without looking at performance.
-    largest = sorted(range(len(sets)), key=lambda i: -len(sets[i]))[:2]
-    if ok and include_experiments and len(largest) == 2:
-        i, j = sorted(largest)
-        row["study"] = switch_study(batch, spans)
-        row["experiment"] = reviewed(sets[i], sets[j])
-        row["pair"] = (i+1, j+1)
+        if include_experiments:
+            row["switches"] = tuple(sum(assignments(group)[1].values()) for group in (a, b))
+    if include_experiments:
+        sets, changes = assignments(batch)
+        row.update(changes=changes, sets=[(stamp(g[0]["ts"]), stamp(g[-1]["ts"]), len(g)) for g in sets])
+        # Compare the two most represented sets, chosen without looking at performance.
+        largest = sorted(range(len(sets)), key=lambda i: -len(sets[i]))[:2]
+        if ok and len(largest) == 2:
+            i, j = sorted(largest)
+            row["study"] = switch_study(batch, spans)
+            row["experiment"] = reviewed(sets[i], sets[j])
+            row["pair"] = (i+1, j+1)
+    else:
+        row.update(changes={}, sets=[])
     if ok and len(spans) >= 2:
         groups = [[c for c in batch if start <= c["ts"] <= end] for _, start, end in spans[-2:]]
         row["version"] = reviewed(*groups)
@@ -502,14 +499,15 @@ def cycle_detail(group, steps, direct):
     return totals
 
 
-def near_limits(group, ends, kind, cap):
+def near_limits(group, ends, kind, cap, earliest_ts=None):
     """Use non-overlapping completed periods with priced records reaching the start."""
     duration = insights.QUOTA_LENGTHS[kind]
     blocks = []
     if not group or not cap:
         return blocks
+    floor_ts = earliest_ts if earliest_ts is not None else group[0]["ts"]
     for end in ends:
-        if group[0]["ts"] > end-duration or (blocks and blocks[-1][0] > end-duration):
+        if floor_ts > end-duration or (blocks and blocks[-1][0] > end-duration):
             continue
         batch = [c for c in group if end-duration <= c["ts"] < end]
         if batch and all(c["known_price"] for c in batch):
@@ -518,10 +516,11 @@ def near_limits(group, ends, kind, cap):
 
 
 def build(calls, diag, meta, periods, history, now, version, rate, stability=(), caps=None,
-          include_experiments=True):
+          include_experiments=True, include_unused=True, refills=None):
     events = diag.get("events", [])
     direct = prepare(calls, events)
     dated = [c for c in calls if c.get("timed") and c["ts"] <= now]
+    earliest_ts = min((c["ts"] for c in dated), default=None)
     midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     def select(start, key=None, stop=now, detail=False):
         batch = [c for c in dated if start <= c["ts"] <= stop and (key is None or c["pool"] == key)]
@@ -532,17 +531,17 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     periods_activity = {"lifetime": activity(calls, events, direct), "day": select(midnight)[1]}
     pools = {p["key"]: p for p in periods["pools"]}
     active, pressure, workload = [], [], {}
-    windows = insights.quota_windows(now, None, history)
+    windows = insights.quota_windows(now, None, history) if include_unused else None
     for key, pool in pools.items():
-        sample = [c for c in dated if c["pool"] == key]
+        sample = [c for c in dated if c["pool"] == key] if include_unused else ()
         win = pool["weekly"]
         if "previous" in win and periods["history_ok"]:
             workload[pool["name"]] = (select(win["old_start"], key, win["old_stop"], True)[1],
                                       select(win["start"], key, detail=True)[1])
         for kind in ("weekly", "5h"):
-            if periods["history_ok"] and caps:
+            if include_unused and periods["history_ok"] and caps:
                 ends = [end for end in windows[key, kind]["ends"] if end <= pool[kind].get("start", now)]
-                blocks = near_limits(sample, ends, kind, caps.get(key+"_"+kind))
+                blocks = near_limits(sample, ends, kind, caps.get(key+"_"+kind), earliest_ts=earliest_ts)
                 if blocks:
                     pressure.append((pool["name"], kind, len(blocks), sum(x >= .85 for _, x in blocks),
                                      max(x for _, x in blocks)))
@@ -565,9 +564,10 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
         ordered = [c for c in dated if c["model"] == name]
         investigations[name] = investigate(ordered, pools.get(batch[0]["pool"], {}), spans,
                                            periods["history_ok"], include_experiments=include_experiments)
-        for day, n in investigations[name]["changes"].items():
-            word = "switch" if n == 1 else "switches"
-            timeline.append((day, "Experiments", f"{name} · {n} assignment {word} in ongoing chats"))
+        if include_experiments:
+            for day, n in investigations[name]["changes"].items():
+                word = "switch" if n == 1 else "switches"
+                timeline.append((day, "Experiments", f"{name} · {n} assignment {word} in ongoing chats"))
     first = {}
     for c in dated:
         first.setdefault(c["model"], stamp(c["ts"]))
@@ -580,7 +580,8 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     for s in stability or ():
         if s["level"] == "warn":
             alerts.append((s["label"], "Allowance", s["status"]))
-    for refill in records.bonus_resets(history, caps):
+    bonus_list = refills if refills is not None else records.bonus_resets(history, caps)
+    for refill in bonus_list:
         when = refill["end"][:16] or stamp(now)
         mode = "silent " if refill["kind"] == "silent" else ""
         timeline.append((when, "Bonus reset",
@@ -589,7 +590,7 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     exits = Counter()
     for reason, n in diag.get("exits", {}).items():
         exits[EXIT_LABELS.get(reason, "Other")] += n
-    tools = [e for e in events if e["kind"] == 132]
+    tools = [e for e in events if e["kind"] == 132] if include_unused else ()
     cautions = []
     for name, row in investigations.items():
         for label, result in row.get("weekly", {}).items():
@@ -600,12 +601,15 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     return dict(cautions=cautions, history_ok=periods["history_ok"], activity=periods_activity, pressure=pressure, workload=workload, profiles=profiles,
                 active=counts, investigations=investigations, version_samples=version_samples,
                 messages=message_samples(calls, direct) if periods["history_ok"] else {},
-                versions=spans, timeline=timeline, alerts=alerts, helpers=helper_stats(calls, meta), exits=exits,
-                duration=med(e.get("duration") for e in tools), queue=med(e.get("queue") for e in tools),
-                timed_tools=sum("duration" in e for e in tools), timed=len(dated),
-                experiments=sum(bool(c.get("assignment")) for c in calls),
-                sets=len({c["assignment"] for c in calls if c.get("assignment")}),
-                coverage=profile(calls, direct, events), unassigned=sum(not e.get("pool") for e in events))
+                versions=spans, timeline=timeline, alerts=alerts,
+                helpers=helper_stats(calls, meta) if include_unused else None, exits=exits,
+                duration=med(e.get("duration") for e in tools) if include_unused else None,
+                queue=med(e.get("queue") for e in tools) if include_unused else None,
+                timed_tools=sum("duration" in e for e in tools) if include_unused else 0, timed=len(dated),
+                experiments=sum(bool(c.get("assignment")) for c in calls) if include_experiments else 0,
+                sets=len({c["assignment"] for c in calls if c.get("assignment")}) if include_experiments else 0,
+                coverage=profile(calls, direct, events) if include_unused else None,
+                unassigned=sum(not e.get("pool") for e in events))
 
 
 def journal(data, now, save=False):
@@ -641,6 +645,8 @@ def journal(data, now, save=False):
         when, kind, text = event
         if kind == "Experiments":
             return when, kind, text.rsplit(" · ", 1)[0]
+        if kind == "Bonus reset":
+            return when, kind, text.split(" · ", 1)[0]
         return event
     combined = sorted({event_key(event): event for event in notices + data["timeline"]}.values())
     data["timeline"] = combined
