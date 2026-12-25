@@ -1726,3 +1726,38 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertEqual(tracker.parse_args(["--baseline", "2026-12-25"]).baseline, "2026-12-25")
         with self.assertRaises(SystemExit):
             tracker.parse_args(["--baseline", "not-a-date"])
+
+    def test_cache_vs_overall_baseline_replaces_zero_cache_stretch(self):
+        now_ts = datetime(2026, 12, 25, 12, 0).timestamp()
+        # 1M input tokens at Gemini Neon ($3.00 fresh / $0.15 cache / $15.00 out):
+        # At 92% overall baseline: expected input cost = 0.08*3 + 0.92*0.15 = $0.378
+        # Better chat (96% cache): actual input cost = 0.04*3 + 0.96*0.15 = $0.264 -> saved $0.114
+        # Worse chat (80% cache):  actual input cost = 0.20*3 + 0.80*0.15 = $0.720 -> extra $0.342
+        better = dict(tracker._build_call_record(
+            now_ts, "c1", False, "Gemini 4 Neon (High)", "gemini-4-neon",
+            {2: 40_000, 5: 960_000, 3: 1_000}), timed=True)
+        worse = dict(tracker._build_call_record(
+            now_ts - 86400, "c2", False, "Gemini 4 Neon (High)", "gemini-4-neon",
+            {2: 200_000, 5: 800_000, 3: 1_000}), timed=True)
+        cmp_better = insights.cache_vs_baseline([better], 92.0)
+        self.assertAlmostEqual(cmp_better["diff_pts"], 4.0, places=2)
+        self.assertAlmostEqual(cmp_better["saved_usd"], 0.114, places=3)
+        cmp_worse = insights.cache_vs_baseline([worse], 92.0)
+        self.assertAlmostEqual(cmp_worse["diff_pts"], -12.0, places=2)
+        self.assertAlmostEqual(cmp_worse["saved_usd"], -0.342, places=3)
+
+        stats = tracker.agg([better, worse])
+        card = dashboard.cache_efficiency_card(
+            stats, None, None, None,
+            cache_vs_overall=dict(overall_pct=92.0, today=cmp_better, week=cmp_worse),
+        )
+        self.assertNotIn("budget stretch", card)
+        self.assertIn("overall average", card)
+        self.assertIn("less than at your 92.0% average", card)
+        self.assertIn("more than at your 92.0% average", card)
+        _, reuse_facts = insights.cache_panel([better, worse], stats, tracker.agg)
+        self.assertFalse(any("stretched" in f for f in reuse_facts))
+        self.assertTrue(any("Overall input cache hit rate" in f for f in reuse_facts))
+        top = insights.top_chats_data([better, worse], tracker.CAPS, baseline_pct=92.0)
+        top_html = dashboard.top_chats_visual(top)
+        self.assertIn("92.0% avg", top_html)

@@ -1486,8 +1486,10 @@ def render_html(
     models_html = answers.profiles(detail, data) if detail else ""
     models_html += (dashboard.model_tradeoffs_card(analysis.get("tradeoffs")) + views.context(data)
                     + dashboard.context_cost_card(comparisons))
-    value_html += dashboard.cache_efficiency_card(stats_all, analysis.get("cache_upside"),
-                                                       analysis.get("cache_gaps"), analysis.get("switch_impact"))
+    value_html += dashboard.cache_efficiency_card(
+        stats_all, analysis.get("cache_upside"), analysis.get("cache_gaps"),
+        analysis.get("switch_impact"), analysis.get("cache_vs_overall"),
+    )
     changes_html = ((answers.cycle_changes(detail) if detail else "")
                     + views.changes(data) + views.timeline(data, 8)
                     + dashboard.limit_stability_card(stability, comparisons)
@@ -1813,9 +1815,17 @@ def refresh():
     else:
         quota_glance = "**Quota left:** Unavailable (offline or CLI login issue)."
 
-    cache_mult = (stats_all["cost_uncached"] / stats_all["cost"]) if stats_all["cost"] else 1.0
-    value_glance = (f"**Value & cache:** {fmt_num(stats_all['total'])} tokens · ${stats_all['cost']:,.2f} API value "
-                    f"{stats_all['cache_hit_pct']:.1f}% cache saved ${stats_all['cache_saved']:,.2f} ({cache_mult:.1f}× budget stretch)")
+    today_cache = (analysis.get("cache_vs_overall") or {}).get("today")
+    today_cache_note = ""
+    if today_cache:
+        saved = today_cache["saved_usd"]
+        if abs(saved) >= 0.005:
+            verb = f"${saved:,.2f} less" if saved > 0 else f"${abs(saved):,.2f} more"
+            today_cache_note = f" (today {today_cache['hit_pct']:.1f}%, {today_cache['diff_pts']:+.1f} pts · {verb} than avg)"
+        else:
+            today_cache_note = f" (today {today_cache['hit_pct']:.1f}%, {today_cache['diff_pts']:+.1f} pts vs avg)"
+    value_glance = (f"**Value & cache:** {fmt_num(stats_all['total'])} tokens · ${stats_all['cost']:,.2f} API value · "
+                    f"{stats_all['cache_hit_pct']:.1f}% overall cache{today_cache_note}")
     if args.paid_inr and args.paid_inr > 0:
         value_glance += f" · Lifetime API value ~₹{stats_all['cost'] * args.inr_per_usd:,.0f}"
 
@@ -1893,7 +1903,7 @@ def refresh():
         why = f" ({quota['detail']})" if quota.get("detail") else ""
         print(f"Live quota: unavailable{why} (skipped appending to history.csv)")
 
-    print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% cache (saved ${stats_all['cache_saved']:,.2f}, {cache_mult:.1f}× stretch)")
+    print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% overall cache{today_cache_note}")
     if args.total_paid_inr and args.total_paid_inr > 0 and args.inr_per_usd > 0:
         inr_val = stats_all["cost"] * args.inr_per_usd
         print(f"Total paid ₹{args.total_paid_inr:,.2f} vs ~₹{inr_val:,.0f} API value (est. ₹{inr_val / args.total_paid_inr:,.2f} per ₹1 paid)")

@@ -520,8 +520,11 @@ def chat_fit_stats(calls, caps, pool=None, short_ends=None):
     return primary
 
 
-def top_chats_data(calls, caps, limit=5, short_ends=None):
+def top_chats_data(calls, caps, limit=5, short_ends=None, baseline_pct=None):
     """Anonymous leaderboard of heaviest main chats (zero titles or IDs stored)."""
+    if baseline_pct is None:
+        all_in = sum(c["fresh_in"] + c["cache_read"] for c in calls)
+        baseline_pct = (sum(c["cache_read"] for c in calls) / all_in * 100.0) if all_in else None
     by_cid = defaultdict(list)
     for c in calls:
         if not c.get("is_sub"):
@@ -565,6 +568,7 @@ def top_chats_data(calls, caps, limit=5, short_ends=None):
             calls=len(cs),
             cost=cost,
             cache_hit_pct=hit,
+            cache_vs=cache_vs_baseline(cs, baseline_pct),
             peak_ctx=peak_ctx,
             pool=pool,
             pool_label=pool_label,
@@ -837,6 +841,36 @@ def tools_stats(step_stats):
     )
 
 
+def cache_vs_baseline(calls, baseline_pct):
+    """Compare a batch of calls' caching against an overall baseline hit rate (e.g. lifetime %)."""
+    if not calls or baseline_pct is None:
+        return None
+    tot_in = sum(c["fresh_in"] + c["cache_read"] for c in calls)
+    if not tot_in:
+        return None
+    hit_pct = sum(c["cache_read"] for c in calls) / tot_in * 100.0
+    ratio = max(0.0, min(1.0, baseline_pct / 100.0))
+    priced = [c for c in calls if c.get("known_price") and c.get("rates")]
+    actual_in_cost = 0.0
+    expected_in_cost = 0.0
+    for c in priced:
+        in_t = c["fresh_in"] + c["cache_read"]
+        r_in, r_ca = c["rates"][0], c["rates"][1]
+        actual_in_cost += (c["fresh_in"] * r_in + c["cache_read"] * r_ca) / 1_000_000.0
+        expected_in_cost += in_t * ((1.0 - ratio) * r_in + ratio * r_ca) / 1_000_000.0
+    saved_usd = expected_in_cost - actual_in_cost
+    actual_total = sum(c["cost"] for c in priced)
+    return dict(
+        calls=len(calls),
+        hit_pct=hit_pct,
+        baseline_pct=baseline_pct,
+        diff_pts=hit_pct - baseline_pct,
+        saved_usd=saved_usd,
+        actual_cost=actual_total,
+        baseline_cost=actual_total + saved_usd,
+    )
+
+
 def cache_upside_data(calls, stats, *, pool=None):
     """Bound possible extra reuse by the length of the preceding input in each chat."""
     if not calls or stats["cost"] <= 0:
@@ -1100,27 +1134,33 @@ def cache_panel(calls, stats, agg):
         f'{_reuse_card("After model switch", switched, True)}'
         '</div></div>'
     )
-    if stats["cost"]:
-        facts.insert(0, f'Caching stretched your budget by about {stats["cost_uncached"]/stats["cost"]:.2f}× '
-                     f'(estimated cost fell from ${stats["cost_uncached"]:,.2f} to ${stats["cost"]:,.2f}, saving ${stats["cache_saved"]:,.2f}).')
+    if stats["total_in"]:
+        facts.insert(0, f'Overall input cache hit rate is {stats["cache_hit_pct"]:.1f}% '
+                     f'({100.0 - stats["cache_hit_pct"]:.1f}% fresh input).')
     if len(same) >= 3 and len(switched) >= 3:
         facts.append(f'Staying on the same model reused {agg(same)["cache_hit_pct"]:.1f}% of input vs. '
                      f'{agg(switched)["cache_hit_pct"]:.1f}% after switching models or effort.')
     return detail, facts
 
 
-def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0):
+def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0, calls=None):
     lines = [f'Lifetime API value on this device · ${stats["cost"]:,.2f}']
     if paid and paid > 0:
         lines.append(f'At ₹{fx:g}/USD, lifetime API value is about ₹{stats["cost"]*fx:,.0f}.')
     if stats["total"] and stats["cost"]:
         output = stats["cost_thinking"]+stats["cost_visible"]
         lines.append(f'Output + thinking is just {stats["out"]/stats["total"]:.2%} of your tokens, but {output/stats["cost"]:.1%} of estimated cost.')
+    overall_pct = stats.get("cache_hit_pct", 0.0) if stats.get("total_in") else None
+    by_day_calls = defaultdict(list)
+    for c in calls or ():
+        if c.get("timed"):
+            ds_key = datetime.fromtimestamp(c["ts"]).astimezone().strftime("%Y-%m-%d")
+            by_day_calls[ds_key].append(c)
     ordered = sorted(days.items(), reverse=True)
     max_day = max((s["cost"] for _, s in ordered), default=0.0) or 1.0
     rows = []
     for ds, s in ordered:
-        gc, pc, tot, sav = s["gemini_cost"], s["3p_cost"], s["cost"], s["cache_saved"]
+        gc, pc, tot = s["gemini_cost"], s["3p_cost"], s["cost"]
         gw = (gc / max_day * 100.0) if gc > 0 else 0.0
         pw = (pc / max_day * 100.0) if pc > 0 else 0.0
         if gc > 0 and gw < 2.0:
@@ -1132,13 +1172,26 @@ def value_panel(days, stats, pace, caps, paid, fx, plan_cost=20.0):
             + (f'<div style="width:{pw:.1f}%;background:var(--lav)" title="Claude & GPT ${pc:.2f}"></div>' if pc > 0 else '')
         )
         split_txt = f'Gem ${gc:.2f} · C/G ${pc:.2f}' if (gc > 0 and pc > 0) else (f'Gemini ${gc:.2f}' if gc > 0 else (f'Claude/GPT ${pc:.2f}' if pc > 0 else 'Rest day'))
+        day_cmp = cache_vs_baseline(by_day_calls.get(ds, ()), overall_pct) if overall_pct is not None else None
+        if day_cmp:
+            diff_u = day_cmp["saved_usd"]
+            if abs(diff_u) < 0.005:
+                cache_tag = f'{day_cmp["hit_pct"]:.1f}% cache · on avg'
+            elif diff_u > 0:
+                cache_tag = f'{day_cmp["hit_pct"]:.1f}% cache · -${diff_u:,.2f} vs avg'
+            else:
+                cache_tag = f'{day_cmp["hit_pct"]:.1f}% cache · +${abs(diff_u):,.2f} vs avg'
+        elif s["calls"] and overall_pct is not None and s.get("total_in"):
+            cache_tag = f'{s["cache_hit_pct"]:.1f}% ({s["cache_hit_pct"] - overall_pct:+.1f} pts)'
+        else:
+            cache_tag = "—"
         rows.append(
             '<div class="ledger-row">'
             f'<div class="ledger-day"><strong>{escape(ds)}</strong><span>{s["calls"]:,.0f} calls</span></div>'
             f'<div class="ledger-mid"><div class="stack-bar">{bar_segs}</div>'
             f'<div class="ledger-split">{escape(split_txt)}</div></div>'
             f'<div class="ledger-amt"><strong>${tot:,.2f}</strong>'
-            f'<span class="saved-tag">saved ${sav:,.2f}</span></div>'
+            f'<span class="saved-tag">{escape(cache_tag)}</span></div>'
             '</div>'
         )
     ledger = f'<div class="ledger-list">{"".join(rows)}</div>' if rows else '<p class="kpi-sub">No observations yet.</p>'
@@ -1887,9 +1940,17 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
             fit.append(dict(name=pool["name"], burst=short["stats"]["cost"], cost=weekly["stats"]["cost"],
                             short=caps[key+"_5h"], weekly=caps[key+"_weekly"]))
     overview = dict(today=periods["day"], history_ok=history_ok, pools=fit, full_week=bool(fit))
+    overall_hit_pct = stats["cache_hit_pct"] if stats.get("total_in") else None
+    midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    today_calls = [c for c in calls if c.get("timed") and midnight <= c["ts"] <= now]
+    cache_vs_overall = dict(
+        overall_pct=overall_hit_pct,
+        today=cache_vs_baseline(today_calls, overall_hit_pct),
+        week=cache_vs_baseline(recent, overall_hit_pct),
+    )
     spikes = spending_spikes(days, calls, daily_budget=daily_budget, today_excluded=today_excluded)
     chat_fit = chat_fit_stats(calls, caps, short_ends=short_ends)
-    top_chats = top_chats_data(calls, caps, short_ends=short_ends)
+    top_chats = top_chats_data(calls, caps, short_ends=short_ends, baseline_pct=overall_hit_pct)
     sub_split = subagent_split_data(calls)
     ctx_depth = context_depth_data(calls)
     speed = speed_stats(calls)
@@ -1903,7 +1964,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
                    sorted(by_model, key=lambda item: -item[1]["calls"])[:3]]
     model_changes, shifts = model_tables(agg, prior, matched, complete, by_model, step_stats)
     cache, reuse = cache_panel(calls, stats, agg)
-    value, worth = value_panel(days, stats, pace, caps, paid, fx)
+    value, worth = value_panel(days, stats, pace, caps, paid, fx, calls=calls)
     forecast = quota_forecast(live_quota, caps, now) if live_quota else None
     brief = overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, stability, by_model, stats)
     facts = summary + worth + reuse + simulations + shifts[:3]
@@ -1933,6 +1994,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         speed=speed,
         tools=tools,
         cache_upside=cache_upside,
+        cache_vs_overall=cache_vs_overall,
         cache_gaps=cache_gaps,
         cache_details=cache,
         value_details=value,

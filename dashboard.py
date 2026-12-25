@@ -226,13 +226,11 @@ def _overview_kpi_strip(week, stats, live_quota, forecast):
 
     # 4. Cache efficiency
     if stats and stats.get("calls"):
-        cost = stats.get("cost", 0)
-        stretch = stats.get("cost_uncached", 0) / cost if cost else 0
-        stretch_part = f" · {stretch:.1f}×" if stretch > 0 else ""
+        fresh_pct = max(0.0, 100.0 - stats["cache_hit_pct"])
         tiles.append(_kpi_tile(
-            "tone-mint", "Input cached", "Cache",
+            "tone-mint", "Overall cache", "Cache",
             f'{stats["cache_hit_pct"]:.1f}%',
-            f'${stats["cache_saved"]:,.0f} saved{stretch_part}',
+            f'{fresh_pct:.1f}% fresh input',
         ))
 
     if not tiles:
@@ -1350,8 +1348,8 @@ def _cache_gap_svg(cache_gaps):
     )
 
 
-def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact):
-    """Cache efficiency & model-switching impact (observed only — no hypothetical what-if ladder)."""
+def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact, cache_vs_overall=None):
+    """Cache efficiency & model-switching impact compared against your own overall average."""
     if not stats or not stats.get("calls"):
         return '<div class="card"><p class="kpi-sub">Cache efficiency will appear after your first recorded calls.</p></div>'
     pct = max(0.0, min(100.0, stats["cache_hit_pct"]))
@@ -1359,9 +1357,34 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact):
     circ = 2 * 3.14159265 * r
     dash = circ * pct / 100.0
     cost = stats.get("cost", 0.0)
-    stretch = (stats.get("cost_uncached", 0.0) / cost) if cost > 0 else 1.0
     out_share = ((stats["cost_thinking"] + stats["cost_visible"]) / cost * 100.0) if cost > 0 else 0.0
     out_tok_pct = (stats["out"] / stats["total"] * 100.0) if stats["total"] > 0 else 0.0
+
+    # Compare recent periods against your overall lifetime cache hit rate
+    vs_rows = []
+    if cache_vs_overall:
+        for label, key in (("Today", "today"), ("Active weekly quota", "week")):
+            cmp = cache_vs_overall.get(key)
+            if not cmp:
+                continue
+            saved = cmp["saved_usd"]
+            if abs(saved) < 0.005:
+                delta_lbl = "on par with your overall average"
+            elif saved > 0:
+                delta_lbl = f'{_fmt_usd(saved)} less than at your {cmp["baseline_pct"]:.1f}% average'
+            else:
+                delta_lbl = f'{_fmt_usd(abs(saved))} more than at your {cmp["baseline_pct"]:.1f}% average'
+            vs_rows.append(
+                f'<div class="reading"><span>{escape(label)} ({cmp["hit_pct"]:.1f}% · {cmp["diff_pts"]:+.1f} pts)</span>'
+                f'<b>{escape(delta_lbl)}</b></div>'
+            )
+    vs_html = (
+        '<div class="viz-sub"><div class="row-between"><strong>Recent caching vs. your overall average</strong>'
+        f'<span class="pill pill-mint">Baseline {pct:.1f}%</span></div>'
+        + "".join(vs_rows)
+        + '<p class="kpi-sub">Compares actual spend against what the same input would cost at your own overall cache hit rate.</p></div>'
+        if vs_rows else ""
+    )
 
     # Observed fresh-input breakdown (what caused the uncached %)
     miss_html = ""
@@ -1446,10 +1469,11 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact):
         "</svg></div>"
         '<div class="cache-bars">'
         '<div class="row-between"><strong>Cache efficiency (observed)</strong>'
-        f'<span class="pill pill-mint">{stretch:.1f}× budget stretch · ${stats["cache_saved"]:,.0f} saved</span></div>'
+        f'<span class="pill pill-mint">{pct:.1f}% overall average</span></div>'
         f'<p class="kpi-sub">Recorded usage is worth <strong>${cost:,.2f}</strong> at API prices. '
         f"Output &amp; thinking are {out_tok_pct:.2f}% of tokens but <strong>{out_share:.0f}%</strong> of cost.</p>"
         f"{miss_html}</div></div>"
+        f"{vs_html}"
         '<div class="viz-sub">'
         '<div class="row-between"><strong>Model-switching impact (mid-chat)</strong>'
         '<span class="pill pill-pink">Observed follow-ups</span></div>'
@@ -1611,9 +1635,8 @@ def context_cost_card(comparisons):
 def performance_view(stats, cache_upside, cache_gaps, switch_impact, speed, tools, comparisons=()):
     tiles = []
     if stats and stats.get("calls"):
-        cost = stats.get("cost", 0.0)
-        stretch = stats.get("cost_uncached", 0.0) / cost if cost else 0.0
-        tiles.append(_kpi_tile("tone-mint", "Input cached", "Cache", f'{stats["cache_hit_pct"]:.1f}%', f"{stretch:.1f}× stretch"))
+        fresh_pct = max(0.0, 100.0 - stats["cache_hit_pct"])
+        tiles.append(_kpi_tile("tone-mint", "Overall cache", "Cache", f'{stats["cache_hit_pct"]:.1f}%', f"{fresh_pct:.1f}% fresh input"))
     if speed and speed.get("n_calls", 0) > 0:
         tiles.append(_kpi_tile("tone-blue", "Start wait", "Clock", f'{speed["med_ttft"]:.2f}s', f'p90 under {speed["p90_ttft"]:.1f}s'))
         tps_v = f'{speed["med_tps"]:.0f}<span class="unit-sm"> tok/s</span>' if speed["n_speed"] else "—"
@@ -1786,6 +1809,16 @@ def top_chats_visual(top_chats):
             f'Peak recorded 5h quota · ${r["peak"]:.2f} · {r["pct_5h"]:.0f}% of {escape(pool_lbl)} 5h ref'
             if r["peak"] is not None else "Peak unavailable without matching 5-hour reset and call times"
         )
+        vs = r.get("cache_vs")
+        if vs:
+            if abs(vs["saved_usd"]) < 0.005:
+                vs_note = f' ({vs["diff_pts"]:+.1f} pts vs {vs["baseline_pct"]:.1f}% avg)'
+            elif vs["saved_usd"] > 0:
+                vs_note = f' ({vs["diff_pts"]:+.1f} pts · {_fmt_usd(vs["saved_usd"])} less than {vs["baseline_pct"]:.1f}% avg)'
+            else:
+                vs_note = f' ({vs["diff_pts"]:+.1f} pts · {_fmt_usd(abs(vs["saved_usd"]))} more than {vs["baseline_pct"]:.1f}% avg)'
+        else:
+            vs_note = ""
         items.append(
             '<div class="chat-row">'
             '<div class="row-between kpi-sub">'
@@ -1793,7 +1826,7 @@ def top_chats_visual(top_chats):
             f'<strong>{escape(r["day"])}</strong>{elapsed} · {r["calls"]:,} {c_word}</span>'
             f'<strong>${r["cost"]:.2f}</strong></div>'
             f'<div class="stack-bar stack-sm"><div style="width:{bw:.1f}%;background:{col}"></div></div>'
-            f'<div class="kpi-sub">{cap_note} · {_fmt_tok(r["peak_ctx"])} peak ctx · {r["cache_hit_pct"]:.0f}% cache</div></div>'
+            f'<div class="kpi-sub">{cap_note} · {_fmt_tok(r["peak_ctx"])} peak ctx · {r["cache_hit_pct"]:.1f}% cache{escape(vs_note)}</div></div>'
         )
     tot = top_chats["total_chats"]
     pill = f"Top {len(rows)} of {tot:,} chats" if tot > len(rows) else f'{tot:,} {"chat" if tot == 1 else "chats"}'

@@ -975,7 +975,7 @@ def findings(stamp, version, quota, stats, rolling, start, history, changes, poi
         lines.append(f'| {label} | {stats[key]:,} | ${stats["cost_"+cost]:.2f} |')
     lines += [
         "",
-        f'Estimated cache savings: **${stats["cache_saved"]:,.2f}**. '
+        f'Overall input cache hit rate: **{stats["cache_hit_pct"]:.1f}%**. '
         f'Reference rates: [{rate}.json](archive/rates/{rate}.json). '
         "Open [the dashboard](report.html) for charts or [the guide](README.md) for commands.",
         "",
