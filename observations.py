@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from datetime import datetime
 import json
+import time
 from statistics import median
 
 import insights
@@ -24,7 +25,39 @@ def med(items):
 
 
 def band(c):
-    return sum(c["fresh_in"] + c["cache_read"] >= n for n in (50000, 100000, 200000))
+    size = c["fresh_in"] + c["cache_read"]
+    if size < 50000:
+        return 0
+    if size < 100000:
+        return 1
+    return 2 if size < 200000 else 3
+
+
+def _day_str(ts):
+    tm = time.localtime(ts)
+    return f"{tm.tm_year:04d}-{tm.tm_mon:02d}-{tm.tm_mday:02d}"
+
+
+def _compare_meta(batch):
+    meta = {}
+    for c in batch:
+        cid = id(c)
+        if cid in meta:
+            continue
+        if not (c.get("timed") and c.get("preceding") and c.get("stage") is not None
+                and c.get("failed") is False and c.get("gap")):
+            continue
+        size = c["fresh_in"] + c["cache_read"]
+        b = 0 if size < 50000 else 1 if size < 100000 else 2 if size < 200000 else 3
+        reuse = c["cache_read"] / size if size else 0
+        no_cache = (c["model"], c.get("slug"), c["is_sub"], c.get("helper"), c["stage"],
+                    c["preceding"], c["gap"], b, None)
+        with_cache = (*no_cache[:-1], (reuse >= .5, reuse >= .9))
+        out = c["out"]
+        out_band = 0 if out < 100 else 1 if out < 500 else 2 if out < 2000 else 3
+        tm = time.localtime(c["ts"])
+        meta[cid] = (no_cache, with_cache, size // 25000, out_band, tm.tm_hour // 6)
+    return meta
 
 
 def metrics(c):
@@ -126,49 +159,59 @@ def workload(c, match_cache):
             c["preceding"], c["gap"], band(c), (reuse >= .5, reuse >= .9) if match_cache else None)
 
 
-def compare(before, after, narrow=False, balanced=False):
+def compare(before, after, narrow=False, balanced=False, _meta=None):
     """Average within-group medians with identical weights in both samples."""
+    meta = _meta if _meta is not None else _compare_meta(before + after)
+    if not meta:
+        return {}
+    elig = ([c for c in before if id(c) in meta], [c for c in after if id(c) in meta])
+    if not elig[0] or not elig[1]:
+        return {}
     result = {}
     for metric in METRICS:
+        match_cache = metric != "Input reused"
+        is_speed = metric == "Speed"
+        is_wait = metric == "First token"
         groups = defaultdict(lambda: ([], []))
-        for side, sample in enumerate((before, after)):
+        for side, sample in enumerate(elig):
             for c in sample:
-                if (c.get("timed") and c.get("preceding") and c.get("stage") is not None
-                        and c.get("failed") is False and c.get("gap")):
-                    key = workload(c, metric != "Input reused")
-                    if narrow:
-                        key += ((c["fresh_in"] + c["cache_read"]) // 25000,)
-                    if metric == "Speed":
-                        key += (sum(c["out"] >= n for n in (100, 500, 2000)),)
-                    if metric == "First token":
-                        key += (datetime.fromtimestamp(c["ts"]).hour // 6,)
-                    groups[key][side].append(c)
+                v = c["values"][metric]
+                if v is None:
+                    continue
+                no_cache, with_cache, size_25k, out_band, hour_band = meta[id(c)]
+                key = with_cache if match_cache else no_cache
+                if narrow:
+                    key += (size_25k,)
+                if is_speed:
+                    key += (out_band,)
+                elif is_wait:
+                    key += (hour_band,)
+                groups[key][side].append((c, v))
         sums, weight, diffs = [0., 0.], 0, []
         samples = [[], []]
-        for pair in groups.values():
-            valid = [[c for c in batch if c["values"][metric] is not None] for batch in pair]
-            w = min(map(len, valid))
+        for valid in groups.values():
+            w = min(len(valid[0]), len(valid[1]))
             if w < 3:
                 continue
             if balanced:
                 mids = []
                 for batch in valid:
                     by_chat = defaultdict(list)
-                    for c in batch:
-                        by_chat[c["cid"]].append(c["values"][metric])
+                    for c, v in batch:
+                        by_chat[c["cid"]].append(v)
                     mids.append(median(median(values) for values in by_chat.values()))
             else:
-                mids = [median(c["values"][metric] for c in batch) for batch in valid]
+                mids = [median(v for _, v in batch) for batch in valid]
             weight += w
             diffs.append(mids[1]-mids[0])
             for i in range(2):
                 sums[i] += w * mids[i]
-                samples[i].extend(valid[i])
+                samples[i].extend(c for c, _ in valid[i])
         chats = [len({c["cid"] for c in batch}) for batch in samples]
         if weight < 10 or min(chats) < 2:
             continue
         old, new = [v/weight for v in sums]
-        days = [len({stamp(c["ts"])[:10] for c in batch}) for batch in samples]
+        days = [len({_day_str(c["ts"]) for c in batch}) for batch in samples]
         agreeing = sum(diff * (new-old) > 0 for diff in diffs)
         result[metric] = dict(old=old, new=new, groups=len(diffs), agreeing=agreeing,
                               calls=list(map(len, samples)), chats=chats, days=days)
@@ -189,24 +232,26 @@ def _thresholds(key):
 
 def reviewed(before, after):
     """Rebuild the matching groups after each exclusion. No IDs leave this function."""
-    rows = compare(before, after)
+    meta = _compare_meta(before + after)
+    rows = compare(before, after, _meta=meta)
     if not rows:
         return rows
     variants = []
-    for get, label in ((lambda c: c["cid"], "chat"), (lambda c: stamp(c["ts"])[:10], "day")):
+    day_of = {id(c): _day_str(c["ts"]) for c in before + after if c.get("ts")}
+    for get, label in ((lambda c: c["cid"], "chat"), (lambda c: day_of.get(id(c), ""), "day")):
         leaders = [Counter(map(get, batch)).most_common(1)[0] for batch in (before, after)]
         for side, (leader, n) in enumerate(leaders):
             if side and leader == leaders[0][0]:
                 continue
             reduced = [[c for c in batch if get(c) != leader] for batch in (before, after)]
             title = "Both" if leaders[0][0] == leaders[1][0] else ("Earlier" if not side else "Later")
-            variants.append((f"{title} · busiest {label}", n, compare(*reduced)))
+            variants.append((f"{title} · busiest {label}", n, compare(*reduced, _meta=meta)))
         if leaders[0][0] != leaders[1][0]:
             reduced = [[c for c in batch if get(c) not in {leaders[0][0], leaders[1][0]}]
                        for batch in (before, after)]
-            variants.append((f"Both busiest {label}s", None, compare(*reduced)))
-    variants.append(("25k input groups", None, compare(before, after, narrow=True)))
-    variants.append(("One vote per chat in each group", None, compare(before, after, balanced=True)))
+            variants.append((f"Both busiest {label}s", None, compare(*reduced, _meta=meta)))
+    variants.append(("25k input groups", None, compare(before, after, narrow=True, _meta=meta)))
+    variants.append(("One vote per chat in each group", None, compare(before, after, balanced=True, _meta=meta)))
     for key, r in rows.items():
         delta = change_size(key, r)
         steady_limit, alert_limit = _thresholds(key)

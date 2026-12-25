@@ -238,6 +238,13 @@ class TrackerTests(unittest.TestCase):
                 with patch.object(tracker, "_scan_one_db", side_effect=AssertionError("should hit cache")):
                     calls2, n2, _ = tracker.scan_all_calls({}, use_cache=True, save_cache=True)
                 self.assertEqual((len(calls2), n2), (1, 1))
+                # An empty 0-byte WAL file created/touched by SQLite must still hit cache
+                wal = Path(str(dbp) + "-wal")
+                wal.write_bytes(b"")
+                os.utime(wal, (wal.stat().st_atime + 60, wal.stat().st_mtime + 60))
+                with patch.object(tracker, "_scan_one_db", side_effect=AssertionError("empty WAL should still hit cache")):
+                    calls2b, n2b, _ = tracker.scan_all_calls({}, use_cache=True, save_cache=True)
+                self.assertEqual((len(calls2b), n2b), (1, 1))
                 # Resuming the old chat modifies DB size/mtime -> must rescan automatically
                 con = sqlite3.connect(dbp)
                 u2 = bytes([8, 1318 & 0x7F | 0x80, 1318 >> 7, 16, 120, 24, 60])

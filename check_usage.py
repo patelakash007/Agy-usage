@@ -38,6 +38,7 @@ import statistics
 import subprocess
 import tempfile
 import threading
+import time
 import fcntl
 import urllib.request
 from collections import Counter, defaultdict
@@ -125,15 +126,26 @@ def canonical_model_label(label):
     return records.canonical_model_label(label)
 
 
+_PRICE_CACHE = {}
+
+
 def get_model_price_and_pool(label, slug):
+    cache_key = (label, slug)
+    cached = _PRICE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     key = f"{label} {slug}".lower()
     for pat, rates, pool in MODEL_PRICES:
         if insights.match_model_pattern(pat, key):
-            return rates, pool, True
+            res = (rates, pool, True)
+            _PRICE_CACHE[cache_key] = res
+            return res
     slug_l = (slug or "").strip().lower()
     if slug_l in EXACT_SLUG_PRICES:
         rates, pool = EXACT_SLUG_PRICES[slug_l]
-        return rates, pool, True
+        res = (rates, pool, True)
+        _PRICE_CACHE[cache_key] = res
+        return res
     is_3p = (
         any(k in key for k in ("claude", "gpt", "opus", "sonnet", "haiku", "deepseek", "qwen", "llama", "mistral", "grok"))
         or bool(re.search(r"\bo[134]\b", key))
@@ -141,7 +153,9 @@ def get_model_price_and_pool(label, slug):
     pool = "3p" if is_3p else "gemini"
     # Keep the pool classification for quota diagnostics, but never invent a
     # list price for a model that is not in the verified price table.
-    return None, pool, False
+    res = (None, pool, False)
+    _PRICE_CACHE[cache_key] = res
+    return res
 
 
 # --- Minimal Protobuf Wire Decoder (stdlib only) ---
@@ -548,12 +562,20 @@ def _unpack_event(row, cid, is_sub):
     return event
 
 
+def _local_day_key(ts):
+    tm = time.localtime(ts)
+    return f"{tm.tm_year:04d}-{tm.tm_mon:02d}-{tm.tm_mday:02d}"
+
+
 def _db_sig(dbp, is_sub):
     st = os.stat(dbp)
     wal = dbp + "-wal"
     try:
         wst = os.stat(wal)
-        wm, ws = wst.st_mtime_ns, wst.st_size
+        ws = wst.st_size
+        # An empty 0-byte WAL has no uncommitted data; ignore its mtime so
+        # read-only SQLite opens on Termux don't invalidate the cache.
+        wm = wst.st_mtime_ns if ws > 0 else 0
     except OSError:
         wm, ws = 0, 0
     return [st.st_mtime_ns, st.st_size, wm, ws, int(bool(is_sub))]
@@ -684,7 +706,7 @@ def _scan_one_db(dbp, cid, is_sub):
                         if step_eid and st_type in (15, 132):
                             enum_steps.append([step_eid, st_type, ts, dur, event["failed"]])
                         if ts and st_type in (14, 15, 132):
-                            day_key = datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
+                            day_key = _local_day_key(ts)
                             ds = by_day.setdefault(day_key, [0, 0, 0, 0])
                             if st_type == 14:
                                 ds[0] += 1
@@ -1606,17 +1628,6 @@ def render_html(
     if stability is None:
         pts = list(records.comparisons(history_rows or [], CAPS)) if history_rows else []
         stability = records.limit_stability(pts, CAPS, rate_id=rate_id or None)
-    if analysis.get("brief") is None:
-        analysis["brief"] = insights.overview_brief(
-            analysis.get("forecast"),
-            analysis.get("week_explain"),
-            analysis.get("spikes"),
-            analysis.get("switch_impact"),
-            analysis.get("tradeoffs"),
-            stability,
-            by_model,
-            stats_all,
-        )
 
     level, banner_title, banner_sub = status_verdict or records.verdict(
         quota, has_alert, verified, [], CAPS, changes=changes
@@ -1796,7 +1807,7 @@ def refresh():
     for c in calls:
         if not c.get("timed") or c["ts"] > now_ts:
             continue
-        day = datetime.fromtimestamp(c["ts"], tz=timezone.utc).astimezone().strftime("%Y-%m-%d")
+        day = _local_day_key(c["ts"])
         d_buckets[day].append(c)
     by_day = {day: agg(dc) for day, dc in d_buckets.items()}
 
@@ -1940,6 +1951,7 @@ def refresh():
         args.paid_inr, args.inr_per_usd, step_stats=scan_diag.get("step_stats"),
         plan_cost=PLAN_USD, live_quota=live_quota_ctx, today_excluded=today_excluded,
         daily_budget=daily_budget, stability=stability, history_ok=scan_ok and not dropped, history=history,
+        include_unused=False,
     )
     analysis["bonus_resets"] = refills
     analysis["baseline"] = baseline
@@ -2052,7 +2064,6 @@ def refresh():
         verified=verified,
         analysis=analysis,
         fx=args.inr_per_usd,
-        trends=records.trend_html(points, CAPS, rate),
         paid_inr=args.paid_inr,
         status_verdict=status_verdict,
         stability=stability,

@@ -315,14 +315,13 @@ nav.tabs svg{
   fill: none;
 }
 
-/* Pure-CSS Tab Switching & Per-Tab Highlighter Colors (6 core tabs + Advanced + All) */
+/* Pure-CSS Tab Switching & Per-Tab Highlighter Colors (6 core tabs) */
 #t-quota:checked ~ section:not(#quota),
 #t-overview:checked ~ section:not(#overview),
 #t-activity:checked ~ section:not(#activity),
 #t-models:checked ~ section:not(#models),
 #t-value:checked ~ section:not(#value),
-#t-changes:checked ~ section:not(#changes),
-#t-advanced:checked ~ section:not(#advanced){ display: none; }
+#t-changes:checked ~ section:not(#changes){ display: none; }
 
 #t-quota:checked ~ nav.tabs label[for="t-quota"],
 #t-overview:checked ~ nav.tabs label[for="t-overview"],
@@ -392,7 +391,6 @@ section#activity .index{ background: var(--blue); transform: rotate(2deg); }
 section#models .index{ background: var(--lav); transform: rotate(-2deg); }
 section#value .index{ background: var(--primary); transform: rotate(2.5deg); }
 section#changes .index{ background: var(--sun); transform: rotate(-2deg); }
-section#advanced .index{ background: var(--pink); width: 38px; font-size: 10px; transform: rotate(2deg); }
 
 h2::after{
   content: "";
@@ -433,7 +431,7 @@ section > .banner,
 /* Colorful 4-Tile KPI Strip */
 
 /* Open Status Banner (zero collapsibles) */
-#overview .banner, #advanced .banner{
+#overview .banner{
   padding: 12px 15px;
   border-radius: var(--r-alt);
   box-shadow: var(--sh-sm);
@@ -1013,15 +1011,6 @@ a:focus-visible{ outline: 3px dashed var(--primary); outline-offset: 2px; border
   border-radius: var(--r-sm);
   box-shadow: var(--sh-xs);
   font-family: var(--mono);
-}
-
-#advanced > p{
-  background: var(--well);
-  padding: 11px 14px;
-  border: 2px solid var(--border-ink);
-  border-radius: var(--r-sm);
-  box-shadow: var(--sh-xs);
-  margin-top: 12px;
 }
 
 code{

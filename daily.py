@@ -2,6 +2,7 @@
 import calendar
 import csv
 import math
+import time as _time
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta
 from statistics import median
@@ -63,7 +64,8 @@ def cycles(path):
 
 
 def day(ts):
-    return datetime.fromtimestamp(ts).date()
+    tm = _time.localtime(ts)
+    return date(tm.tm_year, tm.tm_mon, tm.tm_mday)
 
 
 def _clock(dt, timed):
@@ -128,12 +130,23 @@ def pace(group, all_dated, today, caps):
 
 
 def build(calls, events, now, agg, caps, data, direct, plans=()):
+    day_cache = {}
+    def cached_day(ts):
+        key = int(ts)
+        d = day_cache.get(key)
+        if d is None:
+            d = day(ts)
+            day_cache[key] = d
+        return d
+
     today = datetime.fromtimestamp(now).date()
     yesterday = today - timedelta(days=1)
     cutoff = (datetime.fromtimestamp(now) - timedelta(days=1)).timestamp()
     dated = [c for c in calls if c.get("timed") and c["ts"] <= now]
     steps = [e for e in events if e.get("ts") and e["ts"] <= now]
-    first = min((day(c["ts"]) for c in dated), default=None)
+    call_day = {id(c): cached_day(c["ts"]) for c in dated}
+    step_day = {id(e): cached_day(e["ts"]) for e in steps}
+    first = min(call_day.values(), default=None)
     models = defaultdict(set)
     for c in calls:
         if c.get("run") and not c["is_sub"]:
@@ -142,11 +155,11 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
         if e.get("run") and not e["sub"] and e.get("model"):
             models[e["run"]].add(e["model"])
 
-    def pair(items):
-        return ([c for c in items if day(c["ts"]) == yesterday and c["ts"] <= cutoff],
-                [c for c in items if day(c["ts"]) == today])
+    def pair(items, day_map):
+        return ([c for c in items if day_map[id(c)] == yesterday and c["ts"] <= cutoff],
+                [c for c in items if day_map[id(c)] == today])
 
-    before, current = pair(dated)
+    before, current = pair(dated, call_day)
     ok = data["history_ok"]
     now_dt = datetime.fromtimestamp(now)
     result = dict(previous=agg(before) if ok and first and first < yesterday else None,
@@ -156,16 +169,16 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
         batch = [c for c in calls if c["model"] == name]
         linked = {r for r in direct if models[r] == {name}}
         selected = [c for c in dated if c["model"] == name]
-        samples = pair(selected)
+        samples = pair(selected, call_day)
         days = defaultdict(list)
         for c in selected:
-            days[day(c["ts"])].append(c)
+            days[call_day[id(c)]].append(c)
         series = {}
         for key in ("Speed", "First token", "Reasoning tokens", "Reply tokens", "Input reused"):
             series[key] = [med(c["values"][key] for c in days[today - timedelta(days=i)])
                            for i in range(13, -1, -1)]
         # Include the user message even when the CLI leaves its model blank.
-        actions = pair([e for e in steps if e.get("run") in linked and not e["sub"]])
+        actions = pair([e for e in steps if e.get("run") in linked and not e["sub"]], step_day)
         result["profiles"][name] = dict(
             mix=tool_mix(e for e in events if e.get("model") == name),
             samples=[len(g) for g in samples], series=series if ok else {},
@@ -186,14 +199,14 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
             end_day = end_dt.date()
             transition_days.add(end_day)
             if end_day <= today:
-                result["transitions"].append((end_day, agg([c for c in dated if day(c["ts"]) == end_day])))
+                result["transitions"].append((end_day, agg([c for c in dated if call_day[id(c)] == end_day])))
             end_dt = datetime.combine(end_day - timedelta(days=1), time.max)
             end_timed = False
         ranges.append((start_dt, end_dt, paid, start_timed, end_timed))
     # Track dated calls falling in any gap between paid plans (e.g., Free-plan days).
     for older_r, newer_r in zip(ranges, ranges[1:]):
         lo, hi = older_r[1].timestamp(), newer_r[0].timestamp()
-        gap_calls = [c for c in dated if lo < c["ts"] < hi and day(c["ts"]) not in transition_days]
+        gap_calls = [c for c in dated if lo < c["ts"] < hi and call_day[id(c)] not in transition_days]
         if gap_calls:
             gap_start = older_r[1] if older_r[4] else datetime.combine(older_r[1].date() + timedelta(days=1), time.min)
             gap_end = newer_r[0] if newer_r[3] else datetime.combine(newer_r[0].date() - timedelta(days=1), time.max)

@@ -590,7 +590,7 @@ def limit_stability(points, caps, rate_id=None):
                     f"Readings varied ({matched_cur}/{n_cur} matched; median ~${med_5h_cur:.2f}/5h · ~${med_wk_cur:.2f}/wk) "
                     "with no consecutive same-direction shift."
                 )
-                action = "Monitor over the next few phone-only checks and inspect Advanced plots if drift repeats."
+                action = "Monitor over the next few phone-only checks and review cap_history.csv if drift repeats."
         elif n_cur >= 2 and ref_5h > 0 and ref_wk > 0:
             med_dev = max(abs(med_5h_cur / ref_5h - 1.0), abs(med_wk_cur / ref_wk - 1.0))
             latest_ok = _point_direction(cur_pool[-1], caps) == "normal"

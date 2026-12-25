@@ -18,7 +18,6 @@ ICONS = {
     "Activity": "M2 12h5l3-9 4 18 3-9h5",
     "Changes": "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM15 15l6 6M6 11l3-3 2 2 3-3",
     "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
-    "Usage": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
     "Performance": "M13 2 3 14h7l-1 8 10-12h-7l1-8Z",
     "Limits": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
@@ -505,7 +504,7 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
         f"{wk_bars_html}{explain_html}</div>"
     )
 
-    # 3. Compact last 7 days ledger (full history lives in Advanced)
+    # 3. Compact last 7 days ledger (older days stay in daily_history.csv)
     recent_7 = ordered_days[:7]
     max_day = max((s["cost"] for _, s in recent_7), default=0.0) or 1.0
     rows = []
@@ -532,7 +531,7 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
         )
     extra_days = max(0, len(ordered_days) - len(recent_7))
     more_note = (
-        f'<p class="kpi-sub" style="margin-top:8px">{extra_days} earlier {"day" if extra_days == 1 else "days"} and recorded quota peaks are in Advanced.</p>'
+        f'<p class="kpi-sub" style="margin-top:8px">{extra_days} earlier {"day is" if extra_days == 1 else "days are"} saved in daily_history.csv.</p>'
         if extra_days > 0 else ""
     )
     ledger_card = (

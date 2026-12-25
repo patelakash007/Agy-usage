@@ -1923,7 +1923,8 @@ def chat_quota_peak(group, ends):
 
 
 def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=None, plan_cost=20.0,
-            live_quota=None, today_excluded=False, daily_budget=None, stability=None, history_ok=True, history=()):
+            live_quota=None, today_excluded=False, daily_budget=None, stability=None, history_ok=True, history=(),
+            include_unused=True):
     stats = agg(calls)
     periods, prior, matched, recent, peaks, short_ends = usage_periods(
         calls, now, live_quota, history, agg, caps, history_ok)
@@ -1949,24 +1950,46 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         week=cache_vs_baseline(recent, overall_hit_pct),
     )
     spikes = spending_spikes(days, calls, daily_budget=daily_budget, today_excluded=today_excluded)
-    chat_fit = chat_fit_stats(calls, caps, short_ends=short_ends)
-    top_chats = top_chats_data(calls, caps, short_ends=short_ends, baseline_pct=overall_hit_pct)
-    sub_split = subagent_split_data(calls)
-    ctx_depth = context_depth_data(calls)
-    speed = speed_stats(calls)
-    tools = tools_stats(step_stats)
     cache_upside = cache_upside_data(calls, stats)
     cache_gaps = cache_gap_stats(calls, agg)
     switch_impact = switch_impact_stats(calls, agg)
     tradeoffs = model_tradeoffs(calls, by_model, recent, caps, now)
-    wl_models = quota_model_fit(by_model, periods, caps) if history_ok else {}
     simulations = [f'{name} · {s["calls"]:,} lifetime calls' for name, s in
                    sorted(by_model, key=lambda item: -item[1]["calls"])[:3]]
-    model_changes, shifts = model_tables(agg, prior, matched, complete, by_model, step_stats)
-    cache, reuse = cache_panel(calls, stats, agg)
-    value, worth = value_panel(days, stats, pace, caps, paid, fx, calls=calls)
     forecast = quota_forecast(live_quota, caps, now) if live_quota else None
-    brief = overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, stability, by_model, stats)
+
+    if include_unused:
+        chat_fit = chat_fit_stats(calls, caps, short_ends=short_ends)
+        top_chats = top_chats_data(calls, caps, short_ends=short_ends, baseline_pct=overall_hit_pct)
+        sub_split = subagent_split_data(calls)
+        ctx_depth = context_depth_data(calls)
+        speed = speed_stats(calls)
+        tools = tools_stats(step_stats)
+        wl_models = quota_model_fit(by_model, periods, caps) if history_ok else {}
+        model_changes, shifts = model_tables(agg, prior, matched, complete, by_model, step_stats)
+        cache, reuse = cache_panel(calls, stats, agg)
+        value, worth = value_panel(days, stats, pace, caps, paid, fx, calls=calls)
+        brief = overview_brief(forecast, week_explain, spikes, switch_impact, tradeoffs, stability, by_model, stats)
+        comparisons = allowance_comparisons(calls, prior, recent, complete, agg, caps) if history_ok else []
+    else:
+        chat_fit = top_chats = sub_split = ctx_depth = speed = tools = brief = None
+        wl_models = {}
+        model_changes, shifts = [], []
+        cache = value = ""
+        comparisons = []
+        worth = [f'Lifetime API value on this device · ${stats["cost"]:,.2f}']
+        if paid and paid > 0:
+            worth.append(f'At ₹{fx:g}/USD, lifetime API value is about ₹{stats["cost"]*fx:,.0f}.')
+        if stats["total"] and stats["cost"]:
+            output = stats["cost_thinking"] + stats["cost_visible"]
+            worth.append(f'Output + thinking is just {stats["out"]/stats["total"]:.2%} of your tokens, but {output/stats["cost"]:.1%} of estimated cost.')
+        reuse = []
+        if stats["total_in"]:
+            reuse.append(f'Overall input cache hit rate is {stats["cache_hit_pct"]:.1f}% ({100.0 - stats["cache_hit_pct"]:.1f}% fresh input).')
+        if switch_impact and switch_impact.get("ready"):
+            reuse.append(f'Staying on the same model reused {switch_impact["same_hit_pct"]:.1f}% of input vs. '
+                         f'{switch_impact["switch_hit_pct"]:.1f}% after switching models or effort.')
+
     facts = summary + worth + reuse + simulations + shifts[:3]
 
     recent_by_model = defaultdict(float)
@@ -1988,7 +2011,7 @@ def analyze(calls, days, by_model, now, agg, caps, pace, paid, fx, step_stats=No
         switch_impact=switch_impact,
         chat_fit=chat_fit,
         top_chats=top_chats,
-        comparisons=allowance_comparisons(calls, prior, recent, complete, agg, caps) if history_ok else [],
+        comparisons=comparisons,
         sub_split=sub_split,
         ctx_depth=ctx_depth,
         speed=speed,
