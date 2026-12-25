@@ -511,7 +511,41 @@ def _enrich(rec, top, inner, ctx, runs, step):
         rec["assignment"] = None
 
 
-SCAN_CACHE_VERSION = 1
+SCAN_CACHE_VERSION = 2
+
+_EVENT_FIELDS = (
+    "kind", "state", "ts", "run", "failed", "eid", "end",
+    "category", "duration", "queue", "started", "think_s", "preceding", "stage",
+)
+
+
+def _cache_version_key():
+    offset = datetime.now().astimezone().utcoffset()
+    minutes = int(offset.total_seconds() // 60) if offset is not None else 0
+    return f"{SCAN_CACHE_VERSION}:{minutes}"
+
+
+def _pack_event(event):
+    row = [event.get(k) for k in _EVENT_FIELDS]
+    row[4] = int(bool(row[4]))
+    while len(row) > 6 and row[-1] is None:
+        row.pop()
+    return row
+
+
+def _unpack_event(row, cid, is_sub):
+    event = {"cid": cid, "sub": is_sub}
+    n = len(row)
+    for i, k in enumerate(_EVENT_FIELDS):
+        if i < n:
+            val = row[i]
+            if k == "failed":
+                event[k] = bool(val)
+            elif val is not None or i < 6:
+                event[k] = val
+        elif i < 6:
+            event[k] = False if k == "failed" else None
+    return event
 
 
 def _db_sig(dbp, is_sub):
@@ -838,10 +872,11 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
     db_files = sorted(glob.glob(os.path.join(AGY_DIR, "conversations", "*.db")))
     cache_path = records.ROOT / "archive" / "scan_cache.json"
     cache_dbs = {}
+    cache_ver = _cache_version_key()
     if use_cache and cache_path.exists():
         try:
             loaded = json.loads(cache_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and loaded.get("version") == SCAN_CACHE_VERSION and isinstance(loaded.get("dbs"), dict):
+            if isinstance(loaded, dict) and loaded.get("version") == cache_ver and isinstance(loaded.get("dbs"), dict):
                 cache_dbs = loaded["dbs"]
         except (OSError, ValueError, TypeError):
             cache_dbs = {}
@@ -863,11 +898,16 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
                 sig = None
         if cached is None:
             parsed = _scan_one_db(dbp, cid, is_sub)
-            cache_dirty = True
+            if sig is not None and not parsed["db_errors"] and not parsed["row_errors"]:
+                parsed["events"] = [_pack_event(ev) for ev in parsed["events"]]
+                new_cache[cid] = {"sig": sig, "data": parsed}
+                cache_dirty = True
+            else:
+                parsed["events"] = [_pack_event(ev) for ev in parsed["events"]]
         else:
             parsed = cached
-        if sig is not None and not parsed["db_errors"] and not parsed["row_errors"]:
-            new_cache[cid] = {"sig": sig, "data": parsed}
+            if sig is not None:
+                new_cache[cid] = {"sig": sig, "data": parsed}
 
         scan_diag["db_errors"] += parsed["db_errors"]
         scan_diag["row_errors"] += parsed["row_errors"]
@@ -905,9 +945,9 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
 
         ev_base = len(events)
         for ev in parsed["events"]:
-            ev_copy = dict(ev)
-            ev_copy["run"] = map_run(ev_copy.get("run"))
-            events.append(ev_copy)
+            ev_obj = _unpack_event(ev, cid, is_sub) if isinstance(ev, list) else dict(ev)
+            ev_obj["run"] = map_run(ev_obj.get("run"))
+            events.append(ev_obj)
 
         for item in parsed["gm_items"]:
             (ts, rid, eid, label, slug, u_v_raw, ctx_used, ctx_limit, ttft_s, gen_s,
@@ -947,7 +987,7 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
 
     if save_cache and (cache_dirty or len(new_cache) != len(cache_dbs)):
         try:
-            records.save(cache_path, json.dumps({"version": SCAN_CACHE_VERSION, "dbs": new_cache}, separators=(",", ":")))
+            records.save(cache_path, json.dumps({"version": cache_ver, "dbs": new_cache}, separators=(",", ":")))
         except OSError:
             pass
 
@@ -1584,27 +1624,10 @@ def render_html(
     banner_cls = {"ok": "banner-ok", "info": "banner-info", "warn": "banner-warn"}.get(level, "banner-info")
     ov_notes = [n for n in _overview_warning_notes(changes, level) if n != banner_sub]
     banner_notes_html = "".join(f"<li>{html.escape(c)}</li>" for c in ov_notes)
-    saved_notices_html = records.notice_summary(history_rows)
 
     all_day_items = sorted(by_day.items())
     day_items = all_day_items[-16:]
     ordered_days = list(reversed(all_day_items))
-
-    recent_by_model = analysis.get("recent_by_model", {})
-    wl_models = analysis.get("workload_models")
-    model_changes_html = dashboard.model_changes_visual(analysis.get("model_changes"))
-    value_details_html = analysis.get("value_details", "")
-
-    diag_bits = []
-    if rate_id:
-        diag_bits.append(f"Rate set: {rate_id}")
-    if db_count is not None:
-        diag_bits.append(f"{db_count} conversation DBs")
-    if scan_diag and scan_diag.get("steps_only_calls"):
-        diag_bits.append(f"{scan_diag['steps_only_calls']} steps-only calls")
-    if scan_diag and scan_diag.get("unkeyed_calls"):
-        diag_bits.append(f"{scan_diag['unkeyed_calls']} unkeyed calls")
-    diag_note = " · ".join(diag_bits)
 
     data = analysis.get("observations", {})
     detail = analysis.get("daily")

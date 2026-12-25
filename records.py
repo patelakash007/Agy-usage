@@ -398,7 +398,7 @@ def baseline_comparison(points, caps, since=BASELINE_DATE):
         diff_5h = (cur_5h / base_5h - 1.0) if (cur_5h and base_5h) else None
         diff_wk = (cur_wk / base_wk - 1.0) if (cur_wk and base_wk) else None
 
-        if len(after) < 2:
+        if len(after) < 2 or diff_5h is None or diff_wk is None:
             status, level = "Tracking", "info"
             seen = "no comparable checks yet" if not after else f"1 check so far (~${cur_5h:.2f}/5h · ~${cur_wk:.2f}/wk)"
             verdict = f"Since {since}: {seen}. Need at least 2 checks to call a buff, nerf, or steady."

@@ -9,7 +9,7 @@ A simple, private, offline-first usage and quota dashboard for **Antigravity CLI
 
 Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 clean tabs: **Home**, **Quota**, **Value**, **Usage**, **Models**, **Changes**, pure-CSS light/dark toggle, crisp inline SVG charts, GitHub-style activity calendar, zero JavaScript, zero tables, zero collapsibles).
 
-- **Pure Python standard library** — zero `pip` installs, zero tokens spent, runs on Android Termux, Linux, and macOS. Windows isn't supported (file locking uses `fcntl`).
+- **Pure Python standard library** — zero `pip` installs, zero tokens spent, built for Android Termux.
 - **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
 - **Privacy-safe** — reads local Antigravity SQLite usage counts and `agy usage --json`; never stores prompts, replies, tool arguments, or conversation text.
 - **Model-neutral** — measures every model against public API list prices with no hardcoded favorites or hidden multipliers.

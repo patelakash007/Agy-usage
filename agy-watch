@@ -39,7 +39,7 @@ case "${1:-status}" in
       fi
     fi
     public_dir="$(mktemp -d)"
-    trap 'rm -f "$public_dir/report.html"; rmdir "$public_dir"' EXIT
+    trap 'rm -rf "$public_dir"' EXIT
     public_html="$public_dir/report.html"
     AGY_PUBLIC_DIR="$public_dir" AGY_PUBLIC_REPORT=1 python3 -B "$root/check_usage.py" "$@"
     if [ ! -s "$public_html" ]; then
