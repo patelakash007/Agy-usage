@@ -292,3 +292,17 @@ class TrackerTests(unittest.TestCase):
         notes_new, _, ver_new = tracker.detect_changes(prev, cur_new, quota={"ok": True})
         self.assertNotIn("Gemini", ver_new)
         self.assertIn("Skipping Gemini", " ".join(notes_new))
+
+    def test_negative_prev_spend_and_cache_version_key(self):
+        # Negative prev_spend must not be silently replaced by cumulative window check.
+        start = dict(timestamp_local="2026-12-20 10:00:00", gemini_5h_reset="a", gemini_weekly_reset="b",
+                     gemini_5h_rem=1.0, gemini_weekly_rem=1.0, lifetime_gemini_usd=10.0, quality="complete")
+        prev = dict(start, timestamp_local="2026-12-20 11:00:00", gemini_5h_rem=0.9, gemini_weekly_rem=0.975,
+                    lifetime_gemini_usd=15.0)
+        cur = dict(prev, timestamp_local="2026-12-20 12:00:00", gemini_5h_rem=0.89, gemini_weekly_rem=0.972,
+                   lifetime_gemini_usd=13.3)
+        notes, alert, _ = tracker.detect_changes(prev, cur, quota={"ok": True}, history=[start, prev])
+        self.assertTrue(alert)
+        self.assertTrue(any("combined readings" not in n for n in notes))
+        # collect_steps=False cache key omits timezone offset.
+        self.assertTrue(tracker._cache_version_key(False).endswith(":0:0"))

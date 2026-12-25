@@ -790,13 +790,13 @@ def cache_vs_baseline(calls, baseline_pct):
     """Compare a batch of calls' caching against an overall baseline hit rate (e.g. lifetime %)."""
     if not calls or baseline_pct is None:
         return None
-    tot_in = sum(c["fresh_in"] + c["cache_read"] for c in calls)
-    if not tot_in:
-        return None
-    hit_pct = sum(c["cache_read"] for c in calls) / tot_in * 100.0
-    ratio = max(0.0, min(1.0, baseline_pct / 100.0))
     priced = [c for c in calls if c.get("known_price") and c.get("rates")]
+    tot_in_all = sum(c["fresh_in"] + c["cache_read"] for c in calls)
+    if not tot_in_all:
+        return None
+    ratio = max(0.0, min(1.0, baseline_pct / 100.0))
     if not priced:
+        hit_pct = sum(c["cache_read"] for c in calls) / tot_in_all * 100.0
         return dict(
             calls=len(calls),
             hit_pct=hit_pct,
@@ -807,6 +807,11 @@ def cache_vs_baseline(calls, baseline_pct):
             baseline_cost=None,
             unpriced=len(calls),
         )
+    tot_in_priced = sum(c["fresh_in"] + c["cache_read"] for c in priced)
+    if tot_in_priced:
+        hit_pct = sum(c["cache_read"] for c in priced) / tot_in_priced * 100.0
+    else:
+        hit_pct = sum(c["cache_read"] for c in calls) / tot_in_all * 100.0
     actual_in_cost = 0.0
     expected_in_cost = 0.0
     for c in priced:
@@ -963,7 +968,9 @@ def reuse_groups(calls):
             continue
         minutes = (c["ts"] - prev["ts"]) / 60
         if (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
-            groups["After a model or effort switch"].append(c)
+            # Only same-pool switches can lose a reusable prompt cache.
+            if prev.get("pool") == c.get("pool"):
+                groups["After a model or effort switch"].append(c)
             continue
         groups["Unchanged model and effort"].append(c)
         for end, label in ((5, "Under 5 min"), (15, "5–15 min"), (30, "15–30 min"),
@@ -1178,13 +1185,21 @@ def repricing(calls, previous, rate, root):
     path = root / "archive" / "rates" / (previous+".json")
     if not path.is_file():
         return "Previous rate file unavailable."
-    old = json.loads(path.read_text())
+    try:
+        old = json.loads(path.read_text(encoding="utf-8"))
+        patterns = old["patterns"]
+        exact = old["exact"]
+        if not isinstance(patterns, list) or not isinstance(exact, dict):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return "Previous rate file unreadable."
     changes = defaultdict(float)
     for c in calls:
         key = (c["model"]+" "+c["slug"]).lower()
-        before = next((r for pat, r, _ in old["patterns"] if match_model_pattern(pat, key)), None)
+        before = next((r for pat, r, _ in patterns if match_model_pattern(pat, key)), None)
         if not before:
-            before = old["exact"].get(c["slug"].lower(), [None])[0]
+            entry = exact.get(c["slug"].lower())
+            before = entry[0] if isinstance(entry, (list, tuple)) and entry else None
         if not before or not c["known_price"]:
             continue
         if list(c["rates"]) != before:
@@ -1265,6 +1280,10 @@ def quota_forecast(live_quota, caps, now_ts):
         elif hrs_wk is None:
             safe_mode = "unknown"
             safe_label = f"~${rem_wk_usd:.2f} est. left (reset time unavailable)"
+        elif hrs_wk == 0.0:
+            safe_mode = "imminent"
+            safe_daily_usd = rem_wk_usd
+            safe_label = f"Reset passed — refreshing soon (~${rem_wk_usd:.2f} left)"
         elif hrs_wk < 1.0:
             safe_mode = "imminent"
             safe_daily_usd = rem_wk_usd
@@ -1293,29 +1312,33 @@ def quota_forecast(live_quota, caps, now_ts):
                 wk_status = "exhausted"
                 wk_note = f"Weekly quota reached 0% — resets in {_fmt_hrs(hrs_wk)}." if hrs_wk is not None else "Weekly quota reached 0%."
             elif hrs_wk is not None:
-                elapsed_days = max(0.0, 7.0 - hrs_wk / 24.0)
-                used_frac = 1.0 - rem_wk
-                if elapsed_days >= 0.5 and used_frac >= 0.05:
-                    wk_burn_pct_day = (used_frac / elapsed_days) * 100.0
-                    wk_burn_usd_day = (used_frac / elapsed_days) * cap_wk if cap_wk > 0 else None
-                    wk_hrs_to_empty = (rem_wk / (used_frac / elapsed_days)) * 24.0
-                    usd_bit = f" · ~${wk_burn_usd_day:.0f}/d" if wk_burn_usd_day is not None else ""
-                    if wk_hrs_to_empty < hrs_wk - 0.5:
-                        wk_status = "at_risk"
-                        shortfall = hrs_wk - wk_hrs_to_empty
-                        wk_note = (
-                            f"Est. at this week’s pace ({wk_burn_pct_day:.1f}%/d{usd_bit}): "
-                            f"would hit 0% in ~{_fmt_hrs(wk_hrs_to_empty)} (~{_fmt_hrs(shortfall)} before reset)."
-                        )
-                    else:
-                        wk_status = "on_track"
-                        wk_note = (
-                            f"Est. at this week’s pace ({wk_burn_pct_day:.1f}%/d{usd_bit}): "
-                            "on track to last through reset."
-                        )
+                if hrs_wk <= 0.0:
+                    wk_status = "unknown"
+                    wk_note = "Weekly reset time passed — refresh after the window rolls over."
                 else:
-                    wk_status = "early"
-                    wk_note = "Too early in this weekly window to forecast exhaustion reliably."
+                    elapsed_days = max(0.0, 7.0 - hrs_wk / 24.0)
+                    used_frac = 1.0 - rem_wk
+                    if elapsed_days >= 0.5 and used_frac >= 0.05:
+                        wk_burn_pct_day = (used_frac / elapsed_days) * 100.0
+                        wk_burn_usd_day = (used_frac / elapsed_days) * cap_wk if cap_wk > 0 else None
+                        wk_hrs_to_empty = (rem_wk / (used_frac / elapsed_days)) * 24.0
+                        usd_bit = f" · ~${wk_burn_usd_day:.0f}/d" if wk_burn_usd_day is not None else ""
+                        if wk_hrs_to_empty < hrs_wk - 0.5:
+                            wk_status = "at_risk"
+                            shortfall = hrs_wk - wk_hrs_to_empty
+                            wk_note = (
+                                f"Est. at this week’s pace ({wk_burn_pct_day:.1f}%/d{usd_bit}): "
+                                f"would hit 0% in ~{_fmt_hrs(wk_hrs_to_empty)} (~{_fmt_hrs(shortfall)} before reset)."
+                            )
+                        else:
+                            wk_status = "on_track"
+                            wk_note = (
+                                f"Est. at this week’s pace ({wk_burn_pct_day:.1f}%/d{usd_bit}): "
+                                "on track to last through reset."
+                            )
+                    else:
+                        wk_status = "early"
+                        wk_note = "Too early in this weekly window to forecast exhaustion reliably."
 
         # 5-hour session forecast (only when >=30 min elapsed & >=10% used)
         s5_status = "unknown"
@@ -1329,17 +1352,20 @@ def quota_forecast(live_quota, caps, now_ts):
                 s5_status = "exhausted"
                 s5_note = f"5-hour quota reached 0% — resets in {_fmt_hrs(hrs_5h)}." if hrs_5h is not None else "5-hour quota reached 0%."
             elif hrs_5h is not None:
-                elapsed_5h = max(0.0, 5.0 - hrs_5h)
-                used_5h = 1.0 - rem_5h
-                if elapsed_5h >= 0.5 and used_5h >= 0.10:
-                    s5_hrs_to_empty = rem_5h / (used_5h / elapsed_5h)
-                    if s5_hrs_to_empty < hrs_5h - 0.15:
-                        s5_status = "at_risk"
-                        s5_note = f"Current 5h burst pace would run out in ~{_fmt_hrs(s5_hrs_to_empty)} (reset in {_fmt_hrs(hrs_5h)})."
-                    else:
-                        s5_status = "on_track"
+                if hrs_5h <= 0.0:
+                    s5_status = "unknown"
                 else:
-                    s5_status = "early"
+                    elapsed_5h = max(0.0, 5.0 - hrs_5h)
+                    used_5h = 1.0 - rem_5h
+                    if elapsed_5h >= 0.5 and used_5h >= 0.10:
+                        s5_hrs_to_empty = rem_5h / (used_5h / elapsed_5h)
+                        if s5_hrs_to_empty < hrs_5h - 0.15:
+                            s5_status = "at_risk"
+                            s5_note = f"Current 5h burst pace would run out in ~{_fmt_hrs(s5_hrs_to_empty)} (reset in {_fmt_hrs(hrs_5h)})."
+                        else:
+                            s5_status = "on_track"
+                    else:
+                        s5_status = "early"
 
         pools_out.append(dict(
             pool=pool_key,
@@ -1593,7 +1619,7 @@ def model_tradeoffs(calls, by_model, recent, caps, now):
     recent_anchor_calls = 0
     for c in calls:
         mn = c["model"]
-        if mn not in m_rates and c.get("rates"):
+        if c.get("rates"):
             m_rates[mn] = c["rates"]
         if _has_wait(c):
             m_wait[mn].append(c["ttft_s"])
@@ -1684,7 +1710,11 @@ def switch_impact_stats(calls, agg, groups=None):
     for c in calls:
         prev = last.get(c["cid"])
         last[c["cid"]] = c
-        if _dated_followup(prev, c) and (c["model"], c["slug"]) != (prev["model"], prev["slug"]):
+        if (
+            _dated_followup(prev, c)
+            and prev.get("pool") == c.get("pool")
+            and (c["model"], c["slug"]) != (prev["model"], prev["slug"])
+        ):
             cand = min(c["fresh_in"], max(0, prev["fresh_in"] + prev["cache_read"] - c["cache_read"]))
             extra_tokens += cand
             if c.get("known_price") and c.get("rates"):

@@ -102,7 +102,12 @@ def public_findings(text):
     summary, found, _ = text.partition(marker)
     if not found:
         raise ValueError("FINDINGS.md has no automatic-summary boundary")
-    return summary + marker + "\n"
+    clean_lines = [
+        ln for ln in summary.splitlines()
+        if not re.search(r"₹|\bINR\b|paid_inr|per rupee|total_paid", ln, re.I)
+    ]
+    trailing = "\n" if summary.endswith("\n") else ""
+    return "\n".join(clean_lines) + trailing + marker + "\n"
 
 
 def public_csv(path):
@@ -146,8 +151,11 @@ def daily(days, stamp, rate):
     path = ROOT / "daily_history.csv"
     old = {}
     if path.exists():
-        with path.open(newline="", encoding="utf-8") as f:
-            old = {r["day"]: r for r in csv.DictReader(f, strict=True)}
+        try:
+            with path.open(newline="", encoding="utf-8") as f:
+                old = {r["day"]: r for r in csv.DictReader(f, strict=True) if r.get("day")}
+        except (OSError, ValueError, KeyError, csv.Error):
+            old = {}
     start = min([*days, *old, stamp[:10]])
     day = date.fromisoformat(start)
     today = date.fromisoformat(stamp[:10])
@@ -171,9 +179,14 @@ def daily(days, stamp, rate):
                     "calls", "fresh_in", "cache_read", "out", "thinking", "visible", "total")):
                 continue
             # Retain earlier daily totals when late calls or rate changes revise a day.
-            recorded = str(prev.get("recorded") or "unknown").replace(":", "-")
-            save(ROOT / "archive" / "days" / key / (recorded + ".json"),
-                 json.dumps(prev, indent=2))
+            recorded = re.sub(r"[^0-9A-Za-z._-]+", "-", str(prev.get("recorded") or "unknown")).strip("-") or "unknown"
+            archive_path = ROOT / "archive" / "days" / key / (recorded + ".json")
+            if archive_path.exists():
+                suffix = 2
+                while (ROOT / "archive" / "days" / key / f"{recorded}-{suffix}.json").exists():
+                    suffix += 1
+                archive_path = ROOT / "archive" / "days" / key / f"{recorded}-{suffix}.json"
+            save(archive_path, json.dumps(prev, indent=2))
         old[key] = row
     save_csv(path, [old[d] for d in sorted(old)])
     return preserved
@@ -323,7 +336,9 @@ def detect_bonus_refill(before, after, pool, cap_5h, cap_wk):
         c5 = None
 
     # Case 1: Weekly remaining % jumped up while keeping the exact same reset time.
-    if cw - pw >= 0.002:
+    # Require both a >=0.2% jump and a small dollar floor so 3P float wiggles don't fire fake refills.
+    min_direct_pct = max(0.002, (0.05 / cap_wk) if cap_wk > 0 else 0.0)
+    if cw - pw >= min_direct_pct:
         full_reset = cw >= 0.9999
         pct = (1.0 - pw) if full_reset else (cw - pw)
         if not full_reset and not same_5h and c5 is not None and 0 < c5 < 1 and cw > 0:
@@ -392,7 +407,8 @@ def bonus_resets(history, caps=None):
     """Return chronological list of same-reset-time bonus refills found in history."""
     ref = caps or DEFAULT_CAPS
     found = []
-    for before, after in zip(history, history[1:]):
+    full_rows = [r for r in history if r.get("quality") != "partial"]
+    for before, after in zip(full_rows, full_rows[1:]):
         for pool in ("gemini", "3p"):
             hit = detect_bonus_refill(before, after, pool, ref[pool + "_5h"], ref[pool + "_weekly"])
             if hit:
@@ -722,8 +738,11 @@ def verdict(quota, has_alert, verified, points, caps, rate_id=None, scan_ok=True
         parts = []
         for pool, (direction, streak, latest) in repeated.items():
             label = "Gemini" if pool == "gemini" else "Claude & GPT"
+            noun = "implied 5h cap was" if direction.endswith("_5h") else (
+                "implied weekly cap was" if direction.endswith("_wk") else "implied caps were"
+            )
             word = "lower than reference" if direction.startswith("lower") else "higher than reference"
-            parts.append(f"{label} implied caps were {word} across {streak} checks in a row "
+            parts.append(f"{label} {noun} {word} across {streak} checks in a row "
                          f"(latest ~${latest['cap_5h']:.2f}/5h · ~${latest['cap_weekly']:.2f}/wk)")
         return (
             "warn",

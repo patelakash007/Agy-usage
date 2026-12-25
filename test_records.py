@@ -451,7 +451,7 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(insights.cache_upside_data(pair, tracker.agg(pair))["overlap"], 0)
 
     def test_gaps_and_context(self):
-        calls = [self.call(),self.call(30,cid="b"),self.call(300),self.call(600,name="Claude Opus 5.5"),
+        calls = [self.call(),self.call(30,cid="b"),self.call(300),self.call(600,name="Gemini Helium (High)"),
                  self.call(900)]
         calls[-1]["timed"] = False
         data = insights.reuse_groups(calls)
@@ -1780,3 +1780,62 @@ class QuotaRegressionTests(unittest.TestCase):
             ])
             observations.journal(d2, now, save=True)
             self.assertEqual(sum(k == "Bonus reset" for _, k, _ in d2["timeline"]), 1)
+
+    def test_december_review_fixes(self):
+        # 1. Cross-pool model switches do not count as wasted prompt cache.
+        gem = dict(tracker._build_call_record(100.0, "c1", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 5000, 5: 10000, 3: 500}), timed=True)
+        cld = dict(tracker._build_call_record(120.0, "c1", False, "Claude Opus 5.5 (High)", "claude-opus-5-5", {2: 12000, 5: 0, 3: 500}), timed=True)
+        grp = insights.reuse_groups([gem, cld])
+        self.assertEqual(grp["After a model or effort switch"], [])
+        self.assertEqual(insights.switch_impact_stats([gem, cld], tracker.agg)["switch_count"], 0)
+
+        # 2. Direct bonus refill enforces a small dollar floor on 3P ($4.45/wk).
+        before = dict(timestamp_local="2026-12-25 10:00:00", **{"3p_5h_reset": "a", "3p_weekly_reset": "w", "3p_5h_rem": 0.9, "3p_weekly_rem": 0.800})
+        after_wiggle = dict(before, timestamp_local="2026-12-25 10:05:00", **{"3p_weekly_rem": 0.803})
+        after_real = dict(before, timestamp_local="2026-12-25 10:05:00", **{"3p_weekly_rem": 0.850})
+        self.assertIsNone(records.detect_bonus_refill(before, after_wiggle, "3p", 2.22, 4.45))
+        self.assertIsNotNone(records.detect_bonus_refill(before, after_real, "3p", 2.22, 4.45))
+
+        # 3. public_findings strips any INR line defensively.
+        raw = "# Report\n\n- Lifetime API value: $100\n- At ₹85/USD, value is ₹8,500.\n\n<!-- end automatic summary -->\n\nPrivate note\n"
+        pub = records.public_findings(raw)
+        self.assertNotIn("₹", pub)
+        self.assertNotIn("Private note", pub)
+        self.assertIn("$100", pub)
+
+        # 4. cache_vs_baseline keeps hit_pct and saved_usd on the same priced call set.
+        unpriced = dict(tracker._build_call_record(140.0, "c2", False, "Future X", "future-x", {2: 1000, 5: 99000, 3: 100}), timed=True)
+        priced = dict(tracker._build_call_record(150.0, "c2", False, "Gemini 4 Neon (High)", "gemini-4-neon", {2: 50000, 5: 50000, 3: 100}), timed=True)
+        cmp = insights.cache_vs_baseline([unpriced, priced], 80.0)
+        self.assertAlmostEqual(cmp["hit_pct"], 50.0, places=3)
+        self.assertLess(cmp["saved_usd"], 0.0)
+
+        # 5. repricing survives corrupt JSON safely.
+        with tempfile.TemporaryDirectory() as tmp:
+            rdir = Path(tmp) / "archive" / "rates"
+            rdir.mkdir(parents=True)
+            (rdir / "abcdef0123456789.json").write_text("{broken", encoding="utf-8")
+            self.assertEqual(insights.repricing([priced], "abcdef0123456789", "1111111111111111", Path(tmp)),
+                             "Previous rate file unreadable.")
+
+        # 6. Past reset timestamp does not fabricate a full 7-day elapsed forecast.
+        past_iso = datetime.fromtimestamp(1000.0, tz=timezone.utc).isoformat()
+        fc = insights.quota_forecast(dict(ok=True, pools=[
+            dict(pool="gemini", name="Gemini", rem_5h=0.5, reset_5h="", reset_5h_iso=past_iso,
+                 rem_weekly=0.5, reset_weekly="", reset_weekly_iso=past_iso),
+        ]), tracker.CAPS, 2000.0)
+        self.assertEqual(fc["pools"][0]["wk_status"], "unknown")
+        self.assertEqual(fc["pools"][0]["s5_status"], "unknown")
+
+        # 7. model_tradeoffs_card uses accurate anchor wording and cycle label.
+        to_html = dashboard.model_tradeoffs_card(dict(
+            ready=True, pool_label="Gemini", anchor="Gemini 4 Neon (High)", anchor_avg=0.05,
+            anchor_rates=(3.0, 0.3, 12.0), anchor_calls=100,
+            alternatives=[dict(
+                model="Gemini Helium (High)", calls=50, avg_cost=0.02, pct_cheaper=60.0,
+                rates=(1.0, 0.1, 4.0), list_ratio=0.33, med_tps=None, tps_ratio=None,
+                med_ttft=None, ttft_delta=None, est_wk_save=None, est_wk_cap_pct=None, shift_calls=0,
+            )],
+        ))
+        self.assertIn("Need 20 calls on Gemini 4 Neon (High)", to_html)
+        self.assertIn("in/cache/out", to_html)

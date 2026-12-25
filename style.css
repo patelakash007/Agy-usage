@@ -929,6 +929,7 @@ code{
   }
   nav.tabs, .hero-actions, header.hero::before{ display: none !important; }
   section{ display: block !important; animation: none; }
+  .period-panel{ display: block !important; }
   .card,
 .banner,
 .tradeoff-card,
@@ -1020,7 +1021,7 @@ main{ max-width: 930px; font-variant-numeric: tabular-nums; }
 .heat-0{ background:var(--well); color:var(--muted); }
 .heat-1{ background:light-dark(#9be9a8, #0e4429); color:light-dark(#0e4429, #a7f3d0); }
 .heat-2{ background:light-dark(#40c463, #006d32); color:light-dark(#0b2e13, #d1fae5); }
-.heat-3{ background:light-dark(#2b9348, #26a641); color:light-dark(#ffffff, #052e16); }
+.heat-3{ background:light-dark(#247e3c, #26a641); color:light-dark(#ffffff, #052e16); }
 .heat-4{ background:light-dark(#216e39, #39d353); color:light-dark(#ffffff, #052e16); }
 .heat-today{ outline:2px solid var(--border-ink); outline-offset:-2px; }
 .heat-legend{ display:flex; align-items:center; gap:5px; margin-top:10px; font:700 11px var(--mono); color:var(--muted); }
@@ -1058,7 +1059,6 @@ main{ max-width: 930px; font-variant-numeric: tabular-nums; }
 .page .hero h1{ font-size:clamp(18px,3vw,26px); }
 @media(max-width:620px) {
   .page header.hero{ padding:10px; margin-bottom:3px; gap:7px; }
-  .page header.hero .plan{ display:none; }
   .page .hero-actions label{ min-height:34px; }
   .page .hero-copy .meta{ font-size:11px; }
   .page .hero .stamp{ display:block; }

@@ -406,3 +406,13 @@ class DailyTests(unittest.TestCase):
         self.assertNotIn("per rupee", pub_stmt)
         priv_stmt = views.statement(tracker.agg(gap_calls), None, 85, 20.0, {}, public=False)
         self.assertIn("per rupee", priv_stmt)
+
+        # 4. Sparse by_day still computes accurate streaks & quiet days in rhythm().
+        sparse = {
+            "2026-12-01": dict(cost=5.0, calls=10),
+            "2026-12-04": dict(cost=4.0, calls=8),
+            "2026-12-05": dict(cost=3.0, calls=6),
+        }
+        rh = answers.rhythm(sparse, date(2026, 12, 5), today_excluded=False)
+        self.assertIn("2d", rh)
+        self.assertIn("3", rh)  # 3 active days, 2 quiet days (Dec 2 & 3)

@@ -222,6 +222,7 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
                 start=gap_start.date(), start_time=_clock(gap_start, older_r[4]),
                 end=gap_end.date(), end_time=_clock(gap_end, newer_r[3]),
                 stats=agg(gap_calls),
+                priced=all(c["known_price"] for c in gap_calls),
             ))
     # Calendar fallback is a separate view. Never compare it with a paid cycle.
     result["calendar"] = not ranges or ranges[-1][1] < now_dt
@@ -257,14 +258,19 @@ def compare_plans(older, newer, calls, steps, now, agg):
     start_clock = time.min
     if first == 0:
         for plan in plans:
-            if plan.get("start_time"):
+            if plan.get("start_time") and plan.get("lo", float("-inf")) > float("-inf"):
+                start_clock = max(start_clock, datetime.fromtimestamp(plan["lo"]).time())
+            elif plan.get("start_time"):
                 h, m = map(int, plan["start_time"].split(":"))
                 start_clock = max(start_clock, time(h, m))
     end_clock = local.time() if ongoing else time.max
     for plan in plans:
         if plan.get("end") and plan["start"] + timedelta(days=last) == plan["end"] and plan.get("end_time"):
-            h, m = map(int, plan["end_time"].split(":"))
-            end_clock = min(end_clock, time(h, m))
+            if plan.get("hi", float("inf")) < float("inf"):
+                end_clock = min(end_clock, datetime.fromtimestamp(plan["hi"]).time())
+            else:
+                h, m = map(int, plan["end_time"].split(":"))
+                end_clock = min(end_clock, time(h, m))
     samples = []
     for plan in plans:
         start = plan["start"] + timedelta(days=first)
@@ -290,4 +296,5 @@ def compare_plans(older, newer, calls, steps, now, agg):
     common = samples[0]["models"].keys() & samples[1]["models"].keys()
     ranked = sorted(common, key=lambda k: (-samples[1]["models"][k]["calls"], k))
     return dict(samples=samples, ranked=ranked[:3], first=first+1, last=last+1,
+                start_from=start_clock.strftime("%H:%M") if first == 0 and start_clock > time.min else "",
                 until=end_clock.strftime("%H:%M") if end_clock < time.max else "")

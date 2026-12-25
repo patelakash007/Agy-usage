@@ -148,9 +148,11 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
     spike_days = set(spike_days or ())
     n = len(day_items)
     w, h = 420, 192
-    pl, pr, pt, pb = 40, 16, 28, 30
-    pw, ph = w - pl - pr, h - pt - pb
+    pr, pt, pb = 16, 28, 30
     max_cost = max(max((d["cost"] for _, d in day_items), default=0.0), daily_budget * 1.15, 1.0) * 1.12
+    tick_fmt = ".2f" if max_cost < 4.0 else ".0f"
+    pl = 52 if max_cost >= 10000 else (46 if max_cost >= 1000 or tick_fmt == ".2f" else 40)
+    pw, ph = w - pl - pr, h - pt - pb
 
     grid = []
     for frac in (0.0, 0.5, 1.0):
@@ -158,7 +160,7 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
         val_usd = max_cost * frac
         grid.append(
             f'<line x1="{pl}" y1="{gy:.1f}" x2="{w-pr}" y2="{gy:.1f}" stroke="var(--line)" stroke-dasharray="4 4"/>'
-            f'<text x="{pl-5}" y="{gy+3.5:.1f}" text-anchor="end" font-size="10.5" font-weight="800" fill="var(--muted)">${val_usd:.0f}</text>'
+            f'<text x="{pl-5}" y="{gy+3.5:.1f}" text-anchor="end" font-size="10.5" font-weight="800" fill="var(--muted)">${val_usd:{tick_fmt}}</text>'
         )
 
     step = pw / max(1, n)
@@ -202,12 +204,13 @@ def daily_spend_chart(day_items, spike_days=None, daily_budget=17.14, budget_lab
         )
         pill_w, pill_h = 84, 15
         pill_x, pill_y = w - pr - pill_w, 4.5
+        bud_pill_fmt = f"${daily_budget:.2f}" if daily_budget < 10.0 else f"${daily_budget:.0f}"
         bud_pill = (
             f'<line x1="{pill_x-14:.1f}" y1="{pill_y + pill_h/2:.1f}" x2="{pill_x-3:.1f}" y2="{pill_y + pill_h/2:.1f}" '
             'stroke="var(--border-ink)" stroke-width="1.6" stroke-dasharray="3 2"/>'
             f'<rect x="{pill_x:.1f}" y="{pill_y:.1f}" width="{pill_w}" height="{pill_h}" rx="4" '
             'fill="var(--sun)" stroke="var(--border-ink)" stroke-width="1.4"/>'
-            f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 10.8:.1f}" text-anchor="middle" font-size="9.5" font-weight="900" fill="#141412">${daily_budget:.0f}/D REF</text>'
+            f'<text x="{pill_x + pill_w/2:.1f}" y="{pill_y + 10.8:.1f}" text-anchor="middle" font-size="9.5" font-weight="900" fill="#141412">{bud_pill_fmt}/D REF</text>'
         )
         bud_leg = f'<span><span class="dot" style="background:var(--amber)"></span>{escape(budget_label)} (${daily_budget:.2f}/d)</span>'
 
@@ -515,7 +518,7 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
         )
     extra_days = max(0, len(ordered_days) - len(recent_7))
     more_note = (
-        f'<p class="kpi-sub" style="margin-top:8px">{extra_days} earlier {"day is" if extra_days == 1 else "days are"} saved in daily_history.csv.</p>'
+        f'<p class="kpi-sub" style="margin-top:8px">{extra_days} earlier {"day is" if extra_days == 1 else "days are"} saved in the activity calendar above.</p>'
         if extra_days > 0 else ""
     )
     ledger_card = (
@@ -568,11 +571,14 @@ def model_tradeoffs_card(tradeoffs):
 
         if alt["est_wk_save"] is not None and alt["est_wk_cap_pct"] is not None:
             save_html = (
-                f'<div class="to-save"><strong>Est. savings (25% shift · {alt["shift_calls"]:,} calls/wk):</strong> '
+                f'<div class="to-save"><strong>Est. savings (25% shift · {alt["shift_calls"]:,} calls this cycle):</strong> '
                 f'~${alt["est_wk_save"]:.2f} so far this cycle (~{alt["est_wk_cap_pct"]:.0f}% of {escape(tradeoffs["pool_label"])} weekly cap)</div>'
             )
         else:
-            save_html = '<div class="to-save">Need 20 calls on this model in the current weekly quota to estimate savings.</div>'
+            save_html = (
+                f'<div class="to-save">Need 20 calls on {escape(tradeoffs["anchor"])} in the current weekly quota '
+                'and a known weekly cap to estimate savings.</div>'
+            )
 
         cards.append(
             '<div class="tradeoff-card">'
@@ -587,7 +593,7 @@ def model_tradeoffs_card(tradeoffs):
         '<div class="row-between"><strong>Model-switching trade-offs &amp; potential quota savings</strong>'
         f'<span class="pill pill-sun">Est. · {escape(tradeoffs["pool_label"])} pool</span></div>'
         f'<div class="kpi-sub">Compared against your highest-spend model <strong>{escape(tradeoffs["anchor"])}</strong> '
-        f'(observed ${tradeoffs["anchor_avg"]:.4f}/call · list {rate_s} per 1M · {tradeoffs["anchor_calls"]:,} calls).</div>'
+        f'(observed ${tradeoffs["anchor_avg"]:.4f}/call · list {rate_s} per 1M in/cache/out · {tradeoffs["anchor_calls"]:,} calls).</div>'
         f'<div class="tradeoff-grid">{"".join(cards)}</div>'
         '<p class="kpi-sub" style="margin-top:9px">Estimates use your observed averages across different tasks; actual savings depend on task difficulty and call count. '
         "Start a fresh chat on the lighter model rather than switching mid-chat (mid-chat switches lose prompt cache).</p></div>"
@@ -651,8 +657,6 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact, cache_
     circ = 2 * 3.14159265 * r
     dash = circ * pct / 100.0
     cost = stats.get("cost", 0.0)
-    out_share = ((stats["cost_thinking"] + stats["cost_visible"]) / cost * 100.0) if cost > 0 else 0.0
-    out_tok_pct = (stats["out"] / stats["total"] * 100.0) if stats["total"] > 0 else 0.0
 
     # Compare recent periods against your overall lifetime cache hit rate
     vs_rows = []
@@ -776,7 +780,7 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact, cache_
         '<div class="viz-sub">'
         '<div class="row-between"><strong>Cache reuse after breaks (same model)</strong>'
         '<span class="pill pill-blue">% input reused</span></div>'
-        '<div class="kpi-sub">Same-model follow-ups grouped by time between calls. This shows observed reuse, not an exact cache expiry time.</div>'
+        '<div class="kpi-sub">Same-model follow-ups grouped by time between calls. Bottom line shows calls · % with any reuse. Not an exact cache expiry time.</div>'
         f"{_cache_gap_svg(cache_gaps)}</div></div>"
     )
 

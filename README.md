@@ -49,8 +49,8 @@ ln -sf ~/Agy-usage/agy-watch ~/.local/bin/agy-watch
 | `./agy-watch open` | Opens `report.html` in your browser (`termux-open` on Android, `open` on macOS, `xdg-open` on Linux) |
 
 Optional refresh flags:
-- `./agy-watch refresh --paid-inr 489` — show your subscription payment alongside lifetime API value in INR (default `₹85/USD`; override with `--inr-per-usd`).
-- `./agy-watch refresh --no-log --total-paid-inr 978` — pass the total you paid across your retained history to show API value per rupee. *(Leave payment flags off `publish` so your payment amounts stay private.)*
+- `./agy-watch refresh --paid-inr 500` — show your subscription payment alongside lifetime API value in INR (default `₹85/USD`; override with `--inr-per-usd`).
+- `./agy-watch refresh --no-log --total-paid-inr 1000` — pass the total you paid across your retained history to show API value per rupee. *(Leave payment flags off `publish` so your payment amounts stay private.)*
 - `./agy-watch refresh --no-log` — regenerate `report.html` without adding a new row to `history.csv`.
 - `./agy-watch refresh --changelog` — also show the latest Antigravity CLI changelog headings.
 - `./agy-watch refresh --baseline 2026-12-25` — compare new comparable cap checks from that date onward against your earlier baseline to spot quota buffs or nerfs (and track same-reset-time bonus quota refills automatically).

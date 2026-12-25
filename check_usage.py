@@ -286,6 +286,7 @@ def get_live_quota():
         payload = json.loads(raw[idx:])
         groups = payload.get("command", {}).get("data", {}).get("groups", [])
         readings = {}
+        gemini_descs = []
         tp_descs = []
         for g in groups:
             gname = g.get("name", "")
@@ -293,7 +294,8 @@ def get_live_quota():
             gname_l = gname.lower()
             is_extra = False
             if "gemini" in gname_l:
-                data["gemini_models_desc"] = gdesc
+                if gdesc:
+                    gemini_descs.append(gdesc)
             elif "claude" in gname_l or "gpt" in gname_l or "3p" in gname_l:
                 if gdesc:
                     tp_descs.append(gdesc)
@@ -306,10 +308,15 @@ def get_live_quota():
                 key = bid.replace("-", "_")
                 raw_frac = b.get("remaining_fraction")
                 if key not in CAPS:
-                    if is_extra and not isinstance(raw_frac, bool) and raw_frac is not None:
+                    if not isinstance(raw_frac, bool) and raw_frac is not None:
                         try:
                             ef = float(raw_frac)
                             if 0 <= ef <= 1:
+                                if not is_extra:
+                                    label = f"{gname}: {bid}" if gname else bid
+                                    if label and label not in data["extra_groups"]:
+                                        data["extra_groups"].append(label)
+                                    is_extra = True
                                 if "5h" in key or "short" in key:
                                     extra_entry["rem_5h"], extra_entry["reset_5h"] = ef, b.get("reset_time") or ""
                                 elif "week" in key or "wk" in key:
@@ -330,6 +337,8 @@ def get_live_quota():
                 readings[key + "_reset"] = b.get("reset_time") or ""
             if is_extra and (extra_entry["rem_5h"] is not None or extra_entry["rem_weekly"] is not None):
                 data["extra_pools"].append(extra_entry)
+        if gemini_descs:
+            data["gemini_models_desc"] = " · ".join(gemini_descs)
         if tp_descs:
             data["3p_models_desc"] = " · ".join(tp_descs)
         if CAPS.keys() <= readings.keys():
@@ -531,23 +540,77 @@ def _enrich(rec, top, inner, ctx, runs, step):
         rec["assignment"] = None
 
 
-SCAN_CACHE_VERSION = 3
+SCAN_CACHE_VERSION = 4
 
 _EVENT_FIELDS = (
     "kind", "state", "ts", "run", "failed", "eid", "end",
     "category", "duration", "queue", "started", "think_s", "preceding", "stage",
 )
+_UV_KEYS = (1, 2, 3, 5, 9, 10)
+
+
+def _round_num(val):
+    return round(val, 3) if isinstance(val, float) else val
+
+
+def _pack_uv(u_v):
+    if isinstance(u_v, list):
+        return u_v
+    row = [u_v.get(str(k), u_v.get(k)) for k in _UV_KEYS]
+    while row and row[-1] is None:
+        row.pop()
+    return row
+
+
+def _unpack_uv(raw):
+    if isinstance(raw, dict):
+        return {int(k): v for k, v in raw.items()}
+    return {k: v for k, v in zip(_UV_KEYS, raw) if v is not None}
+
+
+def _pack_gm(item):
+    row = list(item)
+    row[0] = _round_num(row[0])
+    row[5] = _pack_uv(row[5])
+    row[8] = _round_num(row[8])
+    row[9] = _round_num(row[9])
+    row[12] = "=" if row[12] == item[0] and row[12] is not None else _round_num(row[12])
+    row[13] = _round_num(row[13])
+    row[20] = row[20] or None
+    while len(row) > 10 and row[-1] is None:
+        row.pop()
+    return row
+
+
+def _unpack_gm(item):
+    row = list(item)
+    if len(row) < 22:
+        row.extend([None] * (22 - len(row)))
+    if row[12] == "=":
+        row[12] = row[0]
+    row[20] = row[20] or {}
+    return row
 
 
 def _cache_version_key(collect_steps=True):
-    offset = datetime.now().astimezone().utcoffset()
-    minutes = int(offset.total_seconds() // 60) if offset is not None else 0
-    return f"{SCAN_CACHE_VERSION}:{minutes}:{int(bool(collect_steps))}"
+    # Only bake timezone offset when collect_steps=True populates local by_day buckets.
+    if collect_steps:
+        offset = datetime.now().astimezone().utcoffset()
+        minutes = int(offset.total_seconds() // 60) if offset is not None else 0
+        return f"{SCAN_CACHE_VERSION}:{minutes}:1"
+    return f"{SCAN_CACHE_VERSION}:0:0"
 
 
 def _pack_event(event):
+    ts = _round_num(event.get("ts"))
     row = [event.get(k) for k in _EVENT_FIELDS]
+    row[2] = ts
     row[4] = int(bool(row[4]))
+    for idx in (6, 10):
+        val = _round_num(row[idx])
+        row[idx] = "=" if val is not None and val == ts else val
+    for idx in (8, 9, 11):
+        row[idx] = _round_num(row[idx])
     while len(row) > 6 and row[-1] is None:
         row.pop()
     return row
@@ -556,11 +619,14 @@ def _pack_event(event):
 def _unpack_event(row, cid, is_sub):
     event = {"cid": cid, "sub": is_sub}
     n = len(row)
+    ts = row[2] if n > 2 else None
     for i, k in enumerate(_EVENT_FIELDS):
         if i < n:
             val = row[i]
             if k == "failed":
                 event[k] = bool(val)
+            elif val == "=" and k in ("end", "started"):
+                event[k] = ts
             elif val is not None or i < 6:
                 event[k] = val
         elif i < 6:
@@ -692,7 +758,7 @@ def _scan_one_db(dbp, cid, is_sub, collect_steps=True):
                         previous = "Continuation"
                     if rid and (st_type == 15 or rid not in steps_by_response):
                         steps_by_response[rid] = event
-                    if rid and ts:
+                    if rid and ts and (st_type == 15 or rid not in resp_ts):
                         resp_ts[rid] = ts
                     if u_blob and ts:
                         step_ts_list.append(ts)
@@ -934,7 +1000,12 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
             if sig is not None and not parsed["db_errors"] and not parsed["row_errors"]:
                 new_cache[cid] = {
                     "sig": sig,
-                    "data": {**parsed, "events": [_pack_event(ev) for ev in parsed["events"]]},
+                    "data": {
+                        **parsed,
+                        "events": [_pack_event(ev) for ev in parsed["events"]],
+                        "gm_items": [_pack_gm(it) for it in parsed["gm_items"]],
+                        "step_cands": [[_round_num(sc[0]), sc[1], _pack_uv(sc[2]), sc[3], sc[4]] for sc in parsed["step_cands"]],
+                    },
                 }
                 cache_dirty = True
         else:
@@ -986,8 +1057,8 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
         for item in parsed["gm_items"]:
             (ts, rid, eid, label, slug, u_v_raw, ctx_used, ctx_limit, ttft_s, gen_s,
              timed, run_local, started, think_s, preceding, stage, failed,
-             retries, helper, compressed, context, assign_hex) = item
-            u_v = {int(k): v for k, v in u_v_raw.items()}
+             retries, helper, compressed, context, assign_hex) = _unpack_gm(item)
+            u_v = _unpack_uv(u_v_raw)
             in_t = int(u_v.get(2, 0))
             out_t = int(u_v.get(3, 0))
             ca_t = int(u_v.get(5, 0))
@@ -1037,7 +1108,7 @@ def scan_all_calls(conv_meta, now=None, windows=None, use_cache=False, save_cach
 
     for cid, is_sub, ts, rid, u_v_raw, timed, event in step_usage_candidates:
         try:
-            u_v = {int(k): v for k, v in u_v_raw.items()}
+            u_v = _unpack_uv(u_v_raw)
             if rid and rid in seen_resp:
                 continue
             in_t = int(u_v.get(2, 0))
@@ -1546,7 +1617,7 @@ def detect_changes(
                 if (
                     (not alert and (cumulative or confirmed))
                     or (alert and not cumulative and confirmed)
-                    or (alert and cumulative and prev_spend < 0.05 and combined)
+                    or (alert and cumulative and 0 <= prev_spend < 0.05 and combined)
                 ):
                     alert, checked = cumulative, confirmed
                     details = [f"{display} combined readings since {start.get('timestamp_local', 'the earlier check')}."]
@@ -1818,9 +1889,9 @@ def refresh():
     by_model = []
     for mname, mcalls in m_buckets.items():
         ms = agg(mcalls)
-        ms["pool"] = mcalls[0]["pool"]
+        ms["pool"] = mcalls[-1]["pool"]
         ms["known_price"] = all(c["known_price"] for c in mcalls)
-        ms["rates"] = mcalls[0]["rates"]
+        ms["rates"] = mcalls[-1]["rates"]
         by_model.append((mname, ms))
     by_model.sort(key=lambda x: -x[1]["cost"])
 

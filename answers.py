@@ -169,7 +169,7 @@ def baseline_and_resets(baseline, refills, partial=False, stability=None):
         for r in reversed(refills[-6:]):
             kind = "silent full" if r["kind"] == "silent" and r["full_reset"] else (
                 "silent" if r["kind"] == "silent" else ("full" if r["full_reset"] else "partial"))
-            body += line(f'{r["end"][5:16]} · {r["label"]}', f'+{amount(r["usd"])} (+{r["pct"]:.1%}) · {kind}')
+            body += line(f'{r["end"][5:16].replace("T", " ")} · {r["label"]}', f'+{amount(r["usd"])} (+{r["pct"]:.1%}) · {kind}')
         body += note("Detects when Google refills your weekly meter without pushing back your weekly reset date. "
                      "Silent refills are inferred when a new 5-hour window drains more than the weekly meter dropped.")
         out.append(card("Bonus quota resets", body, f"{len(refills)} detected", "mint"))
@@ -218,9 +218,11 @@ def receipt(d, fx):
                 gs = gap["stats"]
                 g_start = f'{gap["start"]:%d %b %Y}' + (f' {gap["start_time"]}' if gap.get("start_time") else "")
                 g_end = f'{gap["end"]:%d %b %Y}' + (f' {gap["end_time"]}' if gap.get("end_time") else "")
+                gap_note = note("Included in daily and lifetime totals (such as Free-plan usage between subscriptions).")
+                if not gap.get("priced", True):
+                    gap_note = note("Some prices are unknown. Dollar totals exclude those calls.") + gap_note
                 out.append(card(f"{g_start} – {g_end} · Between plans",
-                                line("Outside paid plans", f'{gs["calls"]:,} calls · {amount(gs["cost"])}') +
-                                note("Included in daily and lifetime totals (such as Free-plan usage between subscriptions)."),
+                                line("Outside paid plans", f'{gs["calls"]:,} calls · {amount(gs["cost"])}') + gap_note,
                                 "Separate", "sun"))
     for stamp, stats in d["transitions"]:
         out.insert(0, card(f"{stamp:%d %b %Y} · Transition day",
@@ -230,8 +232,19 @@ def receipt(d, fx):
 
 
 def rhythm(by_day, today, today_excluded=None):
-    all_days = [(date.fromisoformat(k), v["cost"], v["calls"]) for k, v in sorted(by_day.items())
-                if k <= today.isoformat()]
+    # Fill calendar gaps so streaks and quiet days stay accurate even for sparse callers.
+    by_day_full = {}
+    for k, v in by_day.items():
+        if k <= today.isoformat():
+            by_day_full[date.fromisoformat(k)] = (v["cost"], v["calls"])
+    all_days = []
+    if by_day_full:
+        cur_dt = min(by_day_full)
+        end_dt = max(max(by_day_full), today if today_excluded is False else max(by_day_full))
+        while cur_dt <= end_dt:
+            c_val, n_val = by_day_full.get(cur_dt, (0.0, 0))
+            all_days.append((cur_dt, c_val, n_val))
+            cur_dt += timedelta(days=1)
     active_all = [r for r in all_days if r[2]]
     if not active_all:
         return ""
@@ -266,7 +279,8 @@ def rhythm(by_day, today, today_excluded=None):
         (f"{longest}d", "Longest streak"),
     )
     if active_typical:
-        body += line("Typical active day", amount(median(x[1] for x in active_typical)))
+        typ_lbl = "Typical active day (excl. today)" if (today_excluded is True and stats_days != all_days) else "Typical active day"
+        body += line(typ_lbl, amount(median(x[1] for x in active_typical)))
     peak_row = max(active_all, key=lambda x: x[1])
     body += line("Most expensive day", f"{peak_row[0]:%d %b %Y} · {amount(peak_row[1])} · {peak_row[2]:,} calls")
 
@@ -374,7 +388,7 @@ def profiles(d, data):
             body += line("Heaviest day × 7", f'{pace["heavy"]:.0%} of week')
             body += line("Busiest 5-hour stretch", f'{pace["burst"]:.0%} of 5 hours')
             body += line("Estimated calls · 5h / week", f'{pace["short"]:,} / {pace["week"]:,}')
-            body += note(f'Compared with historical reference limits at this model’s average price for all phone calls. Based on {pace["days"]} prior active days. The rolling peak tests a burst of work.')
+            body += note(f'Compared with historical reference limits at this model’s average price for all phone calls. Based on {pace["days"]} prior active days. The rolling peak tests your busiest 5-hour burst (including today).')
             panels.append(("Capacity", body))
         tabs = []
         for idx, (label, contents) in enumerate(panels):
@@ -456,8 +470,9 @@ def cycle_changes(d):
     cards = []
     for change in d["comparisons"]:
         old, new = change["samples"]
+        start_bit = f' from {change["start_from"]} on day 1' if change.get("start_from") else ""
         cutoff = " through " + change["until"] + " on each final day" if change["until"] else ""
-        body = note(f'Days {change["first"]}–{change["last"]} since purchase{cutoff}.')
+        body = note(f'Days {change["first"]}–{change["last"]} since purchase{start_bit}{cutoff}.')
         for label, row in (("Earlier", old), ("Later", new)):
             body += line(label, f'{row["start"]:%d %b %Y} – {row["end"]:%d %b %Y}')
         a, b = old["stats"], new["stats"]

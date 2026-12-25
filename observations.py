@@ -116,7 +116,7 @@ def activity(group, steps, direct):
     for c in group:
         if c.get("run") in eligible and not c["is_sub"]:
             runs[c["run"]].append(c)
-    costs = [sum(c["cost"] for c in cs) for cs in runs.values()]
+    costs = [sum(c["cost"] for c in cs) for cs in runs.values() if all(c["known_price"] for c in cs)]
     counts = [len(cs) for cs in runs.values()]
     linked = sum(counts)
     linked_tools = sum(tool_counts[k] for k in runs)
@@ -128,12 +128,14 @@ def activity(group, steps, direct):
                  e["run"] in ends and ends[e["run"]] >= e["ts"]]
     interrupted = {e["run"] for e in steps if e.get("run") and e["state"] in (6, 12)}
     affected = [c for c in group if c.get("retries") or c.get("run") in interrupted]
-    return dict(affected=len(affected), affected_cost=sum(c["cost"] for c in affected),
+    priced_costs = sum(c["cost"] for c in group if c["known_price"])
+    linked_cost = sum(c["cost"] for cs in runs.values() for c in cs if c["known_price"])
+    return dict(affected=len(affected), affected_cost=sum(c["cost"] for c in affected if c["known_price"]),
                 steps=len(steps), messages=len(messages), responses=sum(e["kind"] == 15 for e in steps),
                 tools=len(tools), calls=len(group), chats=len({c["cid"] for c in group if not c["is_sub"]}),
                 helpers=len({c["cid"] for c in group if c["is_sub"]}),
-                linked=linked, linked_tools=linked_tools, linked_cost=sum(costs), interactions=len(runs),
-                unlinked_cost=max(0, sum(c["cost"] for c in group)-sum(costs)),
+                linked=linked, linked_tools=linked_tools, linked_cost=linked_cost, interactions=len(runs),
+                unlinked_cost=max(0.0, priced_costs - linked_cost),
                 tool_free=sum(tool_counts[k] == 0 for k in runs),
                 median_calls=med(counts), max_calls=max(counts, default=0),
                 median_tools=med(tool_counts[k] for k in runs),
@@ -495,7 +497,7 @@ def cycle_detail(group, steps, direct):
                   reasoning=med(c["values"]["Reasoning tokens"] for c in group),
                   model=Counter(c["model"] for c in group).most_common(1),
                   reused=med(c["values"]["Input reused"] for c in group),
-                  value=sum(c["cost"] for c in group))
+                  value=sum(c["cost"] for c in group if c["known_price"]))
     return totals
 
 
@@ -571,8 +573,8 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     first = {}
     for c in dated:
         first.setdefault(c["model"], stamp(c["ts"]))
-    for name, time in first.items():
-        timeline.append((time, "Model", f"{name} first in retained records"))
+    for name, first_ts in first.items():
+        timeline.append((first_ts, "Model", f"{name} first in retained records"))
     alerts = []
     for name, row in investigations.items():
         for metric, change in signals(row.get("weekly", {})):
@@ -646,7 +648,9 @@ def journal(data, now, save=False):
         if kind == "Experiments":
             return when, kind, text.rsplit(" · ", 1)[0]
         if kind == "Bonus reset":
-            return when, kind, text.split(" · ", 1)[0]
+            parts = text.split(" · ", 1)
+            mode = parts[1].split(" (", 1)[0] if len(parts) > 1 else ""
+            return when, kind, parts[0], mode
         return event
     combined = sorted({event_key(event): event for event in notices + data["timeline"]}.values())
     data["timeline"] = combined
