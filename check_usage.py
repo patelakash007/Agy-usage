@@ -1036,8 +1036,14 @@ def _check_pool_window(
         notes.append(f"{pool_label} {' and '.join(exhausted)} quota reached zero. "
                      "Excluded the exhausted meter from the estimate.")
     if not (same_week and same_short):
+        refill = records.detect_bonus_refill(prev, cur, pool, cap_5h, cap_wk) if same_week else None
+        if refill:
+            kind_lbl = "full" if refill["full_reset"] else "partial"
+            notes.append(
+                f"{pool_label} bonus quota refill detected ({kind_lbl}, est. +${refill['usd']:.2f} / +{refill['pct']:.1%}, weekly reset unchanged). Skipped weekly limit check across the refill."
+            )
         for valid, name, diff, remaining, cap in (
-                (same_week, "weekly", pw - cw, cw, cap_wk), (same_short, "five-hour", p5 - c5, c5, cap_5h)):
+                (same_week and not refill, "weekly", pw - cw, cw, cap_wk), (same_short, "five-hour", p5 - c5, c5, cap_5h)):
             if valid and diff < -1e-6:
                 notes.append(f"{pool_label} {name} quota increased within the same window — possible early reset or adjustment. Skipped limit comparison.")
                 continue
@@ -1438,6 +1444,7 @@ def render_html(
     partial = quota.get("reason") == "partial"
     home = answers.home(detail, periods, analysis["forecast"], data, analysis.get("week_explain") or {}, partial) if detail else ""
     quota_html = answers.quotas(analysis["forecast"], stability, partial)
+    quota_html += answers.baseline_and_resets(analysis.get("baseline"), analysis.get("bonus_resets"), partial)
     if not partial:
         quota_html += views.room_left(data, analysis["forecast"])
     quota_html += views.headroom(data)
@@ -1556,7 +1563,13 @@ def parse_args(argv=None):
     parser.add_argument("--paid-inr", type=float, default=None, help="Optional: your bill in INR to show alongside lifetime API value")
     parser.add_argument("--total-paid-inr", type=float, help="Total paid across the retained history. Shown in the report.")
     parser.add_argument("--inr-per-usd", type=float, default=85, help="INR conversion assumption for --paid-inr")
+    parser.add_argument("--baseline", type=str, default=records.BASELINE_DATE, help="YYYY-MM-DD start date to compare new quota checks against earlier baseline")
     args = parser.parse_args(argv)
+    if args.baseline:
+        try:
+            datetime.strptime(args.baseline, "%Y-%m-%d")
+        except ValueError:
+            parser.error("--baseline must be a valid YYYY-MM-DD date.")
     if any(v is not None and (not math.isfinite(v) or v <= 0) for v in (args.inr_per_usd, args.paid_inr, args.total_paid_inr)):
         parser.error("Prices and conversion rates must be positive finite numbers.")
     return args
@@ -1736,6 +1749,8 @@ def refresh():
 
     points = list(records.comparisons(history, CAPS))
     stability = records.limit_stability(points, CAPS, rate_id=rate)
+    refills = records.bonus_resets(history, CAPS)
+    baseline = records.baseline_comparison(points, CAPS, since=args.baseline)
     active_budget_pools = [p for p in ("gemini", "3p") if CAPS[p + "_weekly"] > 0]
     daily_budget = sum(CAPS[p + "_weekly"] for p in active_budget_pools) / 7.0 if active_budget_pools else 0.0
     analysis = insights.analyze(
@@ -1744,6 +1759,8 @@ def refresh():
         plan_cost=PLAN_USD, live_quota=live_quota_ctx, today_excluded=today_excluded,
         daily_budget=daily_budget, stability=stability, history_ok=scan_ok and not dropped, history=history,
     )
+    analysis["bonus_resets"] = refills
+    analysis["baseline"] = baseline
     if not scan_ok or dropped:
         analysis["summary"].insert(0, "Some records are missing. Interpret local comparisons cautiously.")
         analysis["facts"].insert(0, analysis["summary"][0])
@@ -1896,6 +1913,16 @@ def refresh():
         print("\nCheck notes:")
         for n in changes:
             print("  -", n)
+    if refills:
+        total_bonus = sum(r["usd"] for r in refills)
+        print(f"\nBonus resets detected ({len(refills)}, est. ~${total_bonus:.2f} credited):")
+        for r in refills[-3:]:
+            tag = "silent " if r["kind"] == "silent" else ""
+            print(f"  - {r['end'][:16]} · {r['label']} · {tag}{'full' if r['full_reset'] else 'partial'} refill (est. +${r['usd']:.2f} / +{r['pct']:.1%})")
+    if baseline:
+        print(f"\nBaseline vs since {args.baseline}:")
+        for b in baseline:
+            print(f"  - {b['label']}: {b['status']} — {b['verdict']}")
     if args.changelog:
         print("\nLatest Antigravity changelog:")
         for h in check_remote_changelog():

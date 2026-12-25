@@ -42,6 +42,7 @@ DEFAULT_CAPS = {
     "3p_5h": 2.22,
     "3p_weekly": 4.45,
 }
+BASELINE_DATE = "2026-12-25"
 
 
 MODEL_RENAMES = (
@@ -289,6 +290,161 @@ def comparison_start(history, prev, cur, pool, caps=None):
     for start, _, _ in intervals([*history, cur], pool, caps):
         pass
     return start
+
+
+def detect_bonus_refill(before, after, pool, cap_5h, cap_wk):
+    """Detect same-reset-time weekly quota refills (both visible jumps and silent resets)."""
+    if not before or not after or cap_5h <= 0 or cap_wk <= 0:
+        return None
+    if any(r.get("quality") == "partial" for r in (before, after)):
+        return None
+    pr_wk = before.get(pool + "_weekly_reset") or ""
+    cr_wk = after.get(pool + "_weekly_reset") or ""
+    if not (pr_wk and cr_wk and pr_wk == cr_wk):
+        return None
+    try:
+        pw = float(before[pool + "_weekly_rem"])
+        cw = float(after[pool + "_weekly_rem"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0 <= pw <= 1 and 0 <= cw <= 1):
+        return None
+    pr_5h = before.get(pool + "_5h_reset") or ""
+    cr_5h = after.get(pool + "_5h_reset") or ""
+    same_5h = bool(pr_5h and cr_5h and pr_5h == cr_5h)
+    try:
+        c5 = float(after[pool + "_5h_rem"]) if after.get(pool + "_5h_rem") not in (None, "") else None
+    except (TypeError, ValueError):
+        c5 = None
+
+    # Case 1: Weekly remaining % jumped up while keeping the exact same reset time.
+    if cw - pw >= 0.002:
+        full_reset = cw >= 0.9999
+        pct = (1.0 - pw) if full_reset else (cw - pw)
+        if not full_reset and not same_5h and c5 is not None and 0 < c5 < 1 and cw > 0:
+            live_5_used = (1.0 - c5) * cap_5h
+            live_w_used = (1.0 - cw) * cap_wk
+            if abs(live_w_used - live_5_used) <= max(0.05, 0.08 * live_5_used):
+                full_reset = True
+                pct = 1.0 - pw
+        return dict(
+            pool=pool,
+            label="Gemini" if pool == "gemini" else "Claude & GPT",
+            kind="direct",
+            full_reset=full_reset,
+            pct=pct,
+            usd=round(pct * cap_wk, 4),
+            before_rem=pw,
+            after_rem=cw,
+            reset=cr_wk,
+            start=before.get("timestamp_local", ""),
+            end=after.get("timestamp_local", ""),
+        )
+
+    # Case 2: Silent refill — 5h reset happened, weekly meter dropped less than the new 5h spend.
+    if not same_5h and c5 is not None and 0 < c5 < 1 and 0 < cw < 1:
+        live_5_used = (1.0 - c5) * cap_5h
+        live_w_drop = (pw - cw) * cap_wk
+        live_w_used = (1.0 - cw) * cap_wk
+        shortfall = live_5_used - live_w_drop
+        prior_used = (1.0 - pw) * cap_wk
+        min_gap = max(0.10, 0.002 * cap_wk)
+        if shortfall >= min_gap and prior_used >= min_gap:
+            full_reset = abs(live_w_used - live_5_used) <= max(0.05, 0.08 * live_5_used)
+            if full_reset or shortfall >= max(0.25, 0.005 * cap_wk):
+                usd = min(prior_used, shortfall)
+                return dict(
+                    pool=pool,
+                    label="Gemini" if pool == "gemini" else "Claude & GPT",
+                    kind="silent",
+                    full_reset=full_reset,
+                    pct=usd / cap_wk,
+                    usd=round(usd, 4),
+                    before_rem=pw,
+                    after_rem=cw,
+                    reset=cr_wk,
+                    start=before.get("timestamp_local", ""),
+                    end=after.get("timestamp_local", ""),
+                )
+    return None
+
+
+def bonus_resets(history, caps=None):
+    """Return chronological list of same-reset-time bonus refills found in history."""
+    ref = caps or DEFAULT_CAPS
+    found = []
+    for before, after in zip(history, history[1:]):
+        for pool in ("gemini", "3p"):
+            hit = detect_bonus_refill(before, after, pool, ref[pool + "_5h"], ref[pool + "_weekly"])
+            if hit:
+                found.append(hit)
+    return found
+
+
+def baseline_comparison(points, caps, since=BASELINE_DATE):
+    """Compare observed caps before `since` (baseline) against checks on/after `since`."""
+    if not since:
+        return []
+    out = []
+    for pool, label in (("gemini", "Gemini"), ("3p", "Claude & GPT")):
+        before = [p for p in points if p["pool"] == pool and p["end"][:10] < since]
+        after = [p for p in points if p["pool"] == pool and p["end"][:10] >= since]
+        if not before:
+            continue
+        base_5h = statistics.median(p["cap_5h"] for p in before)
+        base_wk = statistics.median(p["cap_weekly"] for p in before)
+        cur_5h = statistics.median(p["cap_5h"] for p in after) if after else None
+        cur_wk = statistics.median(p["cap_weekly"] for p in after) if after else None
+        diff_5h = (cur_5h / base_5h - 1.0) if (cur_5h and base_5h) else None
+        diff_wk = (cur_wk / base_wk - 1.0) if (cur_wk and base_wk) else None
+
+        if len(after) < 2:
+            status, level = "Tracking", "info"
+            seen = "no comparable checks yet" if not after else f"1 check so far (~${cur_5h:.2f}/5h · ~${cur_wk:.2f}/wk)"
+            verdict = f"Since {since}: {seen}. Need at least 2 checks to call a buff, nerf, or steady."
+        else:
+            low_5 = diff_5h <= -0.08
+            low_w = diff_wk <= -0.08
+            high_5 = diff_5h >= 0.08
+            high_w = diff_wk >= 0.08
+            if low_5 and low_w:
+                status, level = "Possible nerf", "warn"
+                verdict = f"Both limits dropped vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+            elif high_5 and high_w:
+                status, level = "Possible buff", "ok"
+                verdict = f"Both limits increased vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+            elif (low_5 and high_w) or (high_5 and low_w):
+                status, level = "Ratio shifted", "info"
+                verdict = f"5h ({diff_5h:+.1%}) and weekly ({diff_wk:+.1%}) moved in opposite directions vs baseline."
+            elif low_5 or low_w:
+                status, level = "Possible nerf", "warn"
+                which = "5-hour" if low_5 else "Weekly"
+                verdict = f"{which} limit dropped vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+            elif high_5 or high_w:
+                status, level = "Possible buff", "ok"
+                which = "5-hour" if high_5 else "Weekly"
+                verdict = f"{which} limit increased vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+            else:
+                status, level = "Holding steady", "ok"
+                verdict = f"Holding steady vs your pre-{since} baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+
+        out.append(dict(
+            pool=pool,
+            label=label,
+            since=since,
+            base_count=len(before),
+            cur_count=len(after),
+            base_5h=base_5h,
+            base_wk=base_wk,
+            cur_5h=cur_5h,
+            cur_wk=cur_wk,
+            diff_5h=diff_5h,
+            diff_wk=diff_wk,
+            status=status,
+            level=level,
+            verdict=verdict,
+        ))
+    return out
 
 
 def comparisons(history, caps=None):
@@ -578,7 +734,7 @@ def notice_summary(history):
         "Changes to reference rates": ("reference rates changed",),
         "Cache changes": ("cache hit", "cache rate", "cache drift"),
         "Missing records": ("missing", "partial", "failed to open/read", "failed to decode"),
-        "Resets or adjustments": ("early reset", "adjustment"),
+        "Resets or adjustments": ("early reset", "adjustment", "bonus quota refill"),
         "Limit or meter differences": ("implied", "usually ", "quota dropped", "stayed flat", "live meter dropped", "local cost fell"),
     }
     groups = {}

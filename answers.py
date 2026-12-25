@@ -111,6 +111,47 @@ def quotas(forecast, stability, partial=False):
     return "".join(out)
 
 
+def baseline_and_resets(baseline, refills, partial=False):
+    out = []
+    if baseline:
+        since = date.fromisoformat(baseline[0]["since"])
+        body = note(f"Compares comparable cap checks before {since:%d %b %Y} (baseline) against checks from {since:%d %b %Y} onward to spot buffs or nerfs.")
+        tone = "sun"
+        badge = "Tracking"
+        for b in baseline:
+            if b["status"] == "Possible nerf":
+                tone, badge = "primary", "Possible nerf"
+            elif b["status"] == "Possible buff" and badge != "Possible nerf":
+                tone, badge = "mint", "Possible buff"
+            elif b["status"] == "Holding steady" and badge == "Tracking":
+                tone, badge = "mint", "Holding steady"
+            body += f'<h4>{escape(b["label"])} · {escape(b["status"])}</h4>'
+            body += line(f'Baseline ({b["base_count"]} checks)', f'~{amount(b["base_5h"])}/5h · ~{amount(b["base_wk"])}/wk')
+            if b["cur_count"]:
+                body += line(f'Since {since:%d %b} ({b["cur_count"]} {"check" if b["cur_count"] == 1 else "checks"})',
+                             f'~{amount(b["cur_5h"])}/5h · ~{amount(b["cur_wk"])}/wk')
+            body += note(b["verdict"])
+        if partial:
+            body += note("Based on earlier complete readings.")
+        out.append(card(f"Buff or nerf since {since:%d %b %Y}?", body, badge, tone))
+    if refills:
+        since_str = baseline[0]["since"] if baseline else ""
+        total_usd = sum(r["usd"] for r in refills)
+        since_refills = [r for r in refills if not since_str or r["end"][:10] >= since_str]
+        body = figures((fmt(len(refills)), "Detected"), (amount(total_usd), "Est. bonus credited"))
+        if since_str and len(since_refills) != len(refills):
+            body += line(f"Since {date.fromisoformat(since_str):%d %b %Y}",
+                         f"{len(since_refills)} · {amount(sum(r['usd'] for r in since_refills))}")
+        for r in reversed(refills[-6:]):
+            kind = "silent full" if r["kind"] == "silent" and r["full_reset"] else (
+                "silent" if r["kind"] == "silent" else ("full" if r["full_reset"] else "partial"))
+            body += line(f'{r["end"][5:16]} · {r["label"]}', f'+{amount(r["usd"])} (+{r["pct"]:.1%}) · {kind}')
+        body += note("Detects when Google refills your weekly meter without pushing back your weekly reset date. "
+                     "Silent refills are inferred when a new 5-hour window drains more than the weekly meter dropped.")
+        out.append(card("Bonus quota resets", body, f"{len(refills)} detected", "mint"))
+    return "".join(out)
+
+
 def receipt(d, fx):
     out = []
     gaps_by_after = {}

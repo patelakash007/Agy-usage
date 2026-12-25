@@ -533,6 +533,12 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
     for s in stability or ():
         if s["level"] == "warn":
             alerts.append((s["label"], "Allowance", s["status"]))
+    for refill in records.bonus_resets(history, caps):
+        when = refill["end"][:16] or stamp(now)
+        mode = "silent " if refill["kind"] == "silent" else ""
+        timeline.append((when, "Bonus reset",
+                         f"{refill['label']} · {mode}{'full' if refill['full_reset'] else 'partial'} refill "
+                         f"(est. +${refill['usd']:.2f} / +{refill['pct']:.1%}, weekly reset unchanged)"))
     exits = Counter()
     for reason, n in diag.get("exits", {}).items():
         exits[EXIT_LABELS.get(reason, "Other")] += n

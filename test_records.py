@@ -1651,3 +1651,78 @@ class QuotaRegressionTests(unittest.TestCase):
         stab_html = dashboard.limit_stability_card(stab_warn)
         self.assertIn("Repeated shift", stab_html)
         self.assertIn("Shift detected", stab_html)
+
+    def test_bonus_refill_detection_and_baseline_buff_nerf(self):
+        import answers
+        # 1. Direct visible bonus refill (same weekly reset, % left jumps up)
+        prev_3p = {
+            "timestamp_local": "2026-12-21 02:25:51", "quality": "complete",
+            "3p_5h_rem": "0.4665", "3p_weekly_rem": "0.7332",
+            "3p_5h_reset": "2026-12-21T01:30:54Z", "3p_weekly_reset": "2026-12-27T20:30:54Z",
+            "lifetime_3p_usd": "11.8260",
+        }
+        cur_3p = {
+            "timestamp_local": "2026-12-25 00:18:15", "quality": "complete",
+            "3p_5h_rem": "0.9724", "3p_weekly_rem": "0.9862",
+            "3p_5h_reset": "2026-12-24T23:37:16Z", "3p_weekly_reset": "2026-12-27T20:30:54Z",
+            "lifetime_3p_usd": "13.2837",
+        }
+        r_direct = records.detect_bonus_refill(prev_3p, cur_3p, "3p", 2.22, 4.45)
+        self.assertIsNotNone(r_direct)
+        self.assertEqual(r_direct["kind"], "direct")
+        self.assertTrue(r_direct["full_reset"])
+        self.assertAlmostEqual(r_direct["pct"], 1.0 - 0.7332, places=4)
+
+        # 2. Silent bonus refill (same weekly reset, 5h reset happened, weekly drop < 5h used)
+        prev_g = {
+            "timestamp_local": "2026-12-25 00:22:38", "quality": "complete",
+            "gemini_5h_rem": "0.98347521", "gemini_weekly_rem": "0.99586880",
+            "gemini_5h_reset": "2026-12-24T23:36:59Z", "gemini_weekly_reset": "2026-12-31T18:36:59Z",
+            "lifetime_gemini_usd": "311.2130",
+        }
+        cur_g = {
+            "timestamp_local": "2026-12-25 10:36:47", "quality": "complete",
+            "gemini_5h_rem": "0.91417950", "gemini_weekly_rem": "0.97854489",
+            "gemini_5h_reset": "2026-12-25T07:51:23Z", "gemini_weekly_reset": "2026-12-31T18:36:59Z",
+            "lifetime_gemini_usd": "313.8393",
+        }
+        r_silent = records.detect_bonus_refill(prev_g, cur_g, "gemini", 30.0, 120.0)
+        self.assertIsNotNone(r_silent)
+        self.assertEqual(r_silent["kind"], "silent")
+        self.assertTrue(r_silent["full_reset"])
+        self.assertAlmostEqual(r_silent["usd"], 0.4957, places=2)
+
+        # Must suppress the false implied-cap alert in _check_pool_window
+        notes = []
+        alert, _ = tracker._check_pool_window(
+            notes, "Gemini", prev_g, cur_g,
+            "gemini_5h_rem", "gemini_weekly_rem", "gemini_5h_reset", "gemini_weekly_reset",
+            "lifetime_gemini_usd", 30.0, 120.0,
+        )
+        self.assertFalse(alert)
+        self.assertTrue(any("bonus quota refill" in n.lower() for n in notes))
+
+        # Tiny rounding noise must NOT trigger a bonus refill
+        tiny_after = dict(prev_g, gemini_weekly_rem="0.99590000")
+        self.assertIsNone(records.detect_bonus_refill(prev_g, tiny_after, "gemini", 30.0, 120.0))
+
+        # 3. Baseline comparison: Tracking -> Steady -> Nerf -> Buff
+        base = [dict(pool="gemini", end=f"2026-12-1{i} 10:00", cap_5h=30.0, cap_weekly=120.0) for i in range(1, 5)]
+        self.assertEqual(records.baseline_comparison(base, tracker.CAPS, "2026-12-25")[0]["status"], "Tracking")
+        steady = base + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=30.5, cap_weekly=122.0) for i in (5, 6)]
+        self.assertEqual(records.baseline_comparison(steady, tracker.CAPS, "2026-12-25")[0]["status"], "Holding steady")
+        nerf = base + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=20.0, cap_weekly=80.0) for i in (5, 6)]
+        self.assertEqual(records.baseline_comparison(nerf, tracker.CAPS, "2026-12-25")[0]["status"], "Possible nerf")
+        buff = base + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=40.0, cap_weekly=160.0) for i in (5, 6)]
+        res_buff = records.baseline_comparison(buff, tracker.CAPS, "2026-12-25")
+        self.assertEqual(res_buff[0]["status"], "Possible buff")
+        html = answers.baseline_and_resets(res_buff, [r_direct, r_silent])
+        self.assertIn("Buff or nerf since 25 Dec 2026?", html)
+        self.assertIn("Possible buff", html)
+        self.assertIn("Bonus quota resets", html)
+        self.assertIn("2 detected", html)
+
+        # --baseline validation
+        self.assertEqual(tracker.parse_args(["--baseline", "2026-12-25"]).baseline, "2026-12-25")
+        with self.assertRaises(SystemExit):
+            tracker.parse_args(["--baseline", "not-a-date"])
