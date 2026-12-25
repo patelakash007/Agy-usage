@@ -3,7 +3,7 @@ import calendar
 import csv
 import math
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from statistics import median
 
 from insights import weekly_cost_bridge
@@ -25,21 +25,37 @@ def tool_mix(steps):
     return counts
 
 
+def _parse_bound(raw, is_end=False):
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError
+    if len(text) == 10:
+        d = date.fromisoformat(text)
+        return datetime.combine(d, time.max if is_end else time.min), False
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is not None:
+        raise ValueError
+    return dt, True
+
+
 def cycles(path):
-    """Private, inclusive local dates. A missing payment is allowed."""
+    """Private, inclusive local dates or local timestamps. A missing payment is allowed."""
     if not path.exists():
         return []
     rows = []
     with path.open(encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
-            start, end = (date.fromisoformat(row[k]) for k in ("start", "end"))
+            start_dt, start_timed = _parse_bound(row.get("start"), is_end=False)
+            end_dt, end_timed = _parse_bound(row.get("end"), is_end=True)
             paid = float(row["paid_inr"]) if row.get("paid_inr") else None
-            if end < start or (paid is not None and (not math.isfinite(paid) or paid <= 0)):
+            if end_dt <= start_dt or (paid is not None and (not math.isfinite(paid) or paid <= 0)):
                 raise ValueError
             flag = (row.get("transition") or "").strip().lower()
-            if flag not in ("", "no", "yes") or (flag == "yes" and start == end):
+            if flag not in ("", "no", "yes"):
                 raise ValueError
-            rows.append((start, end, paid, flag == "yes"))
+            if flag == "yes" and (end_timed or start_dt.date() == end_dt.date()):
+                raise ValueError
+            rows.append((start_dt, end_dt, paid, flag == "yes", start_timed, end_timed))
     rows.sort(key=lambda r: r[0])
     if not rows or any(a[1] >= b[0] for a, b in zip(rows, rows[1:])):
         raise ValueError
@@ -50,12 +66,22 @@ def day(ts):
     return datetime.fromtimestamp(ts).date()
 
 
-def period_data(group, steps, direct, start, end, paid, today, agg, caps, earliest):
-    subset = [c for c in group if start <= day(c["ts"]) <= end]
-    events = [e for e in steps if start <= day(e["ts"]) <= end]
+def _clock(dt, timed):
+    return dt.strftime("%H:%M") if timed else ""
+
+
+def period_data(group, steps, direct, start_dt, end_dt, paid, today, agg, caps, earliest,
+                start_timed=False, end_timed=False):
+    start, end = start_dt.date(), end_dt.date()
+    lo, hi = start_dt.timestamp(), end_dt.timestamp()
+    subset = [c for c in group if lo <= c["ts"] <= hi]
+    events = [e for e in steps if lo <= e["ts"] <= hi]
     stats = agg(subset)
-    days = (end - start).days + 1
-    return dict(start=start, end=end, paid=paid, through=min(end, today), stats=stats,
+    days = ((end_dt - start_dt).total_seconds() / 86400
+            if (start_timed or end_timed) else (end - start).days + 1)
+    return dict(start=start, end=end, lo=lo, hi=hi,
+                start_time=_clock(start_dt, start_timed), end_time=_clock(end_dt, end_timed),
+                paid=paid, through=min(end, today), stats=stats,
                 recorded_from=max(start, earliest) if earliest and earliest <= end else None,
                 partial=earliest is None or earliest > start,
                 priced=all(c["known_price"] for c in subset),
@@ -122,8 +148,9 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
 
     before, current = pair(dated)
     ok = data["history_ok"]
+    now_dt = datetime.fromtimestamp(now)
     result = dict(previous=agg(before) if ok and first and first < yesterday else None,
-                  yesterday=yesterday, today=today, profiles={}, cycles=[], transitions=[],
+                  yesterday=yesterday, today=today, profiles={}, cycles=[], transitions=[], gaps=[],
                   drivers=weekly_cost_bridge(before, current, agg) if ok and first and first < yesterday else None)
     for name in data["profiles"]:
         batch = [c for c in calls if c["model"] == name]
@@ -145,20 +172,46 @@ def build(calls, events, now, agg, caps, data, direct, plans=()):
             comparison=[typical(g, es, linked) for g, es in zip(samples, actions)] if ok else [],
             pace=pace(batch, dated, today, caps) if ok else {})
     ranges = []
-    for start, end, paid, *flag in plans:
-        if start > today:
+    transition_days = set()
+    for row in plans:
+        raw_start, raw_end, paid, *rest = row
+        is_transition = bool(rest[0]) if rest else False
+        start_timed = bool(rest[1]) if len(rest) > 1 else isinstance(raw_start, datetime)
+        end_timed = bool(rest[2]) if len(rest) > 2 else isinstance(raw_end, datetime)
+        start_dt = raw_start if isinstance(raw_start, datetime) else datetime.combine(raw_start, time.min)
+        end_dt = raw_end if isinstance(raw_end, datetime) else datetime.combine(raw_end, time.max)
+        if start_dt > now_dt:
             continue
-        if flag and flag[0]:
-            if end <= today:
-                result["transitions"].append((end, agg([c for c in dated if day(c["ts"]) == end])))
-            end -= timedelta(days=1)
-        ranges.append((start, end, paid))
+        if is_transition:
+            end_day = end_dt.date()
+            transition_days.add(end_day)
+            if end_day <= today:
+                result["transitions"].append((end_day, agg([c for c in dated if day(c["ts"]) == end_day])))
+            end_dt = datetime.combine(end_day - timedelta(days=1), time.max)
+            end_timed = False
+        ranges.append((start_dt, end_dt, paid, start_timed, end_timed))
+    # Track dated calls falling in any gap between paid plans (e.g., Free-plan days).
+    for older_r, newer_r in zip(ranges, ranges[1:]):
+        lo, hi = older_r[1].timestamp(), newer_r[0].timestamp()
+        gap_calls = [c for c in dated if lo < c["ts"] < hi and day(c["ts"]) not in transition_days]
+        if gap_calls:
+            gap_start = older_r[1] if older_r[4] else datetime.combine(older_r[1].date() + timedelta(days=1), time.min)
+            gap_end = newer_r[0] if newer_r[3] else datetime.combine(newer_r[0].date() - timedelta(days=1), time.max)
+            result["gaps"].append(dict(
+                after=newer_r[0].date(),
+                start=gap_start.date(), start_time=_clock(gap_start, older_r[4]),
+                end=gap_end.date(), end_time=_clock(gap_end, newer_r[3]),
+                stats=agg(gap_calls),
+            ))
     # Calendar fallback is a separate view. Never compare it with a paid cycle.
-    result["calendar"] = not ranges or ranges[-1][1] < today
+    result["calendar"] = not ranges or ranges[-1][1] < now_dt
     if result["calendar"]:
-        ranges.append((today.replace(day=1), today.replace(day=calendar.monthrange(today.year, today.month)[1]), None))
-    for start, end, paid in reversed(ranges):
-        result["cycles"].append(period_data(dated, steps, direct, start, end, paid, today, agg, caps, first))
+        cal_start = datetime.combine(today.replace(day=1), time.min)
+        cal_end = datetime.combine(today.replace(day=calendar.monthrange(today.year, today.month)[1]), time.max)
+        ranges.append((cal_start, cal_end, None, False, False))
+    for start_dt, end_dt, paid, start_timed, end_timed in reversed(ranges):
+        result["cycles"].append(period_data(dated, steps, direct, start_dt, end_dt, paid, today,
+                                            agg, caps, first, start_timed, end_timed))
     plans_only = result["cycles"][int(result["calendar"]):]
     result["plan_count"] = len(plans_only)
     result["comparisons"] = []
@@ -186,8 +239,8 @@ def compare_plans(older, newer, calls, steps, now, agg):
         start = plan["start"] + timedelta(days=first)
         end = plan["start"] + timedelta(days=last)
         stop = local.time() if ongoing else datetime.max.time()
-        lo = datetime.combine(start, datetime.min.time()).timestamp()
-        hi = datetime.combine(end, stop).timestamp()
+        lo = max(datetime.combine(start, datetime.min.time()).timestamp(), plan.get("lo", float("-inf")))
+        hi = min(datetime.combine(end, stop).timestamp(), plan.get("hi", float("inf")))
         batch = [c for c in calls if lo <= c["ts"] <= hi]
         tools = [e for e in steps if lo <= e["ts"] <= hi and e["kind"] == 132]
         groups = defaultdict(list)

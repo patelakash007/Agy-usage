@@ -113,12 +113,17 @@ def quotas(forecast, stability, partial=False):
 
 def receipt(d, fx):
     out = []
+    gaps_by_after = {}
+    for gap in d.get("gaps", ()):
+        gaps_by_after.setdefault(gap["after"], []).append(gap)
     for i, cycle in enumerate(d["cycles"]):
         calendar = not i and d.get("calendar")
         a = cycle["stats"]
         title = "This calendar month" if calendar else "Subscription period"
         start, end = cycle["start"], cycle["end"]
-        body = note(f'{start:%d %b %Y} – {end:%d %b %Y} · counted through {cycle["through"]:%d %b}')
+        start_lbl = f'{start:%d %b %Y}' + (f' {cycle["start_time"]}' if cycle.get("start_time") else "")
+        end_lbl = f'{end:%d %b %Y}' + (f' {cycle["end_time"]}' if cycle.get("end_time") else "")
+        body = note(f'{start_lbl} – {end_lbl} · counted through {cycle["through"]:%d %b}')
         body += figures((amount(a["cost"]), "Recorded API value"), (fmt(a["calls"]), "Calls"))
         if cycle["partial"]:
             first = cycle["recorded_from"]
@@ -141,6 +146,15 @@ def receipt(d, fx):
             body += note("Calendar total overlaps the receipts below. Keep it separate from paid usage." if d["plan_count"]
                          else "No current billing dates. This covers the calendar month.")
         out.append(card(title, body, "Value", "lav"))
+        if not calendar:
+            for gap in gaps_by_after.get(start, ()):
+                gs = gap["stats"]
+                g_start = f'{gap["start"]:%d %b %Y}' + (f' {gap["start_time"]}' if gap.get("start_time") else "")
+                g_end = f'{gap["end"]:%d %b %Y}' + (f' {gap["end_time"]}' if gap.get("end_time") else "")
+                out.append(card(f"{g_start} – {g_end} · Between plans",
+                                line("Outside paid plans", f'{gs["calls"]:,} calls · {amount(gs["cost"])}') +
+                                note("Included in daily and lifetime totals (such as Free-plan usage between subscriptions)."),
+                                "Separate", "sun"))
     for stamp, stats in d["transitions"]:
         out.insert(0, card(f"{stamp:%d %b %Y} · Transition day",
                            line("Outside paid plans", f'{stats["calls"]:,} calls · {amount(stats["cost"])}') +

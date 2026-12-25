@@ -164,6 +164,45 @@ class DailyTests(unittest.TestCase):
             self.assertIn("Transition day", answers.receipt(d, 85))
             self.assertIn("One plan recorded", answers.cycle_changes(d))
 
+    def test_timed_plan_cutoff_splits_day_and_shows_gap(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plans.csv"
+            header = "start,end,paid_inr,transition\n"
+            path.write_text(
+                header
+                + "2026-12-03,2026-12-04 03:00,550,no\n"
+                + "2026-12-05,2026-12-11,489,no\n"
+            )
+            now = datetime(2026, 12, 5, 12).timestamp()
+            calls = [
+                call(datetime(2026, 12, 3, 10, 0).timestamp(), 1),
+                call(datetime(2026, 12, 4, 2, 29).timestamp(), 2),
+                call(datetime(2026, 12, 4, 11, 26).timestamp(), 3),
+                call(datetime(2026, 12, 5, 0, 7).timestamp(), 4),
+            ]
+            data = dict(history_ok=True, profiles={calls[0]["model"]: {}}, active=Counter())
+            direct = observations.prepare(calls, ())
+            d = daily.build(calls, (), now, tracker.agg, tracker.CAPS, data, direct, daily.cycles(path))
+            self.assertFalse(d["calendar"])
+            newer, older = d["cycles"]
+            self.assertEqual([newer["stats"]["calls"], older["stats"]["calls"]], [1, 2])
+            self.assertEqual(older["end_time"], "03:00")
+            self.assertEqual(len(d["gaps"]), 1)
+            self.assertEqual(d["gaps"][0]["stats"]["calls"], 1)
+            html = answers.receipt(d, 85)
+            self.assertIn("04 Dec 2026 03:00", html)
+            self.assertIn("Between plans", html)
+            self.assertIn("1 calls", html)
+            for bad in (
+                "2026-12-03,2026-12-04 03:00,550,yes\n",
+                "2026-12-04 03:00,2026-12-04 03:00,550,no\n",
+                "2026-12-03,2026-12-04T03:00+05:30,550,no\n",
+                "2026-12-03,2026-12-04 03:00,550,no\n2026-12-04 03:00,2026-12-05,489,no\n",
+            ):
+                path.write_text(header + bad)
+                with self.assertRaises(ValueError):
+                    daily.cycles(path)
+
     def test_compare_only_common_days_and_times(self):
         older = dict(start=date(2026, 11, 1), through=date(2026, 11, 29),
                      recorded_from=date(2026, 11, 4))

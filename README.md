@@ -94,7 +94,7 @@ start,end,paid_inr,transition
 2026-02-10,2026-03-09,,no
 ```
 
-The optional `transition` column accepts `yes` to set the final day aside if the expiry time is unknown. That day stays in daily and lifetime usage and has a separate receipt. Leave it blank or use `no` to count the entire final day. Existing three-column files still work.
+The optional `transition` column accepts `yes` to set the final day aside if the expiry time is unknown. That day stays in daily and lifetime usage and has a separate receipt. Leave it blank or use `no` to count the entire final day. When you know the cutoff time on a switch day, `start` or `end` also accepts a local timestamp such as `2026-02-09 03:00` (with `transition` set to `no`); any calls in a gap between paid plans appear in a separate between-plans card. Existing three-column files still work.
 
 Changes compares consecutive plans on matching days since purchase, skipping missing days before the first local record and matching the cutoff time for a day in progress. It compares API value and the three most-used shared models by later call count. Different work can change these measurements.
 
