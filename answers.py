@@ -111,13 +111,15 @@ def quotas(forecast, stability, partial=False):
     return "".join(out)
 
 
-def baseline_and_resets(baseline, refills, partial=False):
+def baseline_and_resets(baseline, refills, partial=False, stability=None):
     out = []
     if baseline:
+        stab_by_pool = {s["pool"]: s for s in (stability or ())}
         since = date.fromisoformat(baseline[0]["since"])
         body = note(f"Compares comparable cap checks before {since:%d %b %Y} (baseline) against checks from {since:%d %b %Y} onward to spot buffs or nerfs.")
         tone = "sun"
         badge = "Tracking"
+        mixed = False
         for b in baseline:
             if b["status"] == "Possible nerf":
                 tone, badge = "primary", "Possible nerf"
@@ -125,12 +127,21 @@ def baseline_and_resets(baseline, refills, partial=False):
                 tone, badge = "mint", "Possible buff"
             elif b["status"] == "Holding steady" and badge == "Tracking":
                 tone, badge = "mint", "Holding steady"
+            if b.get("mixed_rates"):
+                mixed = True
             body += f'<h4>{escape(b["label"])} · {escape(b["status"])}</h4>'
             body += line(f'Baseline ({b["base_count"]} checks)', f'~{amount(b["base_5h"])}/5h · ~{amount(b["base_wk"])}/wk')
             if b["cur_count"]:
                 body += line(f'Since {since:%d %b} ({b["cur_count"]} {"check" if b["cur_count"] == 1 else "checks"})',
                              f'~{amount(b["cur_5h"])}/5h · ~{amount(b["cur_wk"])}/wk')
+            stab = stab_by_pool.get(b["pool"])
+            if stab and stab.get("cur_count"):
+                short, week = stab.get("med_5h_cur"), stab.get("med_wk_cur")
+                ratio_txt = f' · ratio {week/short:.2f}×' if short and week else ""
+                body += line("Current price set", f'{stab["matched_cur"]}/{stab["cur_count"]} matched{ratio_txt}')
             body += note(b["verdict"])
+        if mixed:
+            body += note("Checks span multiple price-table updates. Verify no existing model prices changed if a shift appears.")
         if partial:
             body += note("Based on earlier complete readings.")
         out.append(card(f"Buff or nerf since {since:%d %b %Y}?", body, badge, tone))

@@ -1647,7 +1647,7 @@ def render_html(
     home = answers.home(detail, periods, analysis["forecast"], data, analysis.get("week_explain") or {}, partial) if detail else ""
     has_baseline = bool(analysis.get("baseline"))
     quota_html = answers.quotas(analysis["forecast"], () if has_baseline else stability, partial)
-    quota_html += answers.baseline_and_resets(analysis.get("baseline"), analysis.get("bonus_resets"), partial)
+    quota_html += answers.baseline_and_resets(analysis.get("baseline"), analysis.get("bonus_resets"), partial, stability=stability)
     if not partial:
         quota_html += views.room_left(data, analysis["forecast"])
     if detail:
@@ -1740,6 +1740,8 @@ def parse_args(argv=None):
             datetime.strptime(args.baseline, "%Y-%m-%d")
         except ValueError:
             parser.error("--baseline must be a valid YYYY-MM-DD date.")
+    if os.environ.get("AGY_PUBLIC_REPORT") and (args.paid_inr is not None or args.total_paid_inr is not None):
+        parser.error("Payment flags are not allowed when rendering a public report.")
     if any(v is not None and (not math.isfinite(v) or v <= 0) for v in (args.inr_per_usd, args.paid_inr, args.total_paid_inr)):
         parser.error("Prices and conversion rates must be positive finite numbers.")
     return args
@@ -1972,7 +1974,7 @@ def refresh():
     analysis["daily"] = daily.build(calls, events, now_ts, agg, CAPS, data, observations.direct_runs(events), plans)
     data["total_paid"] = args.total_paid_inr
     analysis["observations"] = data
-    # Keep raw per-model averages in Advanced. Only reviewed shifts enter summaries.
+    # Keep raw per-model averages out of top-level summaries. Only reviewed shifts enter.
     if analysis["shifts"]:
         analysis["facts"] = [fact for fact in analysis["facts"] if fact not in analysis["shifts"]]
     analysis["shifts"] = [f"{name} · {metric} {change} across matched weekly samples."
@@ -2018,8 +2020,6 @@ def refresh():
             today_cache_note = f" (today {today_cache['hit_pct']:.1f}%, {today_cache['diff_pts']:+.1f} pts vs avg)"
     value_glance = (f"**Value & cache:** {fmt_num(stats_all['total'])} tokens · ${stats_all['cost']:,.2f} API value · "
                     f"{stats_all['cache_hit_pct']:.1f}% overall cache{today_cache_note}")
-    if args.paid_inr and args.paid_inr > 0:
-        value_glance += f" · Lifetime API value ~₹{stats_all['cost'] * args.inr_per_usd:,.0f}"
 
     top_models = [f"{name} · {n:,} calls in active weekly quotas" for name, n in data["active"].most_common(3)]
     if not top_models:
@@ -2095,6 +2095,8 @@ def refresh():
         print(f"Live quota: unavailable{why} (skipped appending to history.csv)")
 
     print(f"\nPhone totals ({len(by_day)}d, {stats_all['calls']:,d} calls): {fmt_num(stats_all['total'])} tok · ${stats_all['cost']:,.2f} API value · {stats_all['cache_hit_pct']:.1f}% overall cache{today_cache_note}")
+    if args.paid_inr and args.paid_inr > 0 and args.inr_per_usd > 0:
+        print(f"Paid ₹{args.paid_inr:,.2f} vs ~₹{stats_all['cost'] * args.inr_per_usd:,.0f} lifetime API value (at ₹{args.inr_per_usd:g}/USD)")
     if args.total_paid_inr and args.total_paid_inr > 0 and args.inr_per_usd > 0:
         inr_val = stats_all["cost"] * args.inr_per_usd
         print(f"Total paid ₹{args.total_paid_inr:,.2f} vs ~₹{inr_val:,.0f} API value (est. ₹{inr_val / args.total_paid_inr:,.2f} per ₹1 paid)")

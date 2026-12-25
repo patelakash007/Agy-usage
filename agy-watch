@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 set -eu
-script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+script_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 if [ -f "$script_dir/check_usage.py" ]; then
   root="$script_dir"
 else
@@ -101,23 +101,30 @@ case "${1:-status}" in
         fi
       done
       if [ -f "$root/examples/FINDINGS.md" ]; then
+        # shellcheck disable=SC2016
         sed -e 's|(README\.md)|(../README.md)|g' \
             -e 's|(report\.html)|(../index.html)|g' \
             -e 's|\[\([0-9a-f]*\)\.json\](archive/rates/[^)]*)|`\1`|g' \
             "$root/examples/FINDINGS.md" > "$root/examples/FINDINGS.md.tmp"
         mv "$root/examples/FINDINGS.md.tmp" "$root/examples/FINDINGS.md"
       fi
+      if [ -e "$root/examples/preview.html" ]; then
+        rm -f "$root/examples/preview.html"
+        if git -C "$root" ls-files --error-unmatch examples/preview.html >/dev/null 2>&1; then
+          files="$files examples/preview.html"
+        fi
+      fi
     fi
     cd "$root"
     # shellcheck disable=SC2086
-    git add -- $files
-    if git diff --cached --quiet -- $files; then
+    set -- $files
+    git add -A -- "$@"
+    if git diff --cached --quiet -- "$@"; then
       echo "Public demo is already up to date."
       exit 0
     fi
     stamp="$(date '+%Y-%m-%d %H:%M')"
-    # shellcheck disable=SC2086
-    git commit --only -m "Update public demo snapshot ($stamp)" -- $files
+    git commit --only -m "Update public demo snapshot ($stamp)" -- "$@"
     git push origin main
     echo "Published! Live GitHub Pages will update in ~30 seconds."
     ;;

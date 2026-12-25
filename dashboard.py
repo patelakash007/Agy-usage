@@ -801,12 +801,12 @@ def cache_efficiency_card(stats, cache_upside, cache_gaps, switch_impact, cache_
 
 
 # ---------------------------------------------------------------------------
-# Separate View: Advanced Diagnostics (infrequently needed deep-dive tools)
+# Token Volume vs. Estimated Cost Breakdown
 # ---------------------------------------------------------------------------
 
 
 def token_cost_mix_card(stats):
-    """Token Volume % vs. Estimated Cost % breakdown (Advanced diagnostic)."""
+    """Token Volume % vs. Estimated Cost % breakdown."""
     if not stats or not stats.get("total") or not stats.get("cost"):
         return ""
     tot_t = max(1, stats["total"])

@@ -428,6 +428,9 @@ def baseline_comparison(points, caps, since=BASELINE_DATE):
                 status, level = "Holding steady", "ok"
                 verdict = f"Holding steady vs your pre-{since} baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
 
+        base_rates = {p.get("rate_id") for p in before if p.get("rate_id")}
+        cur_rates = {p.get("rate_id") for p in after if p.get("rate_id")}
+        mixed_rates = bool(cur_rates and (base_rates != cur_rates or len(cur_rates) > 1))
         out.append(dict(
             pool=pool,
             label=label,
@@ -440,6 +443,7 @@ def baseline_comparison(points, caps, since=BASELINE_DATE):
             cur_wk=cur_wk,
             diff_5h=diff_5h,
             diff_wk=diff_wk,
+            mixed_rates=mixed_rates,
             status=status,
             level=level,
             verdict=verdict,

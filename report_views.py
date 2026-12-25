@@ -174,19 +174,6 @@ def highlights(data, stats):
     return card("What stands out?", f'<p class="lead">{escape(text)}</p>{more}', "On this device", "mint")
 
 
-def headroom(data):
-    if not data:
-        return ""
-    rows = []
-    for pool, kind, n, near, peak in data["pressure"]:
-        rows.append(line(pool + " · " + kind, f"{near} of {n} near limit · peak {peak:.0%}"))
-    if not rows:
-        return ""
-    return card("How often did I get close?", "".join(rows) +
-                note("Near means at least 85% of the reference at public API prices. Counts cover completed, recorded cycles with local activity. "
-                     "Missing resets, gaps in local history and cloud work can change the picture."), "Estimated", "sun")
-
-
 def workload_changes(data):
     rows = []
     for pool, pair in data.get("workload", {}).items():

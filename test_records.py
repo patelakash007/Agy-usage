@@ -1556,11 +1556,29 @@ class QuotaRegressionTests(unittest.TestCase):
         buff = base + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=40.0, cap_weekly=160.0) for i in (5, 6)]
         res_buff = records.baseline_comparison(buff, tracker.CAPS, "2026-12-25")
         self.assertEqual(res_buff[0]["status"], "Possible buff")
-        html = answers.baseline_and_resets(res_buff, [r_direct, r_silent])
+        self.assertFalse(res_buff[0]["mixed_rates"])
+        stab = [dict(pool="gemini", cur_count=2, matched_cur=2, med_5h_cur=40.0, med_wk_cur=160.0)]
+        html = answers.baseline_and_resets(res_buff, [r_direct, r_silent], stability=stab)
         self.assertIn("Buff or nerf since 25 Dec 2026?", html)
         self.assertIn("Possible buff", html)
+        self.assertIn("2/2 matched", html)
+        self.assertIn("ratio 4.00×", html)
         self.assertIn("Bonus quota resets", html)
         self.assertIn("2 detected", html)
+
+        # Mixed price-table IDs are surfaced honestly without dropping baseline history
+        mixed = ([dict(pool="gemini", end=f"2026-12-1{i} 10:00", cap_5h=30.0, cap_weekly=120.0, rate_id="old") for i in range(1, 3)]
+                 + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=30.0, cap_weekly=120.0, rate_id="new") for i in (5, 6)])
+        res_mixed = records.baseline_comparison(mixed, tracker.CAPS, "2026-12-25")
+        self.assertTrue(res_mixed[0]["mixed_rates"])
+        self.assertIn("multiple price-table updates", answers.baseline_and_resets(res_mixed, []))
+
+        # Public report env blocks payment flags even if called directly
+        with patch.dict("os.environ", {"AGY_PUBLIC_REPORT": "1"}):
+            with self.assertRaises(SystemExit):
+                tracker.parse_args(["--paid-inr", "489"])
+            with self.assertRaises(SystemExit):
+                tracker.parse_args(["--total-paid-inr", "978"])
 
         # --baseline validation
         self.assertEqual(tracker.parse_args(["--baseline", "2026-12-25"]).baseline, "2026-12-25")
