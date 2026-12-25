@@ -15,7 +15,7 @@ Read this first before working on `Agy-usage`.
 ## How to Build Here
 - **Lightweight for native Termux:** Stick to **Python standard library**, use parallel work and caching (`archive/scan_cache.json`) so refreshes stay light and snappy on a phone, and keep it manual-only (no background services or cron jobs).
 - **Real numbers & fair math:** Always compute stats from the user's actual records using public API list prices (`MODEL_PRICES` in `check_usage.py`) with no hardcoded favorites. Flag unknown models cleanly instead of guessing or crashing.
-- **Useful comparisons:** Compare prompt caching against the user's **own overall cache average** (never a 0%-cache baseline). Keep live remaining quota separate from local token estimates, and handle resets, same-reset-time bonus refills, baseline buff/nerf checks (`--baseline`), and Cloud Agents cleanly.
+- **Useful comparisons:** Compare prompt caching against the user's **own overall cache average**. Keep live remaining quota separate from local token estimates, and handle resets, same-reset-time bonus refills, baseline buff/nerf checks (`--baseline`), and Cloud Agents cleanly.
 - **Live cap probes:** If asked to test live caps, a single tiny `"OK"` prompt per model sequentially is enough (`agy usage --json` has float precision).
 
 ## Hard Safety Rules (Non-Negotiable)
