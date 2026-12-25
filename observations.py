@@ -446,7 +446,7 @@ def message_samples(calls, direct):
             if len(costs) >= 10 and median(costs) > 0}
 
 
-def investigate(batch, pool, spans, ok):
+def investigate(batch, pool, spans, ok, include_experiments=True):
     row = {}
     win = pool.get("weekly", {})
     if ok and "previous" in win:
@@ -460,7 +460,7 @@ def investigate(batch, pool, spans, ok):
     row.update(changes=changes, sets=[(stamp(g[0]["ts"]), stamp(g[-1]["ts"]), len(g)) for g in sets])
     # Compare the two most represented sets, chosen without looking at performance.
     largest = sorted(range(len(sets)), key=lambda i: -len(sets[i]))[:2]
-    if ok and len(largest) == 2:
+    if ok and include_experiments and len(largest) == 2:
         i, j = sorted(largest)
         row["study"] = switch_study(batch, spans)
         row["experiment"] = reviewed(sets[i], sets[j])
@@ -517,7 +517,8 @@ def near_limits(group, ends, kind, cap):
     return blocks
 
 
-def build(calls, diag, meta, periods, history, now, version, rate, stability=(), caps=None):
+def build(calls, diag, meta, periods, history, now, version, rate, stability=(), caps=None,
+          include_experiments=True):
     events = diag.get("events", [])
     direct = prepare(calls, events)
     dated = [c for c in calls if c.get("timed") and c["ts"] <= now]
@@ -562,7 +563,8 @@ def build(calls, diag, meta, periods, history, now, version, rate, stability=(),
         batch = [c for c in calls if c["model"] == name]
         profiles[name] = profile(batch, direct, [e for e in events if e.get("model") == name])
         ordered = [c for c in dated if c["model"] == name]
-        investigations[name] = investigate(ordered, pools.get(batch[0]["pool"], {}), spans, periods["history_ok"])
+        investigations[name] = investigate(ordered, pools.get(batch[0]["pool"], {}), spans,
+                                           periods["history_ok"], include_experiments=include_experiments)
         for day, n in investigations[name]["changes"].items():
             word = "switch" if n == 1 else "switches"
             timeline.append((day, "Experiments", f"{name} · {n} assignment {word} in ongoing chats"))

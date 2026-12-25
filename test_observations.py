@@ -377,3 +377,11 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(tracker.TOOL_TYPES[b"list_plugin_accounts"], "Plugins")
         self.assertEqual(tracker.TOOL_TYPES[b"search_marketplace"], "Plugins")
         self.assertEqual(tracker.TOOL_TYPES[b"define_subagent"], "Delegate")
+
+    def test_build_can_skip_unused_experiment_comparisons(self):
+        group = [dict(call(100 + i, i), assignment=b"a" if i < 12 else b"b") for i in range(24)]
+        periods = insights.usage_periods(group, 200, None, [], tracker.agg, tracker.CAPS)[0]
+        fast = obs.build(group, {}, {}, periods, [], 200, "1", "rates", include_experiments=False)
+        inv = next(iter(fast["investigations"].values()))
+        self.assertNotIn("experiment", inv)
+        self.assertNotIn("study", inv)

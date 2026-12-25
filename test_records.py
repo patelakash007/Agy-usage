@@ -1567,11 +1567,38 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertIn("2 detected", html)
 
         # Mixed price-table IDs are surfaced honestly without dropping baseline history
-        mixed = ([dict(pool="gemini", end=f"2026-12-1{i} 10:00", cap_5h=30.0, cap_weekly=120.0, rate_id="old") for i in range(1, 3)]
-                 + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=30.0, cap_weekly=120.0, rate_id="new") for i in (5, 6)])
+        mixed = ([dict(pool="gemini", end=f"2026-12-1{i} 10:00", cap_5h=30.0, cap_weekly=120.0, ratio=4.0, rate_id="old") for i in range(1, 3)]
+                 + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=30.0, cap_weekly=120.0, ratio=4.0, rate_id="new") for i in (5, 6)])
         res_mixed = records.baseline_comparison(mixed, tracker.CAPS, "2026-12-25")
         self.assertTrue(res_mixed[0]["mixed_rates"])
         self.assertIn("multiple price-table updates", answers.baseline_and_resets(res_mixed, []))
+
+        # Active repeated-shift streak overrides a green "Holding steady" baseline pill
+        stab_streak = [dict(
+            pool="gemini", cur_count=7, matched_cur=4, med_5h_cur=30.0, med_wk_cur=120.0,
+            streak=("lower", 2, dict(cap_5h=13.77, cap_weekly=61.50)),
+        )]
+        streak_html = answers.baseline_and_resets(res_mixed, [], stability=stab_streak)
+        self.assertIn("Repeated shift", streak_html)
+        self.assertIn("Recent streak", streak_html)
+        self.assertIn("2 lower in a row", streak_html)
+        self.assertNotIn("pill-mint\">Holding steady", streak_html)
+
+        # Ratio shifted surfaces its own pill instead of staying "Tracking"
+        ratio_pts = base + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=20.0, cap_weekly=160.0) for i in (5, 6)]
+        res_ratio = records.baseline_comparison(ratio_pts, tracker.CAPS, "2026-12-25")
+        self.assertEqual(res_ratio[0]["status"], "Ratio shifted")
+        self.assertIn("pill-sun\">Ratio shifted", answers.baseline_and_resets(res_ratio, []))
+
+        # Cap trend chart passed to render_html appears on the Quota tab
+        trend_snippet = records.trend_html(mixed, tracker.CAPS, rate_id="new")
+        rendered = tracker.render_html(
+            datetime(2026, 12, 25, 12, 0), "1.6.4", {"ok": False, "reason": "offline", "detail": ""},
+            tracker.agg([]), [], {}, {"active_days": 0, "rest_days": 0, "today_excluded": False,
+                                      "mean_cal_usd": 0.0, "med_cal_usd": 0.0, "peak_day": "12-25", "peak_usd": 0.0},
+            [], [], False, trends=trend_snippet,
+        )
+        self.assertIn("Recent readings", rendered)
 
         # Public report env blocks payment flags even if called directly
         with patch.dict("os.environ", {"AGY_PUBLIC_REPORT": "1"}):

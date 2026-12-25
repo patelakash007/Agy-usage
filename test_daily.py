@@ -53,6 +53,10 @@ class DailyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "plans.csv"
             header = "start,end,paid_inr\n"
+            path.write_text(header + "2026-12-03,2026-12-04, \n2026-12-05,2026-12-11,200\n")
+            parsed_ws = daily.cycles(path)
+            self.assertIsNone(parsed_ws[0][2])
+            self.assertEqual(parsed_ws[1][2], 200.0)
             path.write_text(header + "2026-12-03,2026-12-04,100\n2026-12-05,2026-12-11,200\n")
             result = self.build(plans=daily.cycles(path))
             new, old = result["cycles"]
@@ -255,7 +259,7 @@ class DailyTests(unittest.TestCase):
             run("git", "commit", "-m", "Seed")
             self.assertNotEqual(run("sh", "agy-watch", "publish", check=False).returncode, 0)
             self.assertFalse((root / "examples/preview.html").exists())
-            run("sh", "agy-watch", "publish", "--preview-if-incomplete")
+            run("sh", "agy-watch", "publish", "--baseline", "2026-12-25", "--preview-if-incomplete")
             self.assertIn("Partial quota", (root / "examples/preview.html").read_text())
             self.assertEqual((root / "index.html").read_text(), "complete")
             self.assertEqual((root / "report.html").read_text(), "private")
@@ -307,3 +311,9 @@ class DailyTests(unittest.TestCase):
         self.assertIn("heat-today", html)
         self.assertIn("3d", html)  # 3-day active streak Dec 23-25
         self.assertIn("heat-legend", html)
+        import report_views as views
+        self.assertEqual(views.metric("Calls / message", 2.5), "2.5")
+        self.assertEqual(views.metric("Tools / message", 2.0), "2")
+        css = (Path(__file__).resolve().parent / "style.css").read_text()
+        self.assertIn(".heat-1{ background:light-dark(", css)
+        self.assertNotIn("#theme-flip:checked ~ .page .heat-1", css)

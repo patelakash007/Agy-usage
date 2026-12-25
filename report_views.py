@@ -45,6 +45,8 @@ def metric(name, v):
         return fmt(v, ",.1f", " tok/s")
     if name == "Input reused":
         return fmt(v, ".1f", "%")
+    if name in ("Calls / message", "Tools / message"):
+        return "—" if v is None else f"{v:,.1f}".rstrip("0").rstrip(".")
     return fmt(v)
 
 

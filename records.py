@@ -46,8 +46,11 @@ BASELINE_DATE = "2026-12-25"
 
 
 MODEL_RENAMES = (
-    (re.compile(r"Gemini Neon(?=\s|\()"), "Gemini 4 Neon"),
-    (re.compile(r"Gemini 4 Helium(?=\s|\()"), "Gemini Helium"),
+    (re.compile(r"Gemini Neon(?=\s(?!\d)|\(|$)"), "Gemini 4 Neon"),
+    (re.compile(r"Gemini Carbon(?=\s(?!\d)|\(|$)"), "Gemini 4 Carbon"),
+    (re.compile(r"Gemini Hydrogen(?=\s(?!\d)|\(|$)"), "Gemini 4 Hydrogen"),
+    (re.compile(r"Gemini Argon(?=\s(?!\d)|\(|$)"), "Gemini 4 Argon"),
+    (re.compile(r"Gemini 4 Helium(?=\s(?!\d)|\(|$)"), "Gemini Helium"),
 )
 
 

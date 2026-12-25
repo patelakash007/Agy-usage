@@ -121,24 +121,37 @@ def baseline_and_resets(baseline, refills, partial=False, stability=None):
         badge = "Tracking"
         mixed = False
         for b in baseline:
-            if b["status"] == "Possible nerf":
+            stab = stab_by_pool.get(b["pool"])
+            streak = stab.get("streak") if stab else None
+            pool_status = b["status"]
+            if streak and pool_status in ("Holding steady", "Tracking"):
+                pool_status = "Repeated shift"
+            if pool_status == "Possible nerf":
                 tone, badge = "primary", "Possible nerf"
-            elif b["status"] == "Possible buff" and badge != "Possible nerf":
+            elif pool_status == "Repeated shift" and badge != "Possible nerf":
+                tone = "primary" if streak[0].startswith("lower") else "sun"
+                badge = "Repeated shift"
+            elif pool_status == "Ratio shifted" and badge not in ("Possible nerf", "Repeated shift"):
+                tone, badge = "sun", "Ratio shifted"
+            elif pool_status == "Possible buff" and badge not in ("Possible nerf", "Repeated shift", "Ratio shifted"):
                 tone, badge = "mint", "Possible buff"
-            elif b["status"] == "Holding steady" and badge == "Tracking":
+            elif pool_status == "Holding steady" and badge == "Tracking":
                 tone, badge = "mint", "Holding steady"
             if b.get("mixed_rates"):
                 mixed = True
-            body += f'<h4>{escape(b["label"])} · {escape(b["status"])}</h4>'
+            body += f'<h4>{escape(b["label"])} · {escape(pool_status)}</h4>'
             body += line(f'Baseline ({b["base_count"]} checks)', f'~{amount(b["base_5h"])}/5h · ~{amount(b["base_wk"])}/wk')
             if b["cur_count"]:
                 body += line(f'Since {since:%d %b} ({b["cur_count"]} {"check" if b["cur_count"] == 1 else "checks"})',
                              f'~{amount(b["cur_5h"])}/5h · ~{amount(b["cur_wk"])}/wk')
-            stab = stab_by_pool.get(b["pool"])
             if stab and stab.get("cur_count"):
                 short, week = stab.get("med_5h_cur"), stab.get("med_wk_cur")
                 ratio_txt = f' · ratio {week/short:.2f}×' if short and week else ""
                 body += line("Current price set", f'{stab["matched_cur"]}/{stab["cur_count"]} matched{ratio_txt}')
+            if streak:
+                direction_word = "lower" if streak[0].startswith("lower") else "higher"
+                body += line("Recent streak",
+                             f'{streak[1]} {direction_word} in a row · latest ~{amount(streak[2]["cap_5h"])}/5h · ~{amount(streak[2]["cap_weekly"])}/wk')
             body += note(b["verdict"])
         if mixed:
             body += note("Checks span multiple price-table updates. Verify no existing model prices changed if a shift appears.")

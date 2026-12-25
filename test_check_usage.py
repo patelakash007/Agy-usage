@@ -102,6 +102,10 @@ class TrackerTests(unittest.TestCase):
     def test_renamed_models_merge_and_stay_priced(self):
         self.assertEqual(tracker.canonical_model_label("Gemini Neon (High)"), "Gemini 4 Neon (High)")
         self.assertEqual(tracker.canonical_model_label("Gemini 4 Neon (Medium)"), "Gemini 4 Neon (Medium)")
+        self.assertEqual(tracker.canonical_model_label("Gemini Carbon (Medium)"), "Gemini 4 Carbon (Medium)")
+        self.assertEqual(tracker.canonical_model_label("Gemini Hydrogen (High)"), "Gemini 4 Hydrogen (High)")
+        self.assertEqual(tracker.canonical_model_label("Gemini Argon (Medium)"), "Gemini 4 Argon (Medium)")
+        self.assertEqual(tracker.canonical_model_label("Gemini Carbon 2"), "Gemini Carbon 2")
         self.assertEqual(tracker.canonical_model_label("Gemini 4 Helium (High)"), "Gemini Helium (High)")
         old = tracker._build_call_record(0, "a", False, "Gemini 4 Neon (High)", "gemini-4-neon",
                                          {2: 1000, 5: 9000, 3: 100})
@@ -109,6 +113,14 @@ class TrackerTests(unittest.TestCase):
                                          {2: 1000, 5: 9000, 3: 100})
         self.assertEqual(old["model"], new["model"])
         self.assertEqual((new["pool"], new["known_price"], new["rates"]), ("gemini", True, (3.0, 0.15, 15.0)))
+        for lbl, slg, expected_rates in (
+            ("Gemini Carbon (Medium)", "gemini-carbon", (4.0, 0.20, 20.0)),
+            ("Gemini Hydrogen (High)", "gemini-hydrogen", (1.5, 0.075, 7.5)),
+            ("Gemini Argon (Medium)", "gemini-argon", (4.0, 0.20, 20.0)),
+        ):
+            rec = tracker._build_call_record(2, "c", False, lbl, slg, {2: 1000, 5: 9000, 3: 100})
+            self.assertEqual((rec["pool"], rec["known_price"], rec["rates"]), ("gemini", True, expected_rates))
+        self.assertFalse(tracker.get_model_price_and_pool("Gemini Carbon 2", "gemini-carbon-2")[2])
 
     def test_partial_split(self):
         for fields in ({9: 40}, {10: 60}, {9: 40, 10: 30}):

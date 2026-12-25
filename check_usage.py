@@ -70,12 +70,18 @@ MODEL_PRICES = [
     ("gemini helium", (1.50, 0.075, 7.50), "gemini"),
     ("gemini-4-hydrogen", (1.50, 0.075, 7.50), "gemini"),
     ("gemini 4 hydrogen", (1.50, 0.075, 7.50), "gemini"),
+    ("gemini-hydrogen", (1.50, 0.075, 7.50), "gemini"),
+    ("gemini hydrogen", (1.50, 0.075, 7.50), "gemini"),
     ("gemini-flash-worker", (1.50, 0.075, 7.50), "gemini"),
     ("gemini-4-carbon", (4.00, 0.20, 20.00), "gemini"),
     ("gemini 4 carbon", (4.00, 0.20, 20.00), "gemini"),
+    ("gemini-carbon", (4.00, 0.20, 20.00), "gemini"),
+    ("gemini carbon", (4.00, 0.20, 20.00), "gemini"),
     ("orchestrator (carbon)", (4.00, 0.20, 20.00), "gemini"),
     ("gemini-4-argon", (4.00, 0.20, 20.00), "gemini"),
     ("gemini 4 argon", (4.00, 0.20, 20.00), "gemini"),
+    ("gemini-argon", (4.00, 0.20, 20.00), "gemini"),
+    ("gemini argon", (4.00, 0.20, 20.00), "gemini"),
     ("orchestrator (argon)", (4.00, 0.20, 20.00), "gemini"),
     ("gemini-pro-orchestrator-argon", (4.00, 0.20, 20.00), "gemini"),
     ("gemini-3.8-flash", (0.50, 0.05, 3.00), "gemini"),
@@ -1650,6 +1656,8 @@ def render_html(
     quota_html += answers.baseline_and_resets(analysis.get("baseline"), analysis.get("bonus_resets"), partial, stability=stability)
     if not partial:
         quota_html += views.room_left(data, analysis["forecast"])
+    if trends:
+        quota_html += trends
     if detail:
         cycle = detail["cycles"][0]
         periods = dict(periods, plan=cycle["stats"], plan_title=(
@@ -1962,7 +1970,10 @@ def refresh():
         analysis["facts"].insert(0, analysis["summary"][0])
 
     periods = analysis["periods"]
-    data = observations.build(calls, scan_diag, conv_meta, periods, history, now_ts, version, rate, stability, CAPS)
+    data = observations.build(
+        calls, scan_diag, conv_meta, periods, history, now_ts, version, rate, stability, CAPS,
+        include_experiments=False,
+    )
     observations.journal(data, now_ts, save=will_log and scan_ok and not dropped)
     plans = []
     if not os.environ.get("AGY_PUBLIC_REPORT"):
@@ -2062,6 +2073,7 @@ def refresh():
         changes,
         has_alert,
         verified=verified,
+        trends=records.trend_html(points, CAPS, rate_id=rate) if points else "",
         analysis=analysis,
         fx=args.inr_per_usd,
         paid_inr=args.paid_inr,

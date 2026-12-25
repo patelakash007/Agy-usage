@@ -48,7 +48,8 @@ def cycles(path):
         for row in csv.DictReader(f):
             start_dt, start_timed = _parse_bound(row.get("start"), is_end=False)
             end_dt, end_timed = _parse_bound(row.get("end"), is_end=True)
-            paid = float(row["paid_inr"]) if row.get("paid_inr") else None
+            paid_raw = (row.get("paid_inr") or "").strip()
+            paid = float(paid_raw) if paid_raw else None
             if end_dt <= start_dt or (paid is not None and (not math.isfinite(paid) or paid <= 0)):
                 raise ValueError
             flag = (row.get("transition") or "").strip().lower()
