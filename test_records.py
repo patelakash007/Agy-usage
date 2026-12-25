@@ -1645,3 +1645,77 @@ class QuotaRegressionTests(unittest.TestCase):
         self.assertTrue(any("Overall input cache hit rate" in f for f in reuse_facts))
         top = insights.top_chats_data([better, worse], tracker.CAPS, baseline_pct=92.0)
         self.assertEqual(top["rows"][0]["cache_vs"]["baseline_pct"], 92.0)
+
+    def test_repo_review_fixes(self):
+        # 1. Empty new rate_id keeps watching an active streak from the prior price set,
+        #    and clears once a normal check arrives at the new rate_id.
+        old_low = [
+            dict(pool="gemini", rate_id="old", cap_5h=17.0, cap_weekly=51.0, ratio=3.0, end="2026-12-25 22:48"),
+            dict(pool="gemini", rate_id="old", cap_5h=14.0, cap_weekly=61.0, ratio=4.3, end="2026-12-25 22:54"),
+        ]
+        rep = records.repeated_shifts(old_low, tracker.CAPS, rate_id="new")
+        self.assertIn("gemini", rep)
+        self.assertEqual(rep["gemini"][1], 2)
+        stab = records.limit_stability(old_low, tracker.CAPS, rate_id="new")
+        self.assertEqual(stab[0]["status"], "Repeated shift")
+        self.assertIn("previous price set", stab[0]["summary"])
+        recovered = old_low + [
+            dict(pool="gemini", rate_id="new", cap_5h=30.0, cap_weekly=120.0, ratio=4.0, end="2026-12-25 23:30"),
+        ]
+        self.assertNotIn("gemini", records.repeated_shifts(recovered, tracker.CAPS, rate_id="new"))
+
+        # 2. A 5h-only limit cut must NOT be reported as a silent weekly bonus refill.
+        before_cut = {
+            "timestamp_local": "2026-12-25 00:00:00", "quality": "complete", "rate_id": "r1",
+            "gemini_5h_rem": "0.90", "gemini_weekly_rem": "0.70",
+            "gemini_5h_reset": "2026-12-25T02:00:00Z", "gemini_weekly_reset": "2026-12-31T18:00:00Z",
+            "lifetime_gemini_usd": "100.00",
+        }
+        # New 5h window: user spends $5 on phone. Weekly drops $5 ($5/$120 = 0.04167 -> 0.65833),
+        # but 5h cap was cut to $15 so 5h drops 33.33% (-> 0.66667, looks like $10 at $30 ref).
+        after_cut = {
+            "timestamp_local": "2026-12-25 06:00:00", "quality": "complete", "rate_id": "r1",
+            "gemini_5h_rem": "0.66666667", "gemini_weekly_rem": "0.65833333",
+            "gemini_5h_reset": "2026-12-25T10:00:00Z", "gemini_weekly_reset": "2026-12-31T18:00:00Z",
+            "lifetime_gemini_usd": "105.00",
+        }
+        self.assertIsNone(records.detect_bonus_refill(before_cut, after_cut, "gemini", 30.0, 120.0))
+
+        # 3. Tiny negative baseline diff formats as 0.0%, never -0.0%.
+        pts = (
+            [dict(pool="gemini", end=f"2026-12-1{i} 10:00", cap_5h=30.0002, cap_weekly=120.002) for i in range(1, 4)]
+            + [dict(pool="gemini", end=f"2026-12-2{i} 10:00", cap_5h=29.9999, cap_weekly=119.999) for i in (5, 6)]
+        )
+        b_res = records.baseline_comparison(pts, tracker.CAPS, "2026-12-25")[0]
+        self.assertNotIn("-0.0%", b_res["verdict"])
+        self.assertIn("0.0% 5h, 0.0% weekly", b_res["verdict"])
+
+        # 4. spending_spikes excludes undated calls (timed=False) from spike-day attribution.
+        from datetime import timezone
+        normal_days = {f"2026-12-{d:02d}": dict(cost=10.0, calls=100, cache_hit_pct=92.0) for d in range(1, 7)}
+        spike_ts = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc).timestamp()
+        timed_calls = [
+            dict(tracker._build_call_record(spike_ts + i, "c_real", False, "Gemini 4 Neon (High)",
+                                            "gemini-4-neon", {2: 100000, 5: 0, 3: 50000}), timed=True)
+            for i in range(30)
+        ]
+        undated_calls = [
+            dict(tracker._build_call_record(spike_ts + 500 + i, "c_undated", False, "Claude Opus 5.5 (High)",
+                                            "claude-opus-5-5", {2: 500000, 5: 0, 3: 100000}), timed=False)
+            for i in range(20)
+        ]
+        normal_days["2026-12-07"] = tracker.agg(timed_calls)
+        sp = insights.spending_spikes(normal_days, timed_calls + undated_calls, daily_budget=17.78)
+        self.assertIn("Gemini 4 Neon (High)", sp["spikes"][0]["reason"])
+        self.assertNotIn("Claude Opus", sp["spikes"][0]["reason"])
+
+        # 5. FINDINGS.md uses "### Most-used models" heading instead of stale pace-fit heading.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(records, "ROOT", Path(tmp)):
+            records.findings(
+                "2026-12-25 23:00:00", "1.6.4", {"ok": True}, tracker.agg([]), [],
+                "2026-12-25", [], [], [], "r1", tracker.CAPS,
+                model_lines=["Gemini Helium (High) · 10 calls in active weekly quotas"],
+            )
+            txt = (Path(tmp) / "FINDINGS.md").read_text(encoding="utf-8")
+            self.assertIn("### Most-used models", txt)
+            self.assertNotIn("Will my usual pace fit each model?", txt)

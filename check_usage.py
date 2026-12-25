@@ -1669,7 +1669,7 @@ def render_html(
         panels["plan"] = views.activity_panel(cycle["activity"])
     activity_html = dashboard.period_card(periods, panels)
     if detail:
-        activity_html += answers.rhythm(by_day, detail["today"])
+        activity_html += answers.rhythm(by_day, detail["today"], today_excluded=daily_stats.get("today_excluded"))
     activity_html += dashboard.usage_view(
         day_items,
         daily_stats,
@@ -1784,11 +1784,6 @@ def refresh():
     now_dt = datetime.now().astimezone()
     now_ts = now_dt.timestamp()
     live_quota_ctx = _build_live_quota(quota, now_ts)
-    windows = insights.quota_windows(now_ts, live_quota_ctx, history)
-    if scan_diag.get("enum_steps") is not None and scan_diag.get("enum_to_model") is not None:
-        _apply_windows_to_steps(
-            scan_diag["step_stats"], scan_diag["enum_steps"], scan_diag["enum_to_model"], windows, now_ts
-        )
 
     stats_all = agg(calls)
     # Keep historical CSV fields comparable. Dashboard periods come from reset times.
@@ -1852,6 +1847,7 @@ def refresh():
 
     act_entries = [(ds, st) for ds, st in stats_cal_entries if st["calls"] > 0]
     cal_costs = [st["cost"] for _, st in stats_cal_entries] or [0.0]
+    act_costs = [st["cost"] for _, st in act_entries]
     # Peak always checks all_cal_entries so a record-breaking day shows immediately
     peak_entry = max(all_cal_entries, key=lambda x: x[1]["cost"]) if all_cal_entries else (today_str, agg([]))
 
@@ -1861,6 +1857,7 @@ def refresh():
         "today_excluded": today_excluded,
         "mean_cal_usd": statistics.mean(cal_costs),
         "med_cal_usd": statistics.median(cal_costs),
+        "med_active_usd": statistics.median(act_costs) if act_costs else 0.0,
         "peak_day": peak_entry[0][5:],
         "peak_usd": peak_entry[1]["cost"],
     }

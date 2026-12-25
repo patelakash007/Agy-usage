@@ -227,14 +227,16 @@ def receipt(d, fx):
     return "".join(out)
 
 
-def rhythm(by_day, today):
+def rhythm(by_day, today, today_excluded=None):
     all_days = [(date.fromisoformat(k), v["cost"], v["calls"]) for k, v in sorted(by_day.items())
                 if k <= today.isoformat()]
     active_all = [r for r in all_days if r[2]]
     if not active_all:
         return ""
-    complete = [r for r in all_days if r[0] < today]
-    active_done = [r for r in complete if r[2]]
+    if today_excluded is False:
+        active_typical = active_all
+    else:
+        active_typical = [r for r in all_days if r[0] < today and r[2]]
     # Streaks across calendar days through today
     longest = cur = 0
     for _, _, n in all_days:
@@ -257,8 +259,8 @@ def rhythm(by_day, today):
         (f"{streak}d", "Current streak"),
         (f"{longest}d", "Longest streak"),
     )
-    if active_done:
-        body += line("Typical active day", amount(median(x[1] for x in active_done)))
+    if active_typical:
+        body += line("Typical active day", amount(median(x[1] for x in active_typical)))
     peak_row = max(active_all, key=lambda x: x[1])
     body += line("Most expensive day", f"{peak_row[0]:%d %b %Y} · {amount(peak_row[1])} · {peak_row[2]:,} calls")
 
@@ -320,13 +322,21 @@ def profiles(d, data):
         before, now = p["samples"]
         if p["comparison"] and now:
             old, new = p["comparison"]
-            body += '<h4>Does it feel different today?</h4>'
-            body += note(f'Yesterday → today · {before:,} → {now:,} calls by this time. Work can differ.')
-            body += '<p class="take">' + escape(model_story(old, new)) + '</p>'
-            for k, v in new.items():
-                if v is not None or old[k] is not None:
-                    unit = "First token" if k == "Message time" else k
-                    body += line(k, metric(unit, old[k]) + " → " + metric(unit, v))
+            if before:
+                body += '<h4>Does it feel different today?</h4>'
+                body += note(f'Yesterday → today · {before:,} → {now:,} calls by this time. Work can differ.')
+                body += '<p class="take">' + escape(model_story(old, new)) + '</p>'
+                for k, v in new.items():
+                    if v is not None or old[k] is not None:
+                        unit = "First token" if k == "Message time" else k
+                        body += line(k, metric(unit, old[k]) + " → " + metric(unit, v))
+            else:
+                body += '<h4>Today so far</h4>'
+                body += note(f'{now:,} calls today · no calls yesterday by this time.')
+                for k, v in new.items():
+                    if v is not None:
+                        unit = "First token" if k == "Message time" else k
+                        body += line(k, metric(unit, v))
             body += note("Message measures use linked, single-model requests. Other rows describe individual calls.")
         else:
             body += note("No timed calls today." if not now else "Daily comparison paused for incomplete history.")

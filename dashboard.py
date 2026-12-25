@@ -6,31 +6,17 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PRODUCT = "Antigravity"
-ANCHORS = ("overview", "quota", "value", "activity", "models", "changes", "advanced")
+ANCHORS = ("overview", "quota", "value", "activity", "models", "changes")
 TAB_IDS = ("t-overview", "t-quota", "t-value", "t-activity", "t-models", "t-changes")
 NAV_LABELS = ("Home", "Quota", "Value", "Usage", "Models", "Changes")
 
 ICONS = {
     "Home": "M3 10L12 2L21 10V21H15V14H9V21H3Z",
     "Quota": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
-    "Usage": "M2 12h5l3-9 4 18 3-9h5",
     "Value": "M3 6h18v14H3zM3 6l15-3v3M21 11h-6v4h6M17 13h.1",
-    "Activity": "M2 12h5l3-9 4 18 3-9h5",
-    "Changes": "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM15 15l6 6M6 11l3-3 2 2 3-3",
-    "Overview": "M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01",
+    "Usage": "M2 12h5l3-9 4 18 3-9h5",
     "Models": "M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5",
-    "Performance": "M13 2 3 14h7l-1 8 10-12h-7l1-8Z",
-    "Limits": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
-    "Cache": "M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3ZM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
-    "Speed": "M13 2 3 14h7l-1 8 10-12h-7l1-8Z",
-    "Tools": "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z",
-    "Pace": "M4 19h16M7 15v-4M12 15V7M17 15v-6",
-    "Clock": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",
-    "Chat": "M4 5h16v11H8l-4 4V5Z",
-    "Check": "M20 6 9 17l-5-5",
-    "Shield": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
-    "Target": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 12h.01",
-    "Sliders": "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6",
+    "Changes": "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM15 15l6 6M6 11l3-3 2 2 3-3",
 }
 
 SWATCHES = ("var(--blue)", "var(--lav)", "var(--mint)", "var(--amber)", "var(--pink)")
@@ -50,11 +36,8 @@ CHART_DEFS = (
     + _hatch_pattern("hatch-blue", "var(--blue)", "var(--border-ink)", ".18", "45")
     + _hatch_pattern("hatch-mint", "var(--mint)", "var(--border-ink)", ".18", "45")
     + _hatch_pattern("hatch-amber", "var(--amber)", "var(--border-ink)", ".20", "-45")
-    + _hatch_pattern("hatch-lav", "var(--lav)", "var(--border-ink)", ".18", "45")
     + _hatch_pattern("hatch-coral", "var(--primary)", "var(--border-ink)", ".20", "-45")
-    + _hatch_pattern("hatch-prior", "var(--bar-prior)", "var(--border-ink)", ".22", "-45")
     + _hatch_pattern("hatch-empty", "var(--wash)", "var(--border-ink)", ".14", "45")
-    + _hatch_pattern("area-blue", "var(--tint-blue)", "var(--blue)", ".38", "45")
     + "</defs></svg>"
 )
 
@@ -135,10 +118,7 @@ def header(plan, updated, metadata):
 
 
 def heading(anchor, title):
-    if anchor == "advanced":
-        badge = "ADV"
-    else:
-        badge = f"{ANCHORS.index(anchor) + 1:02d}"
+    badge = f"{ANCHORS.index(anchor) + 1:02d}"
     return f'<section id="{anchor}"><h2><span class="index">{badge}</span>{escape(title)}</h2>'
 
 
@@ -466,10 +446,13 @@ def usage_view(day_items, daily_stats, spikes, week_viz, week_explain, ordered_d
             f'<p class="kpi-sub" style="margin-top:10px">Need at least 5 active days to detect unusual spending spikes ({n_act} active so far).</p>'
         )
 
+    med_active = daily_stats.get("med_active_usd")
+    typ_lbl = (f'Typical active ${med_active:.2f}/d' if med_active is not None
+               else f'Typical ${daily_stats["med_cal_usd"]:.2f}/d')
     daily_card = (
         '<div class="card">'
         '<div class="row-between"><strong>Daily consumption &amp; spikes</strong>'
-        f'<span class="pill pill-sun">Typical ${daily_stats["med_cal_usd"]:.2f}/d · Avg ${daily_stats["mean_cal_usd"]:.2f}/d</span></div>'
+        f'<span class="pill pill-sun">{typ_lbl} · Cal avg ${daily_stats["mean_cal_usd"]:.2f}/d</span></div>'
         f'<div class="kpi-sub">Chart shows {chart_label}{partial_sub} · {daily_stats["active_days"]} active / {daily_stats["rest_days"]} rest days · peak ${daily_stats["peak_usd"]:.2f} ({escape(daily_stats["peak_day"])})</div>'
         f"{chart_html}{spike_block}</div>"
     )

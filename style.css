@@ -6,7 +6,6 @@
   --bg: light-dark(#fff7e2, #151411);
   --dot: light-dark(rgba(20, 20, 18, .11), rgba(250, 244, 228, .09));
   --surface: light-dark(#fffdf6, #201e1a);
-  --paper: light-dark(#fffdf6, #201e1a);
   --well: light-dark(#f6eed9, #2a2721);
   --wash: light-dark(#ece3cc, #353129);
 
@@ -15,7 +14,6 @@
   --border-ink: light-dark(#141412, #dfd5be);
   --shadow-ink: light-dark(#141412, #070605);
   --muted: light-dark(#4e4b43, #bfb6a3);
-  --subtle: light-dark(#6c675d, #989080);
   --line: light-dark(rgba(20, 20, 18, .16), rgba(250, 244, 228, .16));
   --line-strong: light-dark(rgba(20, 20, 18, .32), rgba(250, 244, 228, .30));
 
@@ -49,7 +47,6 @@
   --tint-blue: light-dark(#d8f0ff, #163042);
   --tint-mint: light-dark(#cef7e5, #143628);
   --tint-sun: light-dark(#fff2a6, #3c3413);
-  --tint-amber: light-dark(#fff2a6, #3c3413);
   --tint-lav: light-dark(#eae3ff, #2a2244);
   --tint-coral: light-dark(#ffdbd1, #422019);
   --tint-pink: light-dark(#ffe0f0, #3d1d2e);
@@ -66,11 +63,8 @@
   --ink-on-marker: #141412;
 
   --bar-prior: light-dark(#c5bca7, #615b4e);
-  --bar-cur: var(--blue);
   --nav-bg: light-dark(rgba(255, 247, 226, .92), rgba(21, 20, 17, .92));
   --rail-bg: light-dark(#fffdf6, #201e1a);
-  --tab-active-bg: var(--sun);
-  --tab-active-ink: #141412;
 
   --mono: ui-monospace, "SFMono-Regular", "Roboto Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -272,7 +266,7 @@ nav.tabs{
 }
 .tabs-rail{
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
   padding: 6px;
   background: var(--rail-bg);
@@ -424,7 +418,7 @@ section > .banner,
 /* Colorful 4-Tile KPI Strip */
 
 /* Open Status Banner (zero collapsibles) */
-#overview .banner{
+#quota .banner{
   padding: 12px 15px;
   border-radius: var(--r-alt);
   box-shadow: var(--sh-sm);
@@ -899,7 +893,6 @@ code{
   /* Keep every destination visible, including the selected tab. */
   nav.tabs{ padding: 5px 0 8px; }
   .tabs-rail{
-    grid-template-columns: 1.2fr .92fr 1fr 1fr 1.16fr;
     gap: 3px;
     padding: 4px;
   }
@@ -915,7 +908,6 @@ code{
   .card{ padding: 14px; }
 }
 @media (max-width: 480px) {
-  .tabs-rail{ grid-template-columns: 1.22fr .85fr 1fr .94fr 1.14fr; }
   header.hero{ padding: 11px 12px; gap: 9px 10px; }
   header.hero::before{ width: 52px; height: 12px; top: -7px; left: 16px; }
   .hero-art{ width: 46px; height: 46px; }
@@ -934,7 +926,6 @@ code{
     color-scheme: light;
     --bg: #ffffff;
     --surface: #ffffff;
-    --paper: #ffffff;
     --well: #f8f6f0;
     --wash: #eeeae0;
     --ink: #141412;

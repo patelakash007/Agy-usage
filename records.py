@@ -351,6 +351,20 @@ def detect_bonus_refill(before, after, pool, cap_5h, cap_wk):
         live_w_used = (1.0 - cw) * cap_wk
         shortfall = live_5_used - live_w_drop
         prior_used = (1.0 - pw) * cap_wk
+        # Guard against a 5h-only limit cut: if phone spend matches the weekly drop
+        # while only the 5h meter dropped much faster, that's a 5h nerf, not a refill.
+        if (before.get("rate_id") or "") == (after.get("rate_id") or ""):
+            try:
+                p_loc = before.get("lifetime_" + pool + "_usd")
+                c_loc = after.get("lifetime_" + pool + "_usd")
+                if p_loc not in (None, "") and c_loc not in (None, ""):
+                    delta_loc = float(c_loc) - float(p_loc)
+                    if (delta_loc > 0
+                            and live_5_used > delta_loc * 1.15 + 0.05
+                            and abs(live_w_drop - delta_loc) <= max(0.08, 0.08 * delta_loc)):
+                        return None
+            except (TypeError, ValueError):
+                pass
         min_gap = max(0.10, 0.002 * cap_wk)
         if shortfall >= min_gap and prior_used >= min_gap:
             full_reset = abs(live_w_used - live_5_used) <= max(0.05, 0.08 * live_5_used)
@@ -384,6 +398,12 @@ def bonus_resets(history, caps=None):
     return found
 
 
+def _fmt_signed_pct(val):
+    if abs(val) < 0.0005:
+        return "0.0%"
+    return f"{val:+.1%}"
+
+
 def baseline_comparison(points, caps, since=BASELINE_DATE):
     """Compare observed caps before `since` (baseline) against checks on/after `since`."""
     if not since:
@@ -410,26 +430,27 @@ def baseline_comparison(points, caps, since=BASELINE_DATE):
             low_w = diff_wk <= -0.08
             high_5 = diff_5h >= 0.08
             high_w = diff_wk >= 0.08
+            d5_s, dw_s = _fmt_signed_pct(diff_5h), _fmt_signed_pct(diff_wk)
             if low_5 and low_w:
                 status, level = "Possible nerf", "warn"
-                verdict = f"Both limits dropped vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+                verdict = f"Both limits dropped vs baseline ({d5_s} 5h, {dw_s} weekly)."
             elif high_5 and high_w:
                 status, level = "Possible buff", "ok"
-                verdict = f"Both limits increased vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+                verdict = f"Both limits increased vs baseline ({d5_s} 5h, {dw_s} weekly)."
             elif (low_5 and high_w) or (high_5 and low_w):
                 status, level = "Ratio shifted", "info"
-                verdict = f"5h ({diff_5h:+.1%}) and weekly ({diff_wk:+.1%}) moved in opposite directions vs baseline."
+                verdict = f"5h ({d5_s}) and weekly ({dw_s}) moved in opposite directions vs baseline."
             elif low_5 or low_w:
                 status, level = "Possible nerf", "warn"
                 which = "5-hour" if low_5 else "Weekly"
-                verdict = f"{which} limit dropped vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+                verdict = f"{which} limit dropped vs baseline ({d5_s} 5h, {dw_s} weekly)."
             elif high_5 or high_w:
                 status, level = "Possible buff", "ok"
                 which = "5-hour" if high_5 else "Weekly"
-                verdict = f"{which} limit increased vs baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+                verdict = f"{which} limit increased vs baseline ({d5_s} 5h, {dw_s} weekly)."
             else:
                 status, level = "Holding steady", "ok"
-                verdict = f"Holding steady vs your pre-{since} baseline ({diff_5h:+.1%} 5h, {diff_wk:+.1%} weekly)."
+                verdict = f"Holding steady vs your pre-{since} baseline ({d5_s} 5h, {dw_s} weekly)."
 
         base_rates = {p.get("rate_id") for p in before if p.get("rate_id")}
         cur_rates = {p.get("rate_id") for p in after if p.get("rate_id")}
@@ -498,7 +519,16 @@ def repeated_shifts(points, caps, rate_id=None):
     """Detect only repeated same-direction shifts (2+ consecutive comparable intervals)."""
     repeated = {}
     for pool in ("gemini", "3p"):
-        samples = [p for p in points if p["pool"] == pool and (not rate_id or p["rate_id"] == rate_id)]
+        pool_pts = [p for p in points if p["pool"] == pool]
+        if rate_id:
+            samples = [p for p in pool_pts if p["rate_id"] == rate_id]
+            if not samples and pool_pts:
+                # If a fresh price-table update has zero checks yet, keep watching
+                # the most recent rate set instead of silently hiding an active streak.
+                latest_rid = pool_pts[-1]["rate_id"]
+                samples = [p for p in pool_pts if p["rate_id"] == latest_rid]
+        else:
+            samples = pool_pts
         if len(samples) < 2:
             continue
         dirs = [_point_direction(p, caps) for p in samples]
@@ -562,8 +592,9 @@ def limit_stability(points, caps, rate_id=None):
             status = "Repeated shift"
             level = "warn"
             confidence = "High" if streak[1] >= 3 else "Medium"
+            prior_note = " (from the previous price set; no checks at current prices yet)" if (rate_id and n_cur == 0) else ""
             summary = (
-                f"{streak[1]} consecutive checks implied {direction_word} limits than reference "
+                f"{streak[1]} consecutive checks implied {direction_word} limits than reference{prior_note} "
                 f"(latest ~${streak[2]['cap_5h']:.2f}/5h · ~${streak[2]['cap_weekly']:.2f}/wk)."
             )
             action = "Verify with a phone-only session (no Cloud Agents) before updating reference caps."
@@ -947,7 +978,7 @@ def findings(stamp, version, quota, stats, rolling, start, history, changes, poi
         lines.append("")
 
     if model_lines:
-        lines.append("### Will my usual pace fit each model?")
+        lines.append("### Most-used models")
         lines.append("")
         lines.extend("- " + m for m in model_lines)
         lines.append("")

@@ -200,62 +200,6 @@ def max_count(calls, seconds):
     return peak
 
 
-def workload_models(calls, days, caps, by_model, recent, now):
-    """Structured per-model workload suitability & quota impact (same math as workload())."""
-    five, seven = max_count(calls, 18000), max_count(calls, WEEK)
-    counts = [s["calls"] for d, s in sorted(days.items())[:-1]]
-    active = [n for n in counts if n]
-    normal = statistics.median(active) if active else 0
-    typical = statistics.mean(counts) * 7 if counts else 0
-    busy = max((s["calls"] for s in days.values()), default=0)
-    full_week = bool(calls and calls[0]["ts"] <= now - WEEK)
-    by_name = {}
-    top = []
-    for name, s in by_model:
-        price = per(s, "cost")
-        if price <= 0:
-            continue
-        short, week = caps[s["pool"] + "_5h"], caps[s["pool"] + "_weekly"]
-        if short <= 0 or week <= 0:
-            continue
-        burst, peak = price * five / short, price * seven / week
-        last, usual = price * len(recent) / week, price * typical / week
-        if not s["known_price"]:
-            verdict = "Estimated rate"
-        elif s["calls"] < 10 or not full_week:
-            verdict = "Limited sample"
-        elif last > 1 or usual > 1:
-            verdict = "Weekly pace exceeds limit"
-        elif max(burst, peak) > 1:
-            verdict = "Heavy sessions can exceed limits"
-        elif max(burst, peak, usual) >= .85:
-            verdict = "Fits with little room"
-        else:
-            verdict = "Fits comfortably"
-        entry = dict(
-            model=name,
-            pool=s["pool"],
-            calls=s["calls"],
-            cost=s["cost"],
-            avg_cost=price,
-            known_price=s["known_price"],
-            verdict=verdict,
-            last_wk=last if full_week else None,
-            peak_5h=burst,
-            peak_7d=peak,
-            usual_wk=usual if counts else None,
-            calls_5h=int(short / price),
-            calls_wk=int(week / price),
-            typ_day_usd=normal * price if active else None,
-            busy_day_usd=busy * price,
-        )
-        by_name[name] = entry
-        if s["known_price"] and s["calls"] >= 10 and full_week:
-            top.append(entry)
-    top.sort(key=lambda e: (-e["calls"], -e["cost"]))
-    return dict(full_week=full_week, five=five, seven=seven, busy=busy, by_name=by_name, top=top[:4])
-
-
 def workload(calls, days, caps, by_model, recent, now):
     five, seven = max_count(calls, 18000), max_count(calls, WEEK)
     counts = [s["calls"] for d, s in sorted(days.items())[:-1]]
@@ -1444,7 +1388,7 @@ def spending_spikes(days, calls, daily_budget=None, today_excluded=False):
     calls_by_day = defaultdict(list)
     if flagged_days:
         for c in calls:
-            if c.get("ts"):
+            if c.get("timed") and c.get("ts"):
                 ts = c["ts"] / 1000.0 if c["ts"] > 1e12 else float(c["ts"])
                 day_k = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone().strftime("%Y-%m-%d")
                 if day_k in flagged_days:

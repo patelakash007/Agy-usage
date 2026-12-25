@@ -317,3 +317,39 @@ class DailyTests(unittest.TestCase):
         css = (Path(__file__).resolve().parent / "style.css").read_text()
         self.assertIn(".heat-1{ background:light-dark(", css)
         self.assertNotIn("#theme-flip:checked ~ .page .heat-1", css)
+
+    def test_plan_comparison_aligns_midday_start_and_rest_day_models(self):
+        # 1. Mid-day start_time on newer plan clips Day 1 of older plan to the same clock time.
+        now = datetime(2026, 12, 10, 18, 0).timestamp()
+        older = dict(start=date(2026, 11, 10), through=date(2026, 12, 9),
+                     recorded_from=date(2026, 11, 10), start_time="")
+        newer = dict(start=date(2026, 12, 10), through=date(2026, 12, 10),
+                     recorded_from=date(2026, 12, 10), start_time="10:00",
+                     lo=datetime(2026, 12, 10, 10, 0).timestamp())
+        calls = [
+            call(datetime(2026, 11, 10, 8, 0).timestamp(), 1),   # before 10:00 -> excluded
+            call(datetime(2026, 11, 10, 14, 0).timestamp(), 2),  # after 10:00 -> included
+            call(datetime(2026, 12, 10, 14, 0).timestamp(), 3),  # after 10:00 -> included
+        ]
+        res = daily.compare_plans(older, newer, calls, [], now, tracker.agg)
+        self.assertEqual([s["stats"]["calls"] for s in res["samples"]], [1, 1])
+
+        # 2. Typical active day matches spikes/daily_stats when today_excluded=False.
+        by_day = {
+            "2026-12-23": dict(cost=10.0, calls=50),
+            "2026-12-24": dict(cost=0.0, calls=0),
+            "2026-12-25": dict(cost=20.0, calls=100),
+        }
+        self.assertIn("$10.00", answers.rhythm(by_day, date(2026, 12, 25), today_excluded=True))
+        self.assertIn("$15.00", answers.rhythm(by_day, date(2026, 12, 25), today_excluded=False))
+
+        # 3. Models tab shows "Today so far" without "— →" dashes when yesterday had 0 calls.
+        rest_now = datetime(2026, 12, 5, 18, 0).timestamp()
+        today_calls = [call(rest_now - 60, 1), call(rest_now, 2)]
+        name = today_calls[0]["model"]
+        data = dict(history_ok=True, profiles={name: dict(n=2, values={})}, active=Counter({name: 2}))
+        direct = observations.prepare(today_calls, ())
+        d = daily.build(today_calls, (), rest_now, tracker.agg, tracker.CAPS, data, direct)
+        html = answers.profiles(d, data)
+        self.assertIn("Today so far", html)
+        self.assertNotIn("— →", html)

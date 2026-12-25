@@ -248,13 +248,21 @@ def compare_plans(older, newer, calls, steps, now, agg):
         return None
     local = datetime.fromtimestamp(now)
     ongoing = newer["start"] + timedelta(days=last) == local.date()
+    start_clock = time.min
+    if first == 0:
+        for plan in plans:
+            if plan.get("start_time"):
+                h, m = map(int, plan["start_time"].split(":"))
+                start_clock = max(start_clock, time(h, m))
     samples = []
     for plan in plans:
         start = plan["start"] + timedelta(days=first)
         end = plan["start"] + timedelta(days=last)
         stop = local.time() if ongoing else datetime.max.time()
-        lo = max(datetime.combine(start, datetime.min.time()).timestamp(), plan.get("lo", float("-inf")))
+        lo = max(datetime.combine(start, start_clock).timestamp(), plan.get("lo", float("-inf")))
         hi = min(datetime.combine(end, stop).timestamp(), plan.get("hi", float("inf")))
+        if lo > hi:
+            return None
         batch = [c for c in calls if lo <= c["ts"] <= hi]
         tools = [e for e in steps if lo <= e["ts"] <= hi and e["kind"] == 132]
         groups = defaultdict(list)
