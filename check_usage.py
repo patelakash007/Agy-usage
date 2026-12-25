@@ -10,6 +10,8 @@ Antigravity CLI (Google AI Pro) Usage & Quota Tracker
 Usage:
   python3 ~/Agy-usage/check_usage.py
   python3 ~/Agy-usage/check_usage.py --no-log
+  python3 ~/Agy-usage/check_usage.py --no-cache
+  python3 ~/Agy-usage/check_usage.py --baseline 2026-12-25
   python3 ~/Agy-usage/check_usage.py --changelog
   python3 ~/Agy-usage/check_usage.py --paid-inr 489
 """

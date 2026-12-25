@@ -168,7 +168,7 @@ for raw in head.splitlines():
     echo "Update: agy-watch refresh · Charts: agy-watch open"
     ;;
   help|--help|-h)
-    echo "agy-watch [status | refresh [--no-log] [--changelog] [--paid-inr N] [--total-paid-inr N] [--inr-per-usd N] | publish [--preview-if-incomplete] | open]"
+    echo "agy-watch [status | refresh [--no-log] [--no-cache] [--baseline DATE] [--changelog] [--paid-inr N] [--total-paid-inr N] [--inr-per-usd N] | publish [--preview-if-incomplete] | open]"
     ;;
   *)
     echo "Use agy-watch --help." >&2

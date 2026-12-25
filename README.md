@@ -4,7 +4,7 @@ A simple, private, offline-first usage and quota dashboard for **Antigravity CLI
 
 - **Will my quota last?** See your live 5-hour and weekly limits, exact reset times, pace forecasts, and safe daily budgets.
 - **Am I getting my money's worth?** Compare your real usage against public API list prices (and optionally what you paid in INR) and see how many messages, calls, and chats fit in a quota.
-- **Where is my budget going?** See what happens after you send a message — fresh input, prompt caching savings, hidden thinking, replies, tools, and helper agents.
+- **Where is my budget going?** See what happens after you send a message — fresh input, prompt caching (compared against your own overall average), hidden thinking, replies, tools, and helper agents.
 - **Did anything change?** Track weekly shifts, CLI updates, model behavior, and quota limits over time.
 
 Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 clean tabs: **Home**, **Quota**, **Value**, **Usage**, **Models**, **Changes**, pure-CSS light/dark toggle, crisp inline SVG charts, GitHub-style activity calendar, zero JavaScript, zero tables, zero collapsibles).
@@ -61,11 +61,11 @@ Optional refresh flags:
 ## What the Dashboard Shows
 
 1. **Home** — What needs attention, how much quota remains, and how today compares with yesterday at the same time.
-2. **Quota** — Separate 5-hour and weekly forecasts, reset times, budgets, historical limits and their ratio. If the CLI returns only some meters, the report shows those readings and pauses forecasts, logging of quota readings and publication.
-3. **Value** — API-equivalent receipts, input reuse after breaks and switches, and how token shares compare with costs.
-4. **Usage** — Select Day, 5-hour quota, Weekly quota, Month or Plan, and Lifetime. Compare calls, messages, tools, tokens and costs. See the busiest and quietest days in your records.
+2. **Quota** — Separate 5-hour and weekly forecasts, reset times, budgets, historical limits and their ratio, same-reset-time bonus refills, and buff/nerf checks against your baseline. If the CLI returns only some meters, the report shows those readings and pauses forecasts, logging of quota readings and publication.
+3. **Value** — API-equivalent receipts, recent caching compared against your own overall average, input reuse after breaks and switches, and how token shares compare with costs.
+4. **Usage** — Select Day, 5-hour quota, Weekly quota, Month or Plan, and Lifetime. Compare calls, messages, tools, tokens and costs, view your GitHub-style activity calendar and streaks, and see the busiest and quietest days in your records.
 5. **Models** — The top three by active weekly calls, with lifetime rankings filling gaps. Compare daily speed, wait time, reasoning, reply length, cache reuse, tool mix and how your workload fits each model.
-6. **Changes** — Compare similar work across weekly quotas, see CLI updates, and review experiment and allowance changes.
+6. **Changes** — Compare similar work across weekly quotas, see CLI updates, and review allowance and bonus-refill changes.
 
 Detailed logs and raw history stay cleanly in `history.csv`, `daily_history.csv`, `cap_history.csv`, `FINDINGS.md`, and `archive/` for deeper checks without cluttering the phone dashboard.
 
@@ -84,7 +84,7 @@ Detailed logs and raw history stay cleanly in `history.csv`, `daily_history.csv`
 
 Home explains the biggest contributors to the change in API value since yesterday at the same local time. The two largest effects can offset each other. The full change also includes call count, model mix, input size, cache reuse, reasoning and replies.
 
-Models has separate controls for Today, Trends, Tools and Capacity when data is available. A slower generation rate can coexist with a similar total time per message. The report measures these separately. All and print show every model panel.
+Models has separate controls for Today, Trends, Tools and Capacity when data is available. A slower generation rate can coexist with a similar total time per message. The report measures these separately. Printing shows every model panel.
 
 ## Private subscription history
 
@@ -110,8 +110,8 @@ Potential value scales each pool’s historical weekly reference by the number o
 
 ## Project Layout
 
-- `check_usage.py` — Local Antigravity SQLite scanner, `agy usage --json` reader, and report orchestrator.
-- `records.py` — Safe CSV persistence, comparable quota checks, Cloud Agent guard, and `FINDINGS.md` generator.
+- `check_usage.py` — Local Antigravity SQLite scanner (with incremental per-DB cache in `archive/scan_cache.json`), parallel `agy usage --json` reader, and report orchestrator.
+- `records.py` — Safe CSV persistence, comparable quota checks, bonus-refill and baseline buff/nerf detection, Cloud Agent guard, and `FINDINGS.md` generator.
 - `insights.py` — Quota forecasts, safe daily budgets, spending drivers, model comparisons, and cache analytics.
 - `daily.py`, `answers.py` — Daily comparisons, model trends, tool shares, workload estimates and subscription receipts.
 - `observations.py` — Message linking, workload matching, experiment/version tracking, and change history (`archive/changes.json`).
@@ -119,7 +119,7 @@ Potential value scales each pool’s historical weekly reference by the number o
 - `agy-watch` — Cross-platform CLI wrapper.
 - `test_check_usage.py`, `test_records.py`, `test_observations.py`, `test_daily.py` — Offline unit & regression test suite, including a fake-database scan of the real Antigravity schema.
 - `AGENTS.md` — Playbook for AI assistants working on this repo.
-- `index.html`, `examples/` — Public sample dashboard, findings, and CSVs (hosted on GitHub Pages).
+- `index.html`, `examples/` — Single live GitHub Pages dashboard (`index.html`) plus sanitized public findings and CSVs (`examples/`).
 
 ---
 
