@@ -1,48 +1,1869 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f4f1e8">
-<title>AGY-usage · Your AI, made understandable</title>
-<style>
-:root{--paper:#f4f1e8;--card:#fffdf7;--ink:#18221f;--muted:#68736c;--green:#b9f27c;--line:#d9ded4}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{width:min(760px,100%)}.mark{width:48px;height:48px;display:grid;place-items:center;background:var(--green);border:2px solid var(--ink);border-radius:14px;box-shadow:3px 3px 0 var(--ink);font-size:25px}
-.kicker{margin:24px 0 8px;color:var(--muted);font-size:11px;font-weight:850;letter-spacing:.14em;text-transform:uppercase}
-h1{font-size:clamp(36px,8vw,64px);line-height:.98;letter-spacing:-.065em;margin:0;max-width:700px}
-.intro{color:var(--muted);max-width:580px;margin:16px 0 26px}
-.cards{display:grid;grid-template-columns:1.25fr .75fr;gap:13px}
-a{color:inherit;text-decoration:none}.card{display:block;background:var(--card);border:1.5px solid var(--ink);border-radius:19px;padding:22px;transition:transform .15s ease,box-shadow .15s ease}.card:hover{transform:translate(-2px,-2px);box-shadow:4px 4px 0 var(--ink)}
-.primary{background:var(--green);box-shadow:3px 3px 0 var(--ink)}.card small{display:block;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.primary small{color:#415638}
-h2{font-size:22px;letter-spacing:-.04em;margin:9px 0 6px}.card p{font-size:13px;color:var(--muted);margin:0}.primary p{color:#3e5134}
-.arrow{display:inline-block;margin-top:18px;font-size:12px;font-weight:900}
-footer{margin-top:25px;color:var(--muted);font-size:11px}
-@media(max-width:580px){.cards{grid-template-columns:1fr}.card{padding:19px}body{padding:19px}}
-@media(prefers-reduced-motion:reduce){.card{transition:none}}
-</style>
-</head>
-<body>
-<main>
- <div class="mark" aria-hidden="true">✳</div>
- <p class="kicker">AGY-usage · Personal AI intelligence ledger</p>
- <h1>Your AI usage,<br>made understandable.</h1>
- <p class="intro">Choose the view that helps you. Start with the plain-English story, or open the original detailed report for deeper technical analysis.</p>
- <div class="cards">
-  <a class="card primary" href="dashboard-v2.html">
-   <small>Recommended · Simple view</small>
-   <h2>Personal AI Intelligence Dashboard</h2>
-   <p>Understand your usage, subscription value estimates, caching, models, quota history and the data you should protect.</p>
-   <span class="arrow">OPEN THE NEW DASHBOARD →</span>
-  </a>
-  <a class="card" href="examples/report.html">
-   <small>Detailed view</small>
-   <h2>Original Usage Report</h2>
-   <p>Explore the original analytical dashboard with its deeper charts, diagnostics and advanced breakdowns.</p>
-   <span class="arrow">OPEN THE ORIGINAL REPORT →</span>
-  </a>
- </div>
- <footer>Sample data is historical. API values and cache differences are estimates, not actual provider costs or cash savings. No prompts or response text are displayed.</footer>
+<title>Antigravity — Usage Report</title>
+
+<style>/* Offline Color Sketchbook × Neobrutalism UI (zero JS, zero tables, zero collapsibles). */
+:root {
+  color-scheme: light dark;
+
+  /* Warm Sketchbook Paper (light) ↔ Chalkboard Slate (dark) */
+  --bg: light-dark(#fff7e2, #151411);
+  --dot: light-dark(rgba(20, 20, 18, .11), rgba(250, 244, 228, .09));
+  --surface: light-dark(#fffdf6, #201e1a);
+  --paper: light-dark(#fffdf6, #201e1a);
+  --well: light-dark(#f6eed9, #2a2721);
+  --wash: light-dark(#ece3cc, #353129);
+
+  /* Ink, Chalk & Neobrutalist Borders */
+  --ink: light-dark(#141412, #faf4e6);
+  --border-ink: light-dark(#141412, #dfd5be);
+  --shadow-ink: light-dark(#141412, #070605);
+  --muted: light-dark(#4e4b43, #bfb6a3);
+  --subtle: light-dark(#6c675d, #989080);
+  --line: light-dark(rgba(20, 20, 18, .16), rgba(250, 244, 228, .16));
+  --line-strong: light-dark(rgba(20, 20, 18, .32), rgba(250, 244, 228, .30));
+
+  /* Bold Hard Offset Shadows (zero blurry SaaS drop shadows) */
+  --bw: 2.5px;
+  --sh-card: 4px 4px 0 var(--shadow-ink);
+  --sh-sm: 3px 3px 0 var(--shadow-ink);
+  --sh-xs: 2px 2px 0 var(--shadow-ink);
+
+  /* Slightly hand-cut sketchbook radii */
+  --r-sketch: 16px 20px 15px 19px / 18px 15px 20px 16px;
+  --r-alt: 19px 15px 18px 14px / 15px 19px 14px 18px;
+  --r-sm: 11px 13px 10px 12px / 12px 10px 13px 11px;
+  --r-pill: 999px;
+  --gutter: clamp(12px, 3.2vw, 24px);
+
+  /* Vibrant Marker Palette (harmonized with mascot.svg!) */
+  --primary: light-dark(#ff6f51, #ff7e63);
+  --accent: light-dark(#4eb4ff, #6ec4ff);
+  --blue: light-dark(#56bbff, #6cc6ff);
+  --mint: light-dark(#32d296, #4ce0a9);
+  --green: light-dark(#24be84, #4ce0a9);
+  --amber: light-dark(#ffdf3e, #ffe252);
+  --sun: light-dark(#ffdf3e, #ffe252);
+  --lav: light-dark(#ab96ff, #b7a4ff);
+  --purple: light-dark(#9f86ff, #b7a4ff);
+  --pink: light-dark(#ff82bf, #ff96c9);
+  --red: light-dark(#ff5c47, #ff7561);
+
+  /* Highlighter Pastel Washes (high readability in both modes) */
+  --tint-blue: light-dark(#d8f0ff, #163042);
+  --tint-mint: light-dark(#cef7e5, #143628);
+  --tint-sun: light-dark(#fff2a6, #3c3413);
+  --tint-amber: light-dark(#fff2a6, #3c3413);
+  --tint-lav: light-dark(#eae3ff, #2a2244);
+  --tint-coral: light-dark(#ffdbd1, #422019);
+  --tint-pink: light-dark(#ffe0f0, #3d1d2e);
+
+  /* High-Contrast Ink Text on Paper / Dark Slate */
+  --txt-blue: light-dark(#0d5ea8, #8ddaff);
+  --txt-mint: light-dark(#096b47, #7ef2c3);
+  --txt-sun: light-dark(#7d4f00, #ffe66b);
+  --txt-lav: light-dark(#4e2fc2, #cdc0ff);
+  --txt-coral: light-dark(#a62611, #ffa18d);
+  --txt-pink: light-dark(#9c1f5f, #ffadd6);
+
+  /* Solid dark ink for text placed directly on bright marker badges */
+  --ink-on-marker: #141412;
+
+  --bar-prior: light-dark(#c5bca7, #615b4e);
+  --bar-cur: var(--blue);
+  --nav-bg: light-dark(rgba(255, 247, 226, .92), rgba(21, 20, 17, .92));
+  --rail-bg: light-dark(#fffdf6, #201e1a);
+  --tab-active-bg: var(--sun);
+  --tab-active-ink: #141412;
+
+  --mono: ui-monospace, "SFMono-Regular", "Roboto Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Pure-CSS Manual Theme Flip (zero JS) */
+#theme-flip:checked ~ .page,
+body:has(#theme-flip:checked) {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  #theme-flip:checked ~ .page,
+  body:has(#theme-flip:checked) {
+    color-scheme: light;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--bg);
+  font: 14.5px/1.48 var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+.page {
+  min-height: 100dvh;
+  color: var(--ink);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(var(--dot) 1.35px, transparent 1.35px);
+  background-size: 20px 20px;
+}
+main {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 12px var(--gutter) 52px;
+  overflow-wrap: anywhere;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+
+/* Playful Sketchbook Masthead */
+header.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: var(--bw) solid var(--border-ink);
+  border-radius: var(--r-sketch);
+  box-shadow: var(--sh-card);
+  padding: 13px 16px 14px;
+  margin-bottom: 10px;
+}
+header.hero::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 24px;
+  width: 64px;
+  height: 14px;
+  background: var(--sun);
+  border: 2px solid var(--border-ink);
+  border-radius: 3px;
+  transform: rotate(-2deg);
+  opacity: .92;
+  pointer-events: none;
+}
+.hero-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 250px;
+}
+.hero-art {
+  width: 54px;
+  height: 54px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 13px 16px 12px 15px;
+  background: var(--sun);
+  border: var(--bw) solid var(--border-ink);
+  box-shadow: var(--sh-xs);
+  padding: 4px;
+  transform: rotate(-3deg);
+}
+.hero-art svg { width: 100%; height: auto; display: block; }
+.hero-copy { min-width: 0; }
+.brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+}
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+.eyebrow, .plan, .adv-btn, .all-btn, .theme-btn, .kpi-lbl, .index, .meta, code, .stamp {
+  font-family: var(--mono);
+}
+h1, h2, h3, p, ul { margin: 0; }
+h1 {
+  font: 900 clamp(18px, 3vw, 24px)/1.12 var(--sans);
+  letter-spacing: -.03em;
+  color: var(--ink);
+  background: linear-gradient(transparent 64%, var(--sun) 64% 95%, transparent 95%);
+  padding: 0 3px;
+}
+@media (prefers-color-scheme: dark) {
+  body:not(:has(#theme-flip:checked)) h1 {
+    background: linear-gradient(transparent 64%, rgba(255, 223, 62, .35) 64% 95%, transparent 95%);
+  }
+}
+#theme-flip:checked ~ .page h1 {
+  background: linear-gradient(transparent 64%, rgba(255, 223, 62, .35) 64% 95%, transparent 95%);
+}
+@media (prefers-color-scheme: dark) {
+  #theme-flip:checked ~ .page h1 {
+    background: linear-gradient(transparent 64%, var(--sun) 64% 95%, transparent 95%);
+  }
+}
+.eyebrow { display: none; }
+.plan {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  background: var(--lav);
+  color: var(--ink-on-marker);
+  border: 2px solid var(--border-ink);
+  box-shadow: var(--sh-xs);
+  white-space: nowrap;
+  transform: rotate(1.2deg);
+}
+.adv-btn, .all-btn, .theme-btn {
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px 12px 9px 11px;
+  border: 2px solid var(--border-ink);
+  background: var(--well);
+  color: var(--ink);
+  box-shadow: var(--sh-xs);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: transform .1s ease, box-shadow .1s ease, background .12s ease;
+}
+.adv-btn { background: var(--tint-lav); }
+.theme-btn { background: var(--tint-blue); }
+.adv-btn:hover { background: var(--lav); color: var(--ink-on-marker); }
+.all-btn:hover { background: var(--tint-sun); }
+.theme-btn:hover { background: var(--tint-mint); }
+.adv-btn:active, .all-btn:active, .theme-btn:active, nav.tabs label:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--shadow-ink);
+}
+.meta {
+  color: var(--muted);
+  font-size: 11.2px;
+  line-height: 1.4;
+  margin-top: 4px;
+}
+.stamp { color: var(--ink); font-weight: 750; }
+
+/* Sticky Color-Coded Neobrutalist Tab Rail (Pure CSS) */
+nav.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 7px 0 10px;
+  background: linear-gradient(var(--nav-bg) 84%, transparent);
+}
+.tabs-rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  background: var(--rail-bg);
+  border: var(--bw) solid var(--border-ink);
+  border-radius: var(--r-alt);
+  box-shadow: var(--sh-sm);
+}
+nav.tabs label {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 9px 11px 8px 10px;
+  border: 2px solid transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  transition: transform .1s, box-shadow .1s, background .12s, color .12s;
+}
+nav.tabs label:hover {
+  color: var(--ink);
+  background: var(--well);
+  border-color: var(--line-strong);
+}
+nav.tabs svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+/* Pure-CSS Tab Switching & Per-Tab Highlighter Colors (6 core tabs + Advanced + All) */
+#t-quota:checked ~ section:not(#quota),
+#t-overview:checked ~ section:not(#overview),
+#t-activity:checked ~ section:not(#activity),
+#t-models:checked ~ section:not(#models),
+#t-value:checked ~ section:not(#value),
+#t-changes:checked ~ section:not(#changes),
+#t-advanced:checked ~ section:not(#advanced) { display: none; }
+
+#t-quota:checked ~ nav.tabs label[for="t-quota"],
+#t-overview:checked ~ nav.tabs label[for="t-overview"],
+#t-activity:checked ~ nav.tabs label[for="t-activity"],
+#t-models:checked ~ nav.tabs label[for="t-models"],
+#t-value:checked ~ nav.tabs label[for="t-value"],
+#t-changes:checked ~ nav.tabs label[for="t-changes"] {
+  color: var(--ink-on-marker);
+  border-color: var(--border-ink);
+  box-shadow: var(--sh-xs);
+}
+#t-overview:checked ~ nav.tabs label[for="t-overview"] { background: var(--mint); }
+#t-activity:checked ~ nav.tabs label[for="t-activity"] { background: var(--blue); }
+#t-models:checked ~ nav.tabs label[for="t-models"] { background: var(--lav); }
+#t-value:checked ~ nav.tabs label[for="t-value"] { background: var(--primary); }
+#t-changes:checked ~ nav.tabs label[for="t-changes"] { background: var(--sun); }
+
+#t-advanced:checked ~ header.hero .adv-btn {
+  background: var(--lav);
+  color: var(--ink-on-marker);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
+}
+#t-all:checked ~ header.hero .all-btn {
+  background: var(--sun);
+  color: var(--ink-on-marker);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--shadow-ink);
+}
+#t-quota:focus-visible ~ nav.tabs label[for="t-quota"],
+#t-overview:focus-visible ~ nav.tabs label[for="t-overview"],
+#t-activity:focus-visible ~ nav.tabs label[for="t-activity"],
+#t-models:focus-visible ~ nav.tabs label[for="t-models"],
+#t-value:focus-visible ~ nav.tabs label[for="t-value"],
+#t-changes:focus-visible ~ nav.tabs label[for="t-changes"],
+#t-advanced:focus-visible ~ header.hero .adv-btn,
+#t-all:focus-visible ~ header.hero .all-btn,
+#theme-flip:focus-visible ~ .page header.hero .theme-btn {
+  outline: 3px dashed var(--primary);
+  outline-offset: 2px;
+}
+#t-all:checked ~ section { margin-top: 32px; }
+#t-all:checked ~ section:first-of-type { margin-top: 4px; }
+
+@keyframes sketchPop {
+  from { opacity: .72; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+section { min-width: 0; margin-top: 4px; animation: none; }
+@media (prefers-reduced-motion: reduce) { section { animation: none; } }
+
+/* Hand-Inked Section Headings with Squiggle Divider */
+h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 900;
+  letter-spacing: -.03em;
+  font-size: clamp(18px, 2.8vw, 22px);
+  line-height: 1.2;
+  margin: 6px 0 13px;
+  color: var(--ink);
+}
+.index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: var(--ink-on-marker);
+  background: var(--sun);
+  border: 2px solid var(--border-ink);
+  box-shadow: var(--sh-xs);
+  border-radius: 8px 10px 7px 9px;
+  width: 31px;
+  height: 27px;
+  flex: none;
+  transform: rotate(-3deg);
+}
+section#overview .index { background: var(--mint); transform: rotate(-3deg); }
+section#activity .index { background: var(--blue); transform: rotate(2deg); }
+section#models .index { background: var(--lav); transform: rotate(-2deg); }
+section#value .index { background: var(--primary); transform: rotate(2.5deg); }
+section#changes .index { background: var(--sun); transform: rotate(-2deg); }
+section#advanced .index { background: var(--pink); width: 38px; font-size: 10px; transform: rotate(2deg); }
+
+h2::after {
+  content: "";
+  height: 8px;
+  flex: 1;
+  min-width: 24px;
+  background-color: var(--border-ink);
+  opacity: .55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 5Q6 1 12 5T24 5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") repeat-x left center;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 5Q6 1 12 5T24 5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E") repeat-x left center;
+}
+
+/* Chunky Neobrutalist Sketch Cards */
+.card, .banner {
+  background: var(--surface);
+  border: var(--bw) solid var(--border-ink);
+  border-radius: var(--r-sketch);
+  box-shadow: var(--sh-card);
+  min-width: 0;
+  padding: clamp(14px, 2.4vw, 20px);
+}
+.card:nth-of-type(even) { border-radius: var(--r-alt); }
+section > .card + .card,
+section > .card + .grid-2,
+section > .banner + .card,
+section > .banner + .grid-2,
+section > .kpi-strip + .card,
+section > .kpi-strip + .overview-grid,
+.overview-grid,
+.kpi-strip,
+section > .banner,
+.grid-2 + .card { margin-top: 14px; }
+
+.grid-2, .overview-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.grid-2 > *, .overview-grid > * { min-width: 0; }
+.overview-grid > .card:only-child { grid-column: 1 / -1; }
+
+/* Colorful 4-Tile KPI Strip */
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+}
+.kpi-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  background: var(--tile-bg, var(--tint-blue));
+  border: var(--bw) solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-sm);
+  padding: 11px 12px 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+.kpi-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.kpi-glyph {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 2px solid var(--border-ink);
+}
+.kpi-glyph svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.kpi-tile-lbl {
+  font: 800 10px/1.15 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--ink);
+}
+.kpi-tile-val {
+  font: 900 clamp(21px, 3vw, 27px)/1.08 var(--sans);
+  letter-spacing: -.035em;
+  color: var(--ink);
+  margin: 4px 0 1px;
+}
+.kpi-tile-sub {
+  font: 650 11.2px/1.3 var(--mono);
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.kpi-tile.tone-mint { --tile-bg: var(--tint-mint); }
+.kpi-tile.tone-amber { --tile-bg: var(--tint-sun); }
+.kpi-tile.tone-primary { --tile-bg: var(--tint-coral); }
+.kpi-tile.tone-blue { --tile-bg: var(--tint-blue); }
+.kpi-tile.tone-lav { --tile-bg: var(--tint-lav); }
+
+/* Open Status Banner (zero collapsibles) */
+#overview .banner, #advanced .banner {
+  padding: 12px 15px;
+  border-radius: var(--r-alt);
+  box-shadow: var(--sh-sm);
+}
+.banner-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1.28;
+}
+.banner-ok { background: var(--tint-mint); }
+.banner-warn { background: var(--tint-sun); }
+.banner-info { background: var(--tint-blue); }
+.signal {
+  display: grid;
+  place-items: center;
+  flex: none;
+  font: 900 13px/1 var(--mono);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border-ink);
+  box-shadow: 1.5px 1.5px 0 var(--shadow-ink);
+  color: var(--ink-on-marker);
+  background: var(--amber);
+}
+.banner-info .signal { background: var(--blue); }
+.banner-ok .signal { background: var(--mint); }
+.banner-warn .signal { background: var(--primary); }
+.banner-sub {
+  margin: 6px 0 0 36px;
+  font-size: 12.8px;
+  line-height: 1.42;
+  color: var(--ink);
+  opacity: .9;
+}
+.banner-notes {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 5px;
+}
+.banner-notes li {
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1.8px solid var(--border-ink);
+  border-radius: 9px;
+  padding: 5px 9px;
+}
+
+/* Overview Action Cards (Live Quota + Forecasts & Plain-English Situation Brief) */
+.overview-grid h3 {
+  font-size: clamp(15.5px, 2vw, 18px);
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+  margin: 6px 0 8px;
+}
+.overview-grid > .live-quota { background: var(--surface); border-top: 6px solid var(--mint); }
+.overview-grid > .brief-card { background: var(--surface); border-top: 6px solid var(--sun); }
+.live-quota.tone-mint { border-top-color: var(--mint); }
+.live-quota.tone-amber { border-top-color: var(--amber); }
+.live-quota.tone-primary { border-top-color: var(--primary); }
+.live-quota.tone-blue { border-top-color: var(--blue); }
+
+.forecast-box {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 2px dashed var(--line-strong);
+  display: grid;
+  gap: 5px;
+}
+.fc-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  font-size: 11.8px;
+  line-height: 1.35;
+}
+.fc-row strong { font-family: var(--mono); font-size: 11.4px; color: var(--ink); }
+.fc-note {
+  margin-top: 2px;
+  padding: 6px 9px;
+  border: 1.8px solid var(--border-ink);
+  border-radius: 9px;
+  font-size: 11.8px;
+  line-height: 1.38;
+  font-weight: 650;
+  color: var(--ink);
+}
+.fc-risk { background: var(--tint-coral); border-left: 5px solid var(--primary); }
+.fc-ok { background: var(--tint-mint); border-left: 5px solid var(--mint); }
+.fc-calm { background: var(--surface); }
+
+.brief-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 12px;
+  display: grid;
+  gap: 8px;
+}
+.brief-list li {
+  display: grid;
+  gap: 3px;
+  background: var(--well);
+  border: 1.8px solid var(--border-ink);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12.8px;
+  line-height: 1.42;
+}
+.brief-k {
+  font: 850 9.8px/1.15 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--muted);
+}
+.next-steps {
+  background: var(--tint-sun);
+  border: 2px solid var(--border-ink);
+  border-left: 6px solid var(--primary);
+  border-radius: 11px;
+  box-shadow: var(--sh-xs);
+  padding: 10px 12px;
+}
+.next-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+.next-head svg {
+  width: 15px;
+  height: 15px;
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.next-steps ul {
+  margin: 0;
+  padding-left: 17px;
+}
+.next-steps li {
+  font-size: 12.6px;
+  line-height: 1.42;
+  font-weight: 650;
+}
+
+/* Unusual Spikes & Plain-English Usage Explanations */
+.spike-list, .explain-list { display: grid; gap: 8px; margin-top: 9px; }
+.spike-row {
+  background: var(--tint-coral);
+  border: 2px solid var(--border-ink);
+  border-left: 5px solid var(--primary);
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+.explain-item {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.explain-item p { font-size: 12.8px; line-height: 1.44; }
+.explain-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+
+/* Model Trade-offs & Pricing Strip */
+.tradeoff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.tradeoff-card {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-top: 5px solid var(--mint);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 10px 12px;
+  display: grid;
+  gap: 5px;
+}
+.to-save {
+  margin-top: 3px;
+  padding: 6px 8px;
+  background: var(--tint-mint);
+  border: 1.6px solid var(--border-ink);
+  border-radius: 8px;
+  font-size: 11.6px;
+  line-height: 1.38;
+  color: var(--ink);
+}
+.mc-price {
+  margin-top: 5px;
+  font: 700 10.4px/1.3 var(--mono);
+  color: var(--muted);
+}
+.mc-price strong { color: var(--ink); }
+
+/* Limit stability cards */
+.stab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.stab-card {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-top: 5px solid var(--blue);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 11px 13px;
+  min-width: 0;
+}
+.stab-card.stab-ok { border-top-color: var(--mint); }
+.stab-card.stab-warn { border-top-color: var(--primary); background: var(--tint-coral); }
+.stab-card.stab-info { border-top-color: var(--amber); }
+.stab-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.stab-stats > div {
+  background: var(--surface);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 8px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+.stab-stats span {
+  display: block;
+  font: 750 9.4px/1.2 var(--mono);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stab-stats b {
+  display: block;
+  font: 850 11.4px/1.3 var(--mono);
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+.live-quota .pace-pool {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 10px 11px 11px;
+  margin-top: 10px;
+}
+.live-quota .pool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  font-weight: 900;
+}
+.dial-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.dial-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: var(--surface);
+  border: 2px solid var(--border-ink);
+  border-radius: 12px;
+  padding: 8px 6px 7px;
+  min-width: 0;
+}
+.dial-svg {
+  display: block;
+  width: 100%;
+  max-width: 118px;
+  height: auto;
+  font-family: var(--mono);
+}
+.dial-lbl {
+  font: 800 10.5px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--ink);
+  margin-top: 1px;
+}
+.dial-reset {
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--border-ink);
+  background: var(--well);
+  font: 700 9.8px/1.25 var(--mono);
+  color: var(--muted);
+  max-width: 100%;
+}
+
+.pace-pool {
+  border-top: 2px dashed var(--line-strong);
+  margin-top: 11px;
+  padding-top: 10px;
+}
+.pace-pool:first-of-type { margin-top: 8px; border-top: 0; padding-top: 2px; }
+
+/* Shared Typography */
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.row-between + .kpi-sub { margin-top: 5px; }
+.kpi-val {
+  font-size: clamp(22px, 3vw, 28px);
+  line-height: 1.12;
+  letter-spacing: -.035em;
+  font-weight: 900;
+  margin: 4px 0;
+}
+.unit-sm { font-size: .54em; font-weight: 800; letter-spacing: 0; color: var(--muted); }
+.kpi-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.kpi-sub, .muted-sm { font-size: 12px; color: var(--muted); line-height: 1.42; }
+p, li { font-size: 13.5px; }
+p { margin: 7px 0; }
+p:first-child, ul:first-child { margin-top: 0; }
+p:last-child, ul:last-child { margin-bottom: 0; }
+ul { padding-left: 18px; margin: 8px 0; }
+li + li { margin-top: 5px; }
+a { color: var(--txt-blue); font-weight: 700; text-underline-offset: 3px; }
+a:focus-visible { outline: 3px dashed var(--primary); outline-offset: 2px; border-radius: 5px; }
+
+/* Chunky Ink-Bordered Progress Bars, Pills & Tags */
+.bar-wrap, .stack-bar, .split-bar {
+  position: relative;
+  height: 14px;
+  overflow: hidden;
+  background: var(--wash);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-pill);
+  margin: 6px 0 10px;
+}
+.bar-cap { overflow: visible; }
+.bar-cap .bar-fill { border-radius: var(--r-pill); }
+.cap-mark {
+  position: absolute;
+  left: 83.33%;
+  top: -5px;
+  bottom: -5px;
+  width: 0;
+  border-left: 2.5px dashed var(--border-ink);
+  pointer-events: none;
+}
+.bar-fill, .stack-bar > div, .split-bar > div { height: 100%; }
+.stack-bar, .split-bar { display: flex; }
+.stack-sm { height: 11px; margin: 5px 0 8px; }
+.stack-xs { height: 8px; margin: 5px 0 6px; border-width: 1.6px; }
+.stack-bar > div + div, .split-bar > div + div { border-left: 2px solid var(--border-ink); }
+.seg-cache { background: var(--mint); }
+.seg-fresh { background: var(--blue); }
+.seg-think { background: var(--purple); }
+.seg-vis { background: var(--amber); }
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 13px;
+  font-size: 11.8px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.legend strong { color: var(--ink); font-weight: 850; }
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1.5px solid var(--border-ink);
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2.5px 9px;
+  border-radius: var(--r-pill);
+  font: 800 10.5px/1.28 var(--mono);
+  background: var(--well);
+  color: var(--ink);
+  border: 2px solid var(--border-ink);
+  box-shadow: 1.5px 1.5px 0 var(--shadow-ink);
+  white-space: nowrap;
+}
+.pill-primary { background: var(--tint-coral); color: var(--txt-coral); }
+.pill-mint { background: var(--tint-mint); color: var(--txt-mint); }
+.pill-lav { background: var(--tint-lav); color: var(--txt-lav); }
+.pill-sun { background: var(--tint-sun); color: var(--txt-sun); }
+.pill-blue { background: var(--tint-blue); color: var(--txt-blue); }
+.pill-pink { background: var(--tint-pink); color: var(--txt-pink); }
+
+.tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font: 800 9.8px/1.3 var(--mono);
+  background: var(--well);
+  color: var(--ink);
+  border: 1.6px solid var(--border-ink);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.explain-tags .tag { white-space: normal; max-width: 100%; }
+.tag-g { background: var(--tint-mint); color: var(--txt-mint); }
+.tag-p { background: var(--tint-lav); color: var(--txt-lav); }
+.tag-est { background: var(--tint-pink); color: var(--txt-pink); }
+.tag-sun { background: var(--tint-sun); color: var(--txt-sun); }
+.tag-warn { background: var(--tint-coral); color: var(--txt-coral); }
+
+.viz-box { margin-top: 15px; padding-top: 14px; border-top: 2px dashed var(--line-strong); }
+.viz-box:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.viz-sub { margin-top: 14px; padding-top: 13px; border-top: 2px dashed var(--line-strong); }
+
+/* Sketch Callout Box */
+.impact {
+  border: 2px solid var(--border-ink);
+  border-left: 6px solid var(--blue);
+  background: var(--tint-blue);
+  border-radius: 10px 12px 11px 10px;
+  box-shadow: var(--sh-xs);
+  padding: 9px 12px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.impact-ok {
+  border-left-color: var(--mint);
+  background: var(--tint-mint);
+}
+.impact p { font-size: inherit; margin-top: 3px; color: var(--ink); opacity: .88; }
+
+/* Weekly Comparison Cards */
+.wk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.wk-grid-one { grid-template-columns: minmax(0, 1fr); }
+.wk-card {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 13px 14px;
+  min-width: 0;
+}
+.wk-bars { display: grid; gap: 7px; margin: 10px 0 9px; }
+.wk-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  font: 750 11px/1.2 var(--mono);
+  color: var(--muted);
+}
+.wk-row .stack-bar { margin: 0; background: var(--surface); }
+.wk-row strong { text-align: right; color: var(--ink); }
+.wk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.8px;
+  color: var(--muted);
+  padding-top: 8px;
+  border-top: 2px dashed var(--line-strong);
+}
+.wk-meta strong { color: var(--ink); }
+.wk-note { margin-top: 10px; }
+
+/* Open Peaks Grid */
+.peak-box { margin-top: 2px; }
+.peak-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.peak {
+  padding: 11px 12px;
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  font-size: 12.5px;
+}
+.peak .row-between { margin-top: 4px; font-family: var(--mono); font-size: 12px; }
+
+/* Open Same-Model Shift Card Grid */
+.shift-grid {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.shift {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 10px 11px;
+  min-width: 0;
+}
+.shift-metrics {
+  display: grid;
+  margin-top: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+.shift-metrics > div {
+  padding: 5px 7px;
+  background: var(--surface);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 7px;
+  font-size: 10.6px;
+}
+.shift-metrics span { display: block; color: var(--muted); font-weight: 650; }
+.shift-metrics strong { font: 800 11px/1.25 var(--mono); color: var(--ink); }
+
+/* Fit Tiles & Secondary Pool Band */
+.fit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.fit-tile {
+  background: var(--tile-bg, var(--well));
+  border: 2px solid var(--border-ink);
+  border-top: 6px solid var(--tile-top, var(--blue));
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 11px 13px 10px;
+  min-width: 0;
+}
+.fit-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.fit-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1.8px solid var(--border-ink);
+  border-radius: 7px;
+}
+.fit-icon svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--ink);
+  stroke-width: 2.3;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fit-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 7px 0 5px; }
+.fit-nums strong {
+  display: block;
+  font-size: clamp(21px, 2.8vw, 26px);
+  font-weight: 900;
+  letter-spacing: -.035em;
+  line-height: 1.05;
+}
+.fit-nums span {
+  font: 800 9.8px/1.2 var(--mono);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.also-compare {
+  margin-top: 13px;
+  padding: 11px 12px 12px;
+  background: var(--well);
+  border: 2px dashed var(--border-ink);
+  border-radius: var(--r-sm);
+}
+
+/* Ranked Leaderboard Rows */
+.chat-list, .depth-list { margin-top: 10px; }
+.chat-row {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  padding: 9px 11px;
+  margin-top: 8px;
+}
+.chat-row:first-child { margin-top: 0; }
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  margin-right: 6px;
+  border-radius: var(--r-pill);
+  border: 1.8px solid var(--border-ink);
+  font: 900 10px/1.3 var(--mono);
+  color: var(--ink-on-marker);
+  transform: rotate(-2deg);
+}
+.mrank-row { margin-top: 8px; }
+.mrank-row:first-child { margin-top: 0; }
+.tbar-item { margin-top: 8px; }
+
+/* Model Trading-Card Deck (replaces 10-column table!) */
+.model-deck {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 11px;
+}
+.model-card {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-top: 5px solid var(--card-accent, var(--blue));
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 10px 11px 9px;
+  min-width: 0;
+}
+.model-card.pool-g { --card-accent: var(--mint); }
+.model-card.pool-p { --card-accent: var(--lav); }
+.mc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.mc-title { font-size: 13px; font-weight: 900; line-height: 1.25; color: var(--ink); min-width: 0; }
+.mc-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.mc-cost { text-align: right; flex: none; font-family: var(--mono); }
+.mc-cost strong { display: block; font-size: 15.5px; font-weight: 900; line-height: 1.1; color: var(--ink); }
+.mc-cost span { font-size: 10px; font-weight: 700; color: var(--muted); }
+.mc-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+.mc-stats > div {
+  background: var(--surface);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 7px;
+  padding: 4px 6px;
+  min-width: 0;
+}
+.mc-stats span {
+  display: block;
+  font: 750 9px/1.15 var(--mono);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mc-stats b {
+  display: block;
+  font: 800 10.8px/1.25 var(--mono);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Compare local work against the two independent windows. */
+.workload-fit { margin-top: 14px; }
+.fit-pool .row-between:first-child { margin-bottom: 12px; }
+.fit-pool .bar-wrap { height: 12px; }
+.fit-pool b { color: var(--ink); font-family: var(--mono); }
+
+/* Signed API-value changes share a zero line and scale. */
+.driver-chart { margin: 12px 0; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+.driver-chart .row-between { margin-bottom: 8px; font-size: 13px; }
+.driver {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr) 5.5em;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  min-height: 25px;
+}
+.driver b { text-align: right; font-family: var(--mono); }
+.driver-axis { height: 100%; position: relative; background: linear-gradient(90deg,transparent calc(50% - 1px),var(--line-strong) 0 calc(50% + 1px),transparent 0); }
+.driver-axis i { position: absolute; height: 12px; top: calc(50% - 6px); }
+.driver-axis .increase { left: 50%; background: var(--primary); border-radius: 0 4px 4px 0; }
+.driver-axis .decrease { right: 50%; background: var(--mint); border-radius: 4px 0 0 4px; }
+.driver-chart p { margin-top: 8px; }
+.context-key { display: flex; gap: 5px 14px; flex-wrap: wrap; margin-top: 10px; }
+.context-band { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+.context-band .row-between { font-size: 13px; }
+.context-band b { font-family: var(--mono); }
+.context-band .tag { margin-top: 5px; }
+.context-band .stack-bar { margin: 5px 0; }
+
+/* Allowance comparisons and cache scenarios */
+.period {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-width: 460px;
+  margin: 12px auto;
+}
+.period label {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  background: var(--well);
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.period input:checked + label {
+  background: var(--sun);
+  color: var(--ink-on-marker);
+  box-shadow: var(--sh-xs);
+}
+.period input:focus-visible + label { outline: 3px dashed var(--primary); outline-offset: 2px; }
+.model-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  width: fit-content;
+  margin: -6px auto;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.model-scope input { width: 19px; height: 19px; flex: none; accent-color: var(--txt-mint); }
+.model-scope:not(:has(:checked)) ~ .research-grid .extra-model { display: none; }
+.window { display: none; border-radius: var(--r-sm); }
+.period:has(#period-0:checked) ~ .research-grid .window-0,
+.period:has(#period-1:checked) ~ .research-grid .window-1 { display: block; }
+.research-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-top: 12px;
+}
+.capacity-pool, .research-box {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+}
+.capacity-head {
+  background: var(--tint-mint);
+  border-radius: inherit;
+  padding: 12px;
+}
+.pool-3p .capacity-head { background: var(--tint-lav); }
+.capacity-count { font-weight: 700; }
+.capacity-total { font: 900 clamp(21px, 5vw, 28px)/1.25 var(--sans); margin-top: 4px; }
+.capacity-row { padding: 8px 12px; border-top: 1px dashed var(--line-strong); font-size: 13px; }
+.capacity-row b { font: 800 12px var(--mono); color: var(--txt-mint); }
+.pool-3p .capacity-row b { color: var(--txt-lav); }
+.model-tokens, .research-note { margin-top: 10px; }
+.research-box { padding: 12px; }
+.cache-case {
+  display: grid;
+  gap: 3px;
+  background: var(--tint-blue);
+  border-left: 4px solid var(--blue);
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.cache-case.improved { background: var(--tint-mint); border-color: var(--mint); }
+.cache-case b { font: 900 18px/1.25 var(--sans); }
+.cache-case span { font: 700 12px/1.4 var(--mono); }
+.stab-card .viz-sub p { margin-top: 5px; }
+
+/* Burst Badges & Single-Model Simulation Cards (replaces 11-column table!) */
+.burst-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.burst-chip {
+  border: 2px solid var(--border-ink);
+  border-radius: 10px;
+  box-shadow: var(--sh-xs);
+  padding: 7px 9px;
+  background: var(--tint-blue);
+  text-align: center;
+}
+.burst-chip:nth-child(2) { background: var(--tint-lav); }
+.burst-chip:nth-child(3) { background: var(--tint-sun); }
+.burst-chip span { display: block; font: 800 9.5px/1.15 var(--mono); text-transform: uppercase; color: var(--muted); }
+.burst-chip strong { display: block; font: 900 17px/1.15 var(--sans); color: var(--ink); margin-top: 2px; }
+
+.sim-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 10px;
+}
+.sim-card {
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 9px 11px;
+  min-width: 0;
+}
+.sim-bars { display: grid; gap: 4px; margin: 7px 0; }
+.sim-bar-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) 38px;
+  gap: 6px;
+  align-items: center;
+  font: 750 10px/1 var(--mono);
+  color: var(--muted);
+}
+.sim-bar-row .bar-wrap { margin: 0; height: 9px; border-width: 1.6px; }
+.sim-bar-row strong { text-align: right; color: var(--ink); }
+.sim-chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.sim-chips > div {
+  background: var(--surface);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 6px;
+  padding: 3.5px 5px;
+  min-width: 0;
+}
+.sim-chips span { display: block; font: 700 8.5px/1.15 var(--mono); color: var(--muted); text-transform: uppercase; }
+.sim-chips b { display: block; font: 850 10.4px/1.2 var(--mono); color: var(--ink); }
+
+/* Cache Hero, Donut, Stretch Ladder & Reuse Comparison Cards */
+.cache-hero { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 15px; align-items: center; }
+.mix-hero { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; align-items: center; margin-top: 12px; }
+.donut-wrap {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  background: var(--well);
+  border: var(--bw) solid var(--border-ink);
+  box-shadow: var(--sh-xs);
+  border-radius: 50%;
+}
+.cache-bars, .mix-ranks { min-width: 0; }
+.up-ladder { margin-top: 9px; }
+.up-row { margin-top: 6px; }
+.up-now strong { color: var(--ink); }
+
+.reuse-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 11px;
+}
+.reuse-card {
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  padding: 10px 11px;
+  background: var(--tint-mint);
+}
+.reuse-card.is-switch { background: var(--tint-pink); }
+.reuse-card .rc-big {
+  font: 900 22px/1.1 var(--sans);
+  letter-spacing: -.03em;
+  color: var(--ink);
+  margin: 3px 0 4px;
+}
+.reuse-card .rc-meta { font: 700 10.8px/1.38 var(--mono); color: var(--muted); }
+
+/* Compact Daily Ledger Strips (replaces 6-column table!) */
+.ledger-list { display: grid; gap: 6px; margin-top: 10px; }
+.ledger-row {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr) auto;
+  gap: 8px 10px;
+  align-items: center;
+  background: var(--well);
+  border: 2px solid var(--border-ink);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-family: var(--mono);
+}
+.ledger-day strong { display: block; font-size: 11.5px; font-weight: 900; color: var(--ink); }
+.ledger-day span { display: block; font-size: 9.8px; color: var(--muted); }
+.ledger-mid { min-width: 0; }
+.ledger-mid .stack-bar { margin: 0 0 3px; height: 9px; border-width: 1.6px; background: var(--surface); }
+.ledger-split { font-size: 10.5px; color: var(--muted); }
+.ledger-amt { text-align: right; white-space: nowrap; }
+.ledger-amt strong { display: block; font-size: 13px; font-weight: 900; color: var(--ink); }
+.ledger-amt .saved-tag {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--txt-mint);
+  background: var(--tint-mint);
+  border: 1.5px solid var(--border-ink);
+  border-radius: 999px;
+  padding: 0 5px;
+}
+
+/* Token Volume vs Cost Breakdown Grid */
+.vc-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 10px;
+}
+.vc-chip {
+  border: 2px solid var(--border-ink);
+  border-radius: 10px;
+  padding: 7px 8px;
+  min-width: 0;
+  background: var(--tint-mint);
+}
+.vc-chip:nth-child(2) { background: var(--tint-blue); }
+.vc-chip:nth-child(3) { background: var(--tint-lav); }
+.vc-chip:nth-child(4) { background: var(--tint-sun); }
+.vc-chip .vc-name { font: 850 10px/1.2 var(--mono); text-transform: uppercase; color: var(--ink); }
+.vc-chip b { display: block; font: 900 13.5px/1.2 var(--mono); color: var(--ink); margin-top: 2px; }
+.vc-chip span { display: block; font: 700 10px/1.28 var(--mono); color: var(--muted); }
+
+/* Cap Verification Readings List (replaces 5-column table!) */
+.readings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 2px dashed var(--line-strong);
+  font: 800 10.5px/1.2 var(--mono);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.reading-list { display: grid; gap: 5px; margin-top: 7px; }
+.reading-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+  background: var(--well);
+  border: 1.8px solid var(--border-ink);
+  border-radius: 9px;
+  padding: 6px 8px;
+  font: 700 10.8px/1.25 var(--mono);
+}
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.8px solid var(--border-ink);
+  background: var(--mint);
+}
+.status-dot.dot-low { background: var(--primary); }
+.status-dot.dot-high { background: var(--sun); }
+.status-dot.dot-mix { background: var(--lav); }
+.reading-main strong { color: var(--ink); font-weight: 850; }
+.reading-main span { color: var(--muted); font-size: 10px; }
+.reading-set {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--border-ink);
+  background: var(--surface);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+/* Open Saved Notices Chips (zero collapsibles) */
+.notice-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.notice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--border-ink);
+  box-shadow: var(--sh-xs);
+  background: var(--tint-sun);
+  font: 750 11.2px/1.25 var(--mono);
+  color: var(--ink);
+}
+.notice-chip:nth-child(even) { background: var(--tint-blue); }
+.notice-chip:nth-child(3n) { background: var(--tint-lav); }
+
+/* Framed Sketchbook SVG Charts */
+.neo-svg {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  margin: 11px auto 0;
+  background-color: var(--well);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: 14px 14px;
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  font-family: var(--mono);
+}
+.split-day { background: var(--blue); }
+.split-night { background: var(--lav); }
+
+#advanced > p {
+  background: var(--well);
+  padding: 11px 14px;
+  border: 2px solid var(--border-ink);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh-xs);
+  margin-top: 12px;
+}
+
+code {
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--surface);
+  border: 1.6px solid var(--border-ink);
+  border-radius: 6px;
+  padding: 1px 5px;
+  color: var(--ink);
+}
+
+/* Mobile-First Responsive Rules */
+@media (max-width: 820px) {
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .model-deck, .sim-grid, .shift-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .grid-2, .wk-grid, .overview-grid, .stab-grid, .reuse-pair { grid-template-columns: minmax(0, 1fr); }
+
+  /* Keep every destination visible, including the selected tab. */
+  nav.tabs { padding: 5px 0 8px; }
+  .tabs-rail {
+    grid-template-columns: 1.2fr .92fr 1fr 1fr 1.16fr;
+    gap: 3px;
+    padding: 4px;
+  }
+  nav.tabs label {
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 0;
+    min-height: 46px;
+    font-size: clamp(10px, 3vw, 12px);
+    line-height: 1.15;
+  }
+  nav.tabs svg { width: 17px; height: 17px; }
+  .card { padding: 14px; }
+}
+@media (max-width: 480px) {
+  .tabs-rail { grid-template-columns: 1.22fr .85fr 1fr .94fr 1.14fr; }
+  .tab-suffix { display: none; }
+  header.hero { padding: 11px 12px; gap: 9px 10px; }
+  header.hero::before { width: 52px; height: 12px; top: -7px; left: 16px; }
+  .hero-art { width: 46px; height: 46px; }
+  .hero-actions { width: 100%; flex-wrap: wrap; }
+  .adv-btn, .all-btn, .theme-btn { flex: 1 0 auto; padding: 0 6px; font-size: 11px; height: 42px; }
+  .stab-stats { grid-template-columns: 1fr; }
+  .pill { white-space: normal; max-width: 100%; line-height: 1.25; }
+  .kpi-val { font-size: clamp(20px, 5.4vw, 25px); }
+  .kpi-tile { padding: 10px 10px 9px; }
+  .kpi-tile-val { font-size: 20px; }
+  .cache-hero, .mix-hero { grid-template-columns: 1fr; justify-items: center; }
+  .cache-bars, .mix-ranks { width: 100%; }
+  .banner-sub { margin-left: 0; }
+  .ledger-row { grid-template-columns: 1fr auto; gap: 6px 8px; padding: 6px 8px; }
+  .ledger-mid { grid-column: 1 / -1; order: 3; }
+  .burst-strip { gap: 5px; }
+  .burst-chip strong { font-size: 15px; }
+}
+@media (max-width: 380px) {
+  .dial-grid { gap: 6px; }
+  .dial-box { padding: 6px 4px; }
+  .mc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 350px) {
+  .shift-metrics { grid-template-columns: 1fr; }
+  .kpi-tile-sub { font-size: 10.2px; }
+}
+
+@media print {
+  :root, .page {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --paper: #ffffff;
+    --well: #f8f6f0;
+    --wash: #eeeae0;
+    --ink: #141412;
+    --border-ink: #141412;
+    --shadow-ink: #141412;
+    --muted: #4e4b43;
+    background-image: none;
+  }
+  nav.tabs, .hero-actions, header.hero::before { display: none !important; }
+  section { display: block !important; animation: none; }
+  .card, .banner, .viz-box, .kpi-tile, .model-card, .tradeoff-card, .stab-card, .ledger-row {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+}
+
+.period-panel { display: none; }
+.period:has(#usage-plan:checked) ~ .panel-plan,
+.period:has(#usage-day:checked) ~ .panel-day,
+.period:has(#usage-5h:checked) ~ .panel-5h,
+.period:has(#usage-weekly:checked) ~ .panel-weekly,
+.period:has(#usage-lifetime:checked) ~ .panel-lifetime { display: block; }
+.cycle-row { padding: 12px; background: var(--well); border-radius: var(--r-sm); }
+.period-value { font-size: 1.6rem; margin: 6px 0; }
+@media (min-width: 620px) {
+  .usage-periods .period { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 680px; }
+}
+
+/* Local evidence and comparisons */
+.insight h3, .activity-panel h4, .profile h4, .insight h4 {
+  font-size: 1rem; line-height: 1.25; margin: 0; letter-spacing: -.025em;
+}
+.activity-panel h4, .profile h4, .insight h4 { margin: 18px 0 6px; font-size: .93rem; }
+.insight .lead { font-size: clamp(16px, 2vw, 21px); line-height: 1.37; max-width: 62ch; margin: 14px 0; }
+.insight p, .activity-panel p { margin: 7px 0; }
+.signal-note { background: var(--well); border-left: 5px solid var(--mint); padding: 10px 14px; border-radius: 6px; margin-top: 12px; }
+.figures, .flow, .deltas, .profiles { display: grid; gap: 9px; margin: 12px 0; }
+.figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr)); }
+.flow { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 5px; }
+.figure { padding: 12px 9px; border: 1.5px solid var(--border-ink); border-radius: 10px 8px 12px 8px; background: var(--well); }
+.figure b { display: block; font: 900 clamp(17px, 3vw, 25px)/1.2 var(--sans); letter-spacing: -.04em; }
+.figure span { display: block; font-weight: 700; line-height: 1.22; font-size: 12px; margin-top: 5px; }
+.flow .figure { color: var(--ink-on-marker); background: var(--sun); padding: 10px 4px; text-align: center; }
+.flow .figure:nth-child(2) { background: var(--blue); }
+.flow .figure:nth-child(3) { background: var(--mint); }
+.flow .figure span { font-size: 11px; }
+.reading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px;
+  padding: 7px 0; border-bottom: 1px dashed var(--muted); font-size: 13px; }
+.reading b { margin-left: auto; text-align: right; }
+.meter { margin: 7px 0; }
+.meter .reading, .delta .reading { padding: 2px 0; border: none; }
+.delta .reading { font-weight: 800; margin-bottom: 6px; }
+.delta b { border-radius: 6px; padding: 1px 6px; color: var(--ink-on-marker); background: var(--lav); }
+.delta b.delta-steady { background: var(--surface); color: var(--ink); border: 1.5px solid var(--border-ink); }
+.delta b.delta-sensitive { background: var(--sun); color: var(--ink-on-marker); }
+.deltas { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px),1fr)); }
+.delta { border-radius: 10px; background: var(--well); padding: 10px 12px; }
+.insight .delta p { margin-bottom: 0; }
+.profiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 16px; }
+.profile { min-width: 0; }
+.events { padding-left: 13px; margin-top: 15px; }
+.event { border-left: 2px solid var(--border-ink); padding: 0 0 14px 16px; position: relative; }
+.event:last-child { padding-bottom: 0; }
+.event::before { content: ""; position: absolute; top: 4px; left: -7px; width: 9px; height: 9px;
+  background: var(--sun); border: 2px solid var(--border-ink); border-radius: 50%; }
+.event small { font-weight: 700; color: var(--muted); }
+@media(max-width: 355px) {
+  nav.tabs label { font-size: 9.5px; letter-spacing: -.045em; }
+  .cycle-row { padding: 9px; }
+  .figures { grid-template-columns: 1fr 1fr; }
+  .figure { padding: 9px 6px; }
+}
+.signal-note.sensitive { border-color: var(--sun); background: var(--tint-sun); }
+.delta .tag { display: block; width: fit-content; margin-bottom: 5px; }
+
+/* Daily report */
+.page { background-size: 26px 26px; --bw: 2px; --sh-card: 2px 3px 0 var(--shadow-ink); }
+main { max-width: 930px; font-variant-numeric: tabular-nums; }
+.page .tabs-rail { grid-template-columns: repeat(6, minmax(0,1fr)); }
+#t-quota:checked ~ nav.tabs label[for="t-quota"], section#quota .index { background: var(--pink); }
+.page nav.tabs label { transition: none; font-size: 13px; letter-spacing: 0; }
+.page .card { border-radius: 16px; }
+.page .kpi-sub { font-size: 13px; line-height: 1.48; }
+.page .reading { font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.page .insight h3 { font-size: 1.18rem; }
+.page .insight h4 { font-size: 1.02rem; }
+.pool-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 14px; margin-top: 16px; }
+.pool-read { padding: 14px; background:var(--well); border-radius: 12px; }
+.now { border-top: 6px solid var(--mint); }
+.now small { font: 800 12px var(--mono); letter-spacing: .08em; }
+.now h3 { margin: 7px 0; font-size: clamp(22px,5vw,32px); line-height: 1.15; letter-spacing: -.04em; }
+.rail { height: 10px; background: var(--line); border-radius: 6px; overflow: hidden; }
+.rail i { display:block; height: 100%; border-radius: inherit; }
+.now .reading { border: 0; }
+.take { padding: 12px; border-radius: 10px; background: var(--well); font-weight: 750; }
+.heat-dow { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; max-width:420px; margin:12px 0 4px; font:800 11px var(--mono); color:var(--muted); text-align:center; }
+.heat-month { font:800 12px var(--mono); color:var(--muted); margin:10px 0 4px; letter-spacing:.04em; text-transform:uppercase; }
+.heat { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; max-width:420px; }
+.heat span { text-align:center; border-radius:6px; padding:7px 0; font-weight:750; font-size:12px; }
+.heat .heat-pad { background:transparent; }
+.heat-0 { background:var(--well); color:var(--muted); }
+.heat-1 { background:#9be9a8; color:#0e4429; }
+.heat-2 { background:#40c463; color:#0b2e13; }
+.heat-3 { background:#30a14e; color:#ffffff; }
+.heat-4 { background:#216e39; color:#ffffff; }
+.heat-today { outline:2px solid var(--border-ink); outline-offset:-2px; }
+#theme-flip:checked ~ .page .heat-1 { background:#0e4429; color:#a7f3d0; }
+#theme-flip:checked ~ .page .heat-2 { background:#006d32; color:#d1fae5; }
+#theme-flip:checked ~ .page .heat-3 { background:#26a641; color:#052e16; }
+#theme-flip:checked ~ .page .heat-4 { background:#39d353; color:#052e16; }
+.heat-legend { display:flex; align-items:center; gap:5px; margin-top:10px; font:700 11px var(--mono); color:var(--muted); }
+.heat-legend i { display:inline-block; width:14px; height:14px; border-radius:4px; border:1px solid var(--line); }
+.usage-periods .period { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.usage-periods .period label { text-align:center; padding:4px; }
+@media (max-width:620px) {
+  .page .tabs-rail { grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px; }
+  .page nav.tabs label { flex-direction:row; min-height:36px; gap:4px; }
+  .page nav.tabs svg { width:14px; height:14px; }
+  .usage-periods .period { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .usage-periods .period label { grid-column:span 2; }
+  .usage-periods .period label:nth-last-child(-n+4) { grid-column:span 3; }
+  .now .pool-pair { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .now .pool-read { padding:9px; font-size:13px; }
+  .now .reading { display:grid; font-size:13px; }
+  .now .reading b { font-size:17px; margin:0; text-align:left; }
+  .now .pool-read p { font-size:12px; }
+  .page .figures { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .page .flow .figure:last-child { grid-column:auto; }
+}
+@media(max-width:355px) {
+  .page nav.tabs svg { display:none; }
+  .page .now .pool-read { padding:7px; }
+}
+.now .pool-read:only-child { grid-column: 1/-1; }
+.now .pool-read:only-child .reading { display:flex; }
+.now .pool-read:only-child strong { font-size:15px; }
+.page .hero-art { width:44px; }
+.page .hero .eyebrow { display:none; }
+.page .hero h1 { font-size:clamp(18px,3vw,26px); }
+@media(max-width:620px) {
+  .page header.hero { padding:10px; margin-bottom:3px; gap:7px; }
+  .page header.hero .plan { display:none; }
+  .page .hero-actions label { min-height:34px; }
+  .page .hero-copy .meta { font-size:11px; }
+  .page .hero .stamp { display:block; }
+}
+.history-strips { max-width:460px; }
+.history-strips svg { display:block; margin:4px 0 10px; }
+
+.metadata { display:block; }
+
+/* Keep one question visible per model. All and print reveal every answer. */
+.model-tabs { display:flex; flex-wrap:wrap; gap:4px; margin-top:12px; }
+.model-tabs label { display:grid; place-items:center; flex:1 1 auto; padding:6px 4px;
+  min-height:40px; background:var(--well); font-size:13px; font-weight:800;
+  border-radius:8px; border:1px solid var(--line); cursor:pointer; }
+.model-tabs input:checked + label { color:var(--ink-on-marker); background:var(--lav); border-color:var(--border-ink); }
+.model-tabs input:focus-visible + label { outline:3px solid var(--blue); }
+.model-pane { display:none; order:1; flex:0 0 100%; min-width:0; }
+.model-tabs input:checked + label + .model-pane, #t-all:checked ~ section .model-pane { display:block; }
+#t-all:checked ~ section .model-tabs label { display:none; }
+@media print {
+  .model-tabs label { display:none; }
+  .model-pane { display:block; }
+}
+@media(max-width:355px) { .model-tabs label { font-size:12px; padding:4px 2px; } }
+</style></head><body>
+<input type="checkbox" id="theme-flip" class="sr-only">
+<div class="page"><main>
+<svg class="svg-defs" aria-hidden="true"><defs><pattern id="hatch-blue" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--blue)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".18" stroke-width="2"/></pattern><pattern id="hatch-mint" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--mint)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".18" stroke-width="2"/></pattern><pattern id="hatch-amber" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="8" height="8" fill="var(--amber)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".20" stroke-width="2"/></pattern><pattern id="hatch-lav" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--lav)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".18" stroke-width="2"/></pattern><pattern id="hatch-coral" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="8" height="8" fill="var(--primary)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".20" stroke-width="2"/></pattern><pattern id="hatch-prior" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="8" height="8" fill="var(--bar-prior)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".22" stroke-width="2"/></pattern><pattern id="hatch-empty" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--wash)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--border-ink)" stroke-opacity=".14" stroke-width="2"/></pattern><pattern id="area-blue" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--tint-blue)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--blue)" stroke-opacity=".38" stroke-width="2"/></pattern></defs></svg><input type="radio" name="tab" id="t-overview" class="sr-only" aria-label="Home" checked><input type="radio" name="tab" id="t-quota" class="sr-only" aria-label="Quota"><input type="radio" name="tab" id="t-value" class="sr-only" aria-label="Value"><input type="radio" name="tab" id="t-activity" class="sr-only" aria-label="Usage"><input type="radio" name="tab" id="t-models" class="sr-only" aria-label="Models"><input type="radio" name="tab" id="t-changes" class="sr-only" aria-label="Changes">
+<header class="hero">
+  <div class="hero-left">
+    <div class="hero-art"><svg aria-hidden="true" viewBox="0 0 222 146" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#141412" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+  <g transform="rotate(37 115 73)">
+    <path d="M92 103L82 129 99 124 112 154 128 122 143 129 136 100Z" fill="#ff7851"/>
+    <path d="M103 105L109 127 116 118 123 124 126 101" fill="#ffdf3e"/>
+    <path fill="#141412" d="M116 -8Q82 9 81 63Q52 80 60 126L94 101 94 111H143L140 98 175 121Q180 69 155 61Q152 12 116 -8Z"/>
+    <path fill="#ab96ff" d="M81 57Q50 69 55 118L90 94H137L170 111Q172 67 143 55Z"/>
+    <path fill="#fffdf6" d="M112 -11Q59 26 87 98H139Q166 24 112 -11Z"/>
+    <path fill="#ff7950" d="M112 -11Q94 2 85 22H140Q131 2 112 -11Z"/>
+    <circle cx="113" cy="55" r="22" fill="#8ddaff"/>
+    <path d="M103 52Q104 46 111 44" stroke="#fff" stroke-width="6"/>
+    <path fill="#ffdf3e" d="M91 98H135V107H91Z"/>
+    <path d="M68 44V24M155 28V40M71 119V143"/>
+  </g>
+  <path fill="#ffdf3e" d="M51 2Q53 24 73 26Q53 28 51 48Q49 28 29 26Q49 24 51 2Z"/>
+  <path fill="#ab96ff" d="M181 77Q183 94 200 96Q183 98 181 115Q179 98 162 96Q179 94 181 77Z"/>
+  <path d="M48 103L21 123M65 118L44 136M186 43L201 39M187 57L199 61"/>
+</svg>
+</div>
+    <div class="hero-copy">
+      <div class="brand">
+        <span class="eyebrow">Antigravity</span>
+        <h1>Antigravity Usage</h1>
+        <span class="plan">Google AI Pro</span>
+      </div>
+      <div class="meta"><span class="stamp">Updated 25 Dec 2026 · 13:14 IST</span><span class="metadata">CLI 1.6.4 · 29 days</span></div>
+    </div>
+  </div>
+  <div class="hero-actions">
+    <label for="theme-flip" class="theme-btn" title="Switch between light and dark theme" aria-label="Switch theme">◐ Theme</label>
+  </div>
+</header>
+<nav class="tabs" aria-label="Report sections"><div class="tabs-rail"><label for="t-overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z"/></svg><span>Home</span></label><label for="t-quota"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 14l5-6M12 14h.01"/></svg><span>Quota</span></label><label for="t-value"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v14H3zM3 6l15-3v3M21 11h-6v4h6M17 13h.1"/></svg><span>Value</span></label><label for="t-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span>Usage</span></label><label for="t-models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span>Models</span></label><label for="t-changes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM15 15l6 6M6 11l3-3 2 2 3-3"/></svg><span>Changes</span></label></div></nav>
+<section id="overview"><h2><span class="index">01</span>Your day</h2>
+<div class="card now"><small>CAN I KEEP WORKING?</small><h3>Gemini · Week</h3><p class="kpi-sub">Est. at this week’s pace (23.2%/d · ~$28/d): would hit 0% in ~3d 18h (~2d 16h before reset).</p><div class="pool-pair"><div class="pool-read"><strong>Gemini</strong><div class="reading"><span>5 hours</span><b>50.14% left</b></div><div class="rail"><i style="width:50.14%;background:var(--mint)"></i></div><p class="kpi-sub">Dec 25, 13:21 · in 6m</p><div class="reading"><span>Week</span><b>87.28% left</b></div><div class="rail"><i style="width:87.28%;background:var(--primary)"></i></div><p class="kpi-sub">Jan 01, 00:06 · in 6d 10h</p><p class="kpi-sub">May run out early</p></div><div class="pool-read"><strong>Claude &amp; GPT</strong><div class="reading"><span>5 hours</span><b>100.00% left</b></div><div class="rail"><i style="width:100.00%;background:var(--mint)"></i></div><p class="kpi-sub">Full · idle</p><div class="reading"><span>Week</span><b>98.62% left</b></div><div class="rail"><i style="width:98.62%;background:var(--mint)"></i></div><p class="kpi-sub">Dec 28, 02:00 · in 2d 12h</p></div></div></div><div class="card insight"><div class="row-between"><h3>Today since midnight</h3><span class="pill pill-blue">On this phone</span></div><div class="figures"><div class="figure"><b>$14.63</b><span>API value</span></div><div class="figure"><b>50,874,672</b><span>Tokens</span></div><div class="figure"><b>78</b><span>Messages</span></div><div class="figure"><b>257</b><span>Calls</span></div></div><div class="reading"><span>Input reused</span><b>95.9%</b></div><p class="kpi-sub">257 more calls than yesterday at this time. API value went from $0.00 to $14.63.</p></div><div class="card insight"><div class="row-between"><h3>What changed?</h3><span class="pill pill-sun">Weekly checks</span></div><p class="kpi-sub">Gemini usage went from $5.16 to $14.58 (+182.2%): you made 84.2% more calls (139 → 256) and each call cost 53.3% more on average ($0.0372 → $0.0569), while caching actually improved (85.5% → 96.0%).</p></div>
+</section>
+<section id="quota"><h2><span class="index">02</span>Will my quota last?</h2><div class="banner banner-ok"><div class="banner-head"><span class="signal" aria-hidden="true">✓</span><span>Everything looks normal (Gemini verified)</span></div><p class="banner-sub">Observed usage matches your reference limits (Gemini $30/5h · $120/wk).</p></div>
+<div class="card insight"><div class="row-between"><h3>Gemini</h3><span class="pill pill-blue">API estimates</span></div><div class="reading"><span>5 hours</span><b>49.9% used</b></div><div class="rail"><i style="width:49.86%;background:var(--blue)"></i></div><div class="reading"><span>Used / reference</span><b>$14.96 / $30.00</b></div><div class="reading"><span>Remaining</span><b>$15.04</b></div><p class="kpi-sub">Dec 25, 13:21 · in 6m</p><div class="reading"><span>Weekly</span><b>12.7% used</b></div><div class="rail"><i style="width:12.72%;background:var(--blue)"></i></div><div class="reading"><span>Used / reference</span><b>$15.26 / $120.00</b></div><div class="reading"><span>Remaining</span><b>$104.74</b></div><p class="kpi-sub">Jan 01, 00:06 · in 6d 10h</p><p class="kpi-sub">Est. at this week’s pace (23.2%/d · ~$28/d): would hit 0% in ~3d 18h (~2d 16h before reset).</p><div class="reading"><span>Safe weekly pace</span><b>~$16.23/day for 6d 10h</b></div></div><div class="card insight"><div class="row-between"><h3>Claude &amp; GPT</h3><span class="pill pill-blue">API estimates</span></div><div class="reading"><span>5 hours</span><b>0.0% used</b></div><div class="rail"><i style="width:0.00%;background:var(--blue)"></i></div><div class="reading"><span>Used / reference</span><b>$0.00 / $2.22</b></div><div class="reading"><span>Remaining</span><b>$2.22</b></div><p class="kpi-sub">Full · idle</p><div class="reading"><span>Weekly</span><b>1.4% used</b></div><div class="rail"><i style="width:1.38%;background:var(--blue)"></i></div><div class="reading"><span>Used / reference</span><b>$0.0613 / $4.45</b></div><div class="reading"><span>Remaining</span><b>$4.39</b></div><p class="kpi-sub">Dec 28, 02:00 · in 2d 12h</p><p class="kpi-sub">Too early in this weekly window to forecast exhaustion reliably.</p><div class="reading"><span>Safe weekly pace</span><b>~$1.73/day for 2d 12h</b></div></div><div class="card insight"><div class="row-between"><h3>Buff or nerf since 25 Dec 2026?</h3><span class="pill pill-mint">Holding steady</span></div><p class="kpi-sub">Compares comparable cap checks before 25 Dec 2026 (baseline) against checks from 25 Dec 2026 onward to spot buffs or nerfs.</p><h4>Gemini · Holding steady</h4><div class="reading"><span>Baseline (47 checks)</span><b>~$30.00/5h · ~$120.00/wk</b></div><div class="reading"><span>Since 25 Dec (4 checks)</span><b>~$30.00/5h · ~$120.00/wk</b></div><p class="kpi-sub">Holding steady vs your pre-2026-12-25 baseline (-0.0% 5h, -0.0% weekly).</p><h4>Claude &amp; GPT · Tracking</h4><div class="reading"><span>Baseline (5 checks)</span><b>~$2.27/5h · ~$4.53/wk</b></div><p class="kpi-sub">Since 2026-12-25: no comparable checks yet. Need at least 2 checks to call a buff, nerf, or steady.</p></div><div class="card insight"><div class="row-between"><h3>Bonus quota resets</h3><span class="pill pill-mint">2 detected</span></div><div class="figures"><div class="figure"><b>2</b><span>Detected</span></div><div class="figure"><b>$1.68</b><span>Est. bonus credited</span></div></div><div class="reading"><span>12-25 10:36 · Gemini</span><b>+$0.50 (+0.4%) · silent full</b></div><div class="reading"><span>12-25 00:18 · Claude &amp; GPT</span><b>+$1.19 (+26.7%) · full</b></div><p class="kpi-sub">Detects when Google refills your weekly meter without pushing back your weekly reset date. Silent refills are inferred when a new 5-hour window drains more than the weekly meter dropped.</p></div><div class="card insight"><div class="row-between"><h3>How much more can I do right now?</h3><span class="pill pill-mint">Estimate</span></div><div class="reading"><span>Gemini</span><b>About 158 typical messages</b></div><p class="kpi-sub">5-hour allowance is tighter at $15.04 left. Based on 1,256 linked messages at $0.0950 each.</p><div class="reading"><span>Claude &amp; GPT</span><b>About 58 typical messages</b></div><p class="kpi-sub">5-hour allowance is tighter at $2.22 left. Based on 131 linked messages at $0.0381 each.</p><p class="kpi-sub">Uses the smaller remaining allowance and median API value per message. Long tasks, helper work and cloud activity can use more.</p></div>
+</section>
+<section id="value"><h2><span class="index">03</span>What do I get for my money?</h2>
+<div class="card insight"><div class="row-between"><h3>This calendar month</h3><span class="pill pill-lav">Value</span></div><p class="kpi-sub">01 Dec 2026 – 31 Dec 2026 · counted through 25 Dec</p><div class="figures"><div class="figure"><b>$286.97</b><span>Recorded API value</span></div><div class="figure"><b>6,065</b><span>Calls</span></div></div><div class="reading"><span>Gemini</span><b>$277.95 / $531.43 · 52.3%</b></div><div class="rail"><i style="width:52.30%;background:var(--lav)"></i></div><div class="reading"><span>Claude &amp; GPT</span><b>$9.02 / $19.71 · 45.8%</b></div><div class="rail"><i style="width:45.77%;background:var(--lav)"></i></div><p class="kpi-sub">Local value vs full-period estimate from historical weekly limits. This is not a monthly quota.</p><p class="kpi-sub">No current billing dates. This covers the calendar month.</p></div><div class="card insight"><div class="row-between"><h3>What did my payment cover?</h3><span class="pill pill-sun">Estimated</span></div><div class="figures"><div class="figure"><b>$20</b><span>Plan reference per bill</span></div><div class="figure"><b>$338.57</b><span>Lifetime API value</span></div></div><p class="kpi-sub">Lifetime covers all retained calls. API value estimates what these calls would cost at public prices.</p><p class="kpi-sub">Add your total paid to see API value per rupee.</p><div class="signal-note">Reasoning and replies account for <b>1.2%</b> of tokens and <b>34.2%</b> of API value.</div><div class="reading"><span>Typical linked message</span><b>$0.0871</b></div></div><div class="card"><div class="row-between"><strong>Token volume vs. API cost mix</strong><span class="pill pill-sun">734.34M tokens · $338.57</span></div><div style="margin-top:8px" class="row-between kpi-sub"><span><strong>By Token Volume</strong></span><span>Cache = 91.8%</span></div><div class="stack-bar"><div class="seg-cache" style="width:91.80%"></div><div class="seg-fresh" style="width:7.02%"></div><div class="seg-think" style="width:0.47%"></div><div class="seg-vis" style="width:0.71%"></div></div><div class="row-between kpi-sub"><span><strong>By Estimated Cost</strong></span><span>Output + thinking = 34.2% (from 1.18% of tokens)</span></div><div class="stack-bar"><div class="seg-cache" style="width:27.54%"></div><div class="seg-fresh" style="width:38.29%"></div><div class="seg-think" style="width:13.68%"></div><div class="seg-vis" style="width:20.49%"></div></div><div class="vc-grid"><div class="vc-chip"><div class="vc-name">Cached</div><b>$93.23</b><span>27.5% $ · 674.10M</span></div><div class="vc-chip"><div class="vc-name">New input</div><b>$129.65</b><span>38.3% $ · 51.58M</span></div><div class="vc-chip"><div class="vc-name">Thinking</div><b>$46.33</b><span>13.7% $ · 3.45M</span></div><div class="vc-chip"><div class="vc-name">Reply</div><b>$69.36</b><span>20.5% $ · 5.21M</span></div></div></div><div class="card"><div class="cache-hero"><div class="donut-wrap" role="img" aria-label="Input cache hit rate gauge"><svg viewBox="0 0 112 112" width="112" height="112"><circle cx="56" cy="56" r="41" fill="var(--surface)" stroke="var(--border-ink)" stroke-width="15"/><circle cx="56" cy="56" r="41" fill="none" stroke="url(#hatch-empty)" stroke-width="11"/><circle cx="56" cy="56" r="41" fill="none" stroke="var(--mint)" stroke-width="11" stroke-linecap="round" stroke-dasharray="239.30 257.61" transform="rotate(-90 56 56)"/><text x="56" y="54" text-anchor="middle" font-size="16" font-weight="900" fill="var(--ink)">92.9%</text><text x="56" y="67" text-anchor="middle" font-size="7.5" font-weight="800" fill="var(--muted)">INPUT CACHE</text></svg></div><div class="cache-bars"><div class="row-between"><strong>Cache efficiency (observed)</strong><span class="pill pill-mint">92.9% overall average</span></div><p class="kpi-sub">Recorded usage is worth <strong>$338.57</strong> at API prices. Output &amp; thinking are 1.18% of tokens but <strong>34%</strong> of cost.</p><div class="kpi-sub" style="margin-top:8px"><strong>Where the 7.1% fresh input came from:</strong></div><div class="stack-bar stack-sm"><div style="width:65.82%;background:var(--blue)" title="Other follow-ups: 65.8% (33.95M)"></div><div style="width:19.92%;background:var(--amber)" title="Cold starts or long gaps: 19.9% (10.27M)"></div><div style="width:7.70%;background:var(--lav)" title="First calls: 7.7% (3.97M)"></div><div style="width:6.56%;background:var(--pink)" title="After model switches: 6.6% (3.39M)"></div></div><div class="legend"><span><span class="dot" style="background:var(--blue)"></span>Other follow-ups: <strong>66%</strong></span><span><span class="dot" style="background:var(--amber)"></span>Cold starts or long gaps: <strong>20%</strong></span><span><span class="dot" style="background:var(--lav)"></span>First calls: <strong>8%</strong></span><span><span class="dot" style="background:var(--pink)"></span>After model switches: <strong>7%</strong></span></div></div></div><div class="viz-sub"><div class="row-between"><strong>Recent caching vs. your overall average</strong><span class="pill pill-mint">Baseline 92.9%</span></div><div class="reading"><span>Today (95.9% · +3.0 pts)</span><b>$5.83 less than at your 92.9% average</b></div><div class="reading"><span>Active weekly quota (95.3% · +2.4 pts)</span><b>$4.81 less than at your 92.9% average</b></div><p class="kpi-sub">Compares actual spend against what the same input would cost at your own overall cache hit rate.</p></div><div class="viz-sub"><div class="row-between"><strong>Model-switching impact (mid-chat)</strong><span class="pill pill-pink">Observed follow-ups</span></div><div class="reuse-pair"><div class="reuse-card"><span class="kpi-lbl">Same model &amp; effort</span><div class="rc-big">93.8%</div><div class="rc-meta">6,929 follow-ups · 6.4K fresh/call</div></div><div class="reuse-card is-switch"><span class="kpi-lbl">After model / effort switch</span><div class="rc-big">19.8%</div><div class="rc-meta">39 switches · 86.8K fresh/call</div></div></div><div class="impact"><strong>Less cache reuse after switches</strong><p>Cache reuse was <strong>74 percentage points lower</strong> after a switch. Possible repeated input was worth up to <strong>~$6.28</strong> at API rates. Input lengths alone cannot confirm which tokens were repeated. For related follow-ups, consider staying with the same model and effort.</p></div></div><div class="viz-sub"><div class="row-between"><strong>Cache reuse after breaks (same model)</strong><span class="pill pill-blue">% input reused</span></div><div class="kpi-sub">Same-model follow-ups grouped by time between calls. This shows observed reuse, not an exact cache expiry time.</div><svg class="neo-svg" viewBox="0 0 420 148" width="100%" role="img" aria-label="Cache input reused by break duration"><line x1="18" y1="68.0" x2="402" y2="68.0" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/><line x1="18" y1="22.0" x2="402" y2="22.0" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="4 4"/><rect x="36.4" y="29.3" width="44.0" height="86.7" rx="4" fill="var(--shadow-ink)" opacity=".16"/><rect x="34.4" y="27.3" width="44.0" height="86.7" rx="4" fill="url(#hatch-mint)" stroke="var(--border-ink)" stroke-width="1.6"><title>Under 5 min: 94.2% input reused · 99% any reuse · 6,759 calls</title></rect><text x="56.4" y="22.3" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">94%</text><text x="56.4" y="129" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">&lt;5m</text><text x="56.4" y="141" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">6,759 · 99% hit</text><rect x="113.2" y="33.1" width="44.0" height="82.9" rx="4" fill="var(--shadow-ink)" opacity=".16"/><rect x="111.2" y="31.1" width="44.0" height="82.9" rx="4" fill="url(#hatch-mint)" stroke="var(--border-ink)" stroke-width="1.6"><title>5–15 min: 90.1% input reused · 83% any reuse · 114 calls</title></rect><text x="133.2" y="26.1" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">90%</text><text x="133.2" y="129" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">5–15m</text><text x="133.2" y="141" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">114 · 83% hit</text><rect x="190.0" y="53.3" width="44.0" height="62.7" rx="4" fill="var(--shadow-ink)" opacity=".16"/><rect x="188.0" y="51.3" width="44.0" height="62.7" rx="4" fill="url(#hatch-amber)" stroke="var(--border-ink)" stroke-width="1.6"><title>15–30 min: 68.1% input reused · 55% any reuse · 33 calls</title></rect><text x="210.0" y="46.3" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">68%</text><text x="210.0" y="129" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">15–30m</text><text x="210.0" y="141" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">33 · 55% hit</text><rect x="266.8" y="65.5" width="44.0" height="50.5" rx="4" fill="var(--shadow-ink)" opacity=".16"/><rect x="264.8" y="63.5" width="44.0" height="50.5" rx="4" fill="url(#hatch-amber)" stroke="var(--border-ink)" stroke-width="1.6"><title>30–60 min: 54.9% input reused · 33% any reuse · 9 calls</title></rect><text x="286.8" y="58.5" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">55%</text><text x="286.8" y="129" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">30–60m</text><text x="286.8" y="141" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">9 · 33% hit</text><rect x="343.6" y="112.0" width="44.0" height="4.0" rx="4" fill="var(--shadow-ink)" opacity=".16"/><rect x="341.6" y="110.0" width="44.0" height="4.0" rx="4" fill="url(#hatch-coral)" stroke="var(--border-ink)" stroke-width="1.6"><title>60+ min: 4.3% input reused · 7% any reuse · 14 calls</title></rect><text x="363.6" y="105.0" text-anchor="middle" font-size="9.5" font-weight="900" fill="var(--ink)">4%</text><text x="363.6" y="129" text-anchor="middle" font-size="9.5" font-weight="850" fill="var(--ink)">60m+</text><text x="363.6" y="141" text-anchor="middle" font-size="7.6" font-weight="700" fill="var(--muted)">14 · 7% hit</text><path d="M16 114.0 H404" stroke="var(--border-ink)" stroke-width="2.2" stroke-linecap="round"/></svg></div></div>
+</section>
+<section id="activity"><h2><span class="index">04</span>What did AI do for me?</h2>
+<div class="card usage-periods"><div class="row-between"><strong>What did I use?</strong><span class="pill pill-sun">On this device</span></div><div class="period" role="group" aria-label="Usage period"><input class="sr-only" type="radio" name="usage-period" id="usage-day" checked><label for="usage-day">Day</label><input class="sr-only" type="radio" name="usage-period" id="usage-5h"><label for="usage-5h">5-hour quota</label><input class="sr-only" type="radio" name="usage-period" id="usage-weekly"><label for="usage-weekly">Weekly quota</label><input class="sr-only" type="radio" name="usage-period" id="usage-plan"><label for="usage-plan">Month</label><input class="sr-only" type="radio" name="usage-period" id="usage-lifetime"><label for="usage-lifetime">Lifetime</label></div><div class="period-panel panel-day"><strong>Today from 12 AM local time</strong><div class="row-between"><b class="period-value">$14.63</b><strong>50.87M tokens</strong></div><div class="kpi-sub">257 calls · 9 chats · 95.9% input reused</div><div class="reading"><span>Fresh input</span><b>2,057,150 · $4.15</b></div><div class="reading"><span>Cached input</span><b>48,569,341 · $7.03</b></div><div class="reading"><span>Reasoning</span><b>113,098 · $1.57</b></div><div class="reading"><span>Reply</span><b>135,083 · $1.88</b></div><div class="row-between kpi-sub"><span>Gemini</span><b>$14.58</b></div><div class="row-between kpi-sub"><span>Claude &amp; GPT</span><b>$0.06</b></div><div class="activity-panel"><div class="figures"><div class="figure"><b>78</b><span>Your messages</span></div><div class="figure"><b>257</b><span>AI response steps</span></div><div class="figure"><b>259</b><span>Tool actions</span></div><div class="figure"><b>0</b><span>Helper chats</span></div></div><h4>Behind your messages</h4><div class="flow"><div class="figure"><b>76</b><span>Linked messages</span></div><div class="figure"><b>212</b><span>Model calls</span></div><div class="figure"><b>216</b><span>Tool actions</span></div></div><p class="kpi-sub">Only main chats with one message per execution count here. Each action must fall in this period.</p><div class="reading"><span>Linked API value</span><b>$12.30</b></div><div class="reading"><span>Other work, including helpers</span><b>45 calls · $2.34</b></div><h4>Typical linked message</h4><div class="figures"><div class="figure"><b>$0.0730</b><span>API value</span></div><div class="figure"><b>2</b><span>Model calls</span></div><div class="figure"><b>1</b><span>Tool actions</span></div><div class="figure"><b>20.0s</b><span>Observed span</span></div></div><div class="reading"><span>Tokens used</span><b>327,796</b></div><div class="reading"><span>Reasoning tokens</span><b>558</b></div><p class="kpi-sub">Medians. Span runs from the message to the last recorded completion in this selection (76 measured). A boundary can cut an interaction short.</p><div class="reading"><span>No linked tools</span><b>29 messages</b></div><div class="reading"><span>Most calls for one message</span><b>14</b></div><div class="reading"><span>Highest message value</span><b>$1.76</b></div><h4>What the tools did</h4><div class="meter"><div class="reading"><span>Terminal</span><b>105</b></div><div class="stack-bar stack-sm"><div style="width:100.00%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Read files</span><b>58</b></div><div class="stack-bar stack-sm"><div style="width:55.24%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Edit files</span><b>36</b></div><div class="stack-bar stack-sm"><div style="width:34.29%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Planning</span><b>36</b></div><div class="stack-bar stack-sm"><div style="width:34.29%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Other tools</span><b>12</b></div><div class="stack-bar stack-sm"><div style="width:11.43%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Web research</span><b>10</b></div><div class="stack-bar stack-sm"><div style="width:9.52%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Plugins</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:0.95%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Write files</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:0.95%;background:var(--mint)"></div></div></div><p class="kpi-sub">Counts include attempts and cleared steps. Names of files, commands and search text stay private.</p><div class="reading"><span>Checkpoints</span><b>0</b></div><div class="reading"><span>Recorded retries</span><b>0</b></div><div class="reading"><span>Steps with errors</span><b>2</b></div><div class="reading"><span>Cancelled or interrupted</span><b>0</b></div></div></div><div class="period-panel panel-5h"><p class="kpi-sub">Google reports the percentage left and the next reset. We count local calls from the estimated start up to this refresh. Only steps with a known pool are included. Times are local.</p><div class="research-grid"><div class="cycle-row"><div class="row-between"><strong>Gemini</strong><span class="pill pill-blue">50.1% left</span></div><div class="kpi-sub">Estimated start · 25 Dec, 08:21 AM<br>Resets · 25 Dec, 01:21 PM</div><div class="row-between"><b class="period-value">$14.06</b><strong>49.91M tokens</strong></div><div class="kpi-sub">220 calls · 5 chats · 96.2% input reused</div><div class="reading"><span>Fresh input</span><b>1,871,384 · $3.77</b></div><div class="reading"><span>Cached input</span><b>47,805,622 · $6.96</b></div><div class="reading"><span>Reasoning</span><b>105,170 · $1.50</b></div><div class="reading"><span>Reply</span><b>128,754 · $1.82</b></div><p class="kpi-sub">Previous recorded cycle at the same point · $0.52 from 36 calls<br>25 Dec, 12:06 AM – 25 Dec, 05:00 AM</p><div class="activity-panel"><div class="figures"><div class="figure"><b>71</b><span>Your messages</span></div><div class="figure"><b>220</b><span>AI response steps</span></div><div class="figure"><b>221</b><span>Tool actions</span></div><div class="figure"><b>0</b><span>Helper chats</span></div></div><h4>Behind your messages</h4><div class="flow"><div class="figure"><b>69</b><span>Linked messages</span></div><div class="figure"><b>179</b><span>Model calls</span></div><div class="figure"><b>180</b><span>Tool actions</span></div></div><p class="kpi-sub">Only main chats with one message per execution count here. Each action must fall in this period.</p><div class="reading"><span>Linked API value</span><b>$11.79</b></div><div class="reading"><span>Other work, including helpers</span><b>41 calls · $2.27</b></div><h4>Typical linked message</h4><div class="figures"><div class="figure"><b>$0.0760</b><span>API value</span></div><div class="figure"><b>2</b><span>Model calls</span></div><div class="figure"><b>1</b><span>Tool actions</span></div><div class="figure"><b>17.7s</b><span>Observed span</span></div></div><div class="reading"><span>Tokens used</span><b>348,339</b></div><div class="reading"><span>Reasoning tokens</span><b>505</b></div><p class="kpi-sub">Medians. Span runs from the message to the last recorded completion in this selection (69 measured). A boundary can cut an interaction short.</p><div class="reading"><span>No linked tools</span><b>27 messages</b></div><div class="reading"><span>Most calls for one message</span><b>14</b></div><div class="reading"><span>Highest message value</span><b>$1.76</b></div><h4>What the tools did</h4><div class="meter"><div class="reading"><span>Terminal</span><b>82</b></div><div class="stack-bar stack-sm"><div style="width:100.00%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Read files</span><b>48</b></div><div class="stack-bar stack-sm"><div style="width:58.54%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Edit files</span><b>36</b></div><div class="stack-bar stack-sm"><div style="width:43.90%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Planning</span><b>31</b></div><div class="stack-bar stack-sm"><div style="width:37.80%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Other tools</span><b>12</b></div><div class="stack-bar stack-sm"><div style="width:14.63%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Web research</span><b>10</b></div><div class="stack-bar stack-sm"><div style="width:12.20%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Plugins</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:1.22%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Write files</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:1.22%;background:var(--mint)"></div></div></div><p class="kpi-sub">Counts include attempts and cleared steps. Names of files, commands and search text stay private.</p><div class="reading"><span>Checkpoints</span><b>0</b></div><div class="reading"><span>Recorded retries</span><b>0</b></div><div class="reading"><span>Steps with errors</span><b>2</b></div><div class="reading"><span>Cancelled or interrupted</span><b>0</b></div></div></div><div class="cycle-row"><div class="row-between"><strong>Claude &amp; GPT</strong><span class="pill pill-blue">100.0% left</span></div><p class="kpi-sub">Full allowance. No active reset reported.</p></div></div></div><div class="period-panel panel-weekly"><p class="kpi-sub">Google reports the percentage left and the next reset. We count local calls from the estimated start up to this refresh. Only steps with a known pool are included. Times are local.</p><div class="research-grid"><div class="cycle-row"><div class="row-between"><strong>Gemini</strong><span class="pill pill-blue">87.3% left</span></div><div class="kpi-sub">Estimated start · 25 Dec, 12:06 AM<br>Resets · 01 Jan, 12:06 AM</div><div class="row-between"><b class="period-value">$14.58</b><strong>50.86M tokens</strong></div><div class="kpi-sub">256 calls · 9 chats · 96.0% input reused</div><div class="reading"><span>Fresh input</span><b>2,043,614 · $4.09</b></div><div class="reading"><span>Cached input</span><b>48,569,341 · $7.03</b></div><div class="reading"><span>Reasoning</span><b>113,098 · $1.57</b></div><div class="reading"><span>Reply</span><b>135,012 · $1.88</b></div><p class="kpi-sub">Previous recorded cycle at the same point · $5.16 from 139 calls<br>14 Dec, 03:07 AM – 14 Dec, 04:15 PM</p><div class="activity-panel"><div class="figures"><div class="figure"><b>76</b><span>Your messages</span></div><div class="figure"><b>256</b><span>AI response steps</span></div><div class="figure"><b>259</b><span>Tool actions</span></div><div class="figure"><b>0</b><span>Helper chats</span></div></div><h4>Behind your messages</h4><div class="flow"><div class="figure"><b>74</b><span>Linked messages</span></div><div class="figure"><b>210</b><span>Model calls</span></div><div class="figure"><b>216</b><span>Tool actions</span></div></div><p class="kpi-sub">Only main chats with one message per execution count here. Each action must fall in this period.</p><div class="reading"><span>Linked API value</span><b>$12.22</b></div><div class="reading"><span>Other work, including helpers</span><b>46 calls · $2.35</b></div><h4>Typical linked message</h4><div class="figures"><div class="figure"><b>$0.0756</b><span>API value</span></div><div class="figure"><b>2</b><span>Model calls</span></div><div class="figure"><b>1</b><span>Tool actions</span></div><div class="figure"><b>23.2s</b><span>Observed span</span></div></div><div class="reading"><span>Tokens used</span><b>331,270</b></div><div class="reading"><span>Reasoning tokens</span><b>573</b></div><p class="kpi-sub">Medians. Span runs from the message to the last recorded completion in this selection (74 measured). A boundary can cut an interaction short.</p><div class="reading"><span>No linked tools</span><b>27 messages</b></div><div class="reading"><span>Most calls for one message</span><b>14</b></div><div class="reading"><span>Highest message value</span><b>$1.76</b></div><h4>What the tools did</h4><div class="meter"><div class="reading"><span>Terminal</span><b>105</b></div><div class="stack-bar stack-sm"><div style="width:100.00%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Read files</span><b>58</b></div><div class="stack-bar stack-sm"><div style="width:55.24%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Edit files</span><b>36</b></div><div class="stack-bar stack-sm"><div style="width:34.29%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Planning</span><b>36</b></div><div class="stack-bar stack-sm"><div style="width:34.29%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Other tools</span><b>12</b></div><div class="stack-bar stack-sm"><div style="width:11.43%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Web research</span><b>10</b></div><div class="stack-bar stack-sm"><div style="width:9.52%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Plugins</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:0.95%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Write files</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:0.95%;background:var(--mint)"></div></div></div><p class="kpi-sub">Counts include attempts and cleared steps. Names of files, commands and search text stay private.</p><div class="reading"><span>Checkpoints</span><b>0</b></div><div class="reading"><span>Recorded retries</span><b>0</b></div><div class="reading"><span>Steps with errors</span><b>2</b></div><div class="reading"><span>Cancelled or interrupted</span><b>0</b></div></div></div><div class="cycle-row"><div class="row-between"><strong>Claude &amp; GPT</strong><span class="pill pill-blue">98.6% left</span></div><div class="kpi-sub">Estimated start · 21 Dec, 02:00 AM<br>Resets · 28 Dec, 02:00 AM</div><div class="row-between"><b class="period-value">$2.68</b><strong>3.36M tokens</strong></div><div class="kpi-sub">78 calls · 9 chats · 84.8% input reused</div><div class="reading"><span>Fresh input</span><b>506,033 · $1.77</b></div><div class="reading"><span>Cached input</span><b>2,821,037 · $0.37</b></div><div class="reading"><span>Reasoning</span><b>0 · $0.00</b></div><div class="reading"><span>Reply</span><b>35,071 · $0.54</b></div><p class="kpi-sub">Previous recorded cycle at the same point · $1.71 from 69 calls<br>11 Dec, 11:31 PM – 16 Dec, 10:45 AM</p><div class="activity-panel"><div class="figures"><div class="figure"><b>7</b><span>Your messages</span></div><div class="figure"><b>78</b><span>AI response steps</span></div><div class="figure"><b>83</b><span>Tool actions</span></div><div class="figure"><b>3</b><span>Helper chats</span></div></div><h4>Behind your messages</h4><div class="flow"><div class="figure"><b>7</b><span>Linked messages</span></div><div class="figure"><b>59</b><span>Model calls</span></div><div class="figure"><b>60</b><span>Tool actions</span></div></div><p class="kpi-sub">Only main chats with one message per execution count here. Each action must fall in this period.</p><div class="reading"><span>Linked API value</span><b>$1.62</b></div><div class="reading"><span>Other work, including helpers</span><b>19 calls · $1.06</b></div><h4>Typical linked message</h4><div class="figures"><div class="figure"><b>$0.15</b><span>API value</span></div><div class="figure"><b>7</b><span>Model calls</span></div><div class="figure"><b>6</b><span>Tool actions</span></div><div class="figure"><b>58.7s</b><span>Observed span</span></div></div><div class="reading"><span>Tokens used</span><b>199,925</b></div><div class="reading"><span>Reasoning tokens</span><b>0</b></div><p class="kpi-sub">Medians. Span runs from the message to the last recorded completion in this selection (7 measured). A boundary can cut an interaction short.</p><div class="reading"><span>No linked tools</span><b>1 messages</b></div><div class="reading"><span>Most calls for one message</span><b>28</b></div><div class="reading"><span>Highest message value</span><b>$0.53</b></div><h4>What the tools did</h4><div class="meter"><div class="reading"><span>Terminal</span><b>53</b></div><div class="stack-bar stack-sm"><div style="width:100.00%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Read files</span><b>14</b></div><div class="stack-bar stack-sm"><div style="width:26.42%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Planning</span><b>5</b></div><div class="stack-bar stack-sm"><div style="width:9.43%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Tasks</span><b>4</b></div><div class="stack-bar stack-sm"><div style="width:7.55%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Delegate</span><b>3</b></div><div class="stack-bar stack-sm"><div style="width:5.66%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Scheduling</span><b>3</b></div><div class="stack-bar stack-sm"><div style="width:5.66%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Questions</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:1.89%;background:var(--lav)"></div></div></div><p class="kpi-sub">Counts include attempts and cleared steps. Names of files, commands and search text stay private.</p><div class="reading"><span>Checkpoints</span><b>0</b></div><div class="reading"><span>Recorded retries</span><b>0</b></div><div class="reading"><span>Steps with errors</span><b>1</b></div><div class="reading"><span>Cancelled or interrupted</span><b>1</b></div><div class="reading"><span>Calls with retries or in interrupted runs</span><b>4 · $0.10</b></div><p class="kpi-sub">This counts the full value of those calls.</p></div></div></div></div><div class="period-panel panel-plan"><strong>Calendar month · 01 Dec 2026 – 25 Dec 2026</strong><div class="row-between"><b class="period-value">$286.97</b><strong>651.62M tokens</strong></div><div class="kpi-sub">6,065 calls · 303 chats · 93.3% input reused</div><div class="reading"><span>Fresh input</span><b>42,986,374 · $107.53</b></div><div class="reading"><span>Cached input</span><b>601,516,159 · $83.76</b></div><div class="reading"><span>Reasoning</span><b>2,879,651 · $38.88</b></div><div class="reading"><span>Reply</span><b>4,240,995 · $56.80</b></div><div class="row-between kpi-sub"><span>Gemini</span><b>$277.95</b></div><div class="row-between kpi-sub"><span>Claude &amp; GPT</span><b>$9.02</b></div><div class="activity-panel"><div class="figures"><div class="figure"><b>1,128</b><span>Your messages</span></div><div class="figure"><b>6,048</b><span>AI response steps</span></div><div class="figure"><b>8,029</b><span>Tool actions</span></div><div class="figure"><b>26</b><span>Helper chats</span></div></div><h4>Behind your messages</h4><div class="flow"><div class="figure"><b>1,122</b><span>Linked messages</span></div><div class="figure"><b>5,061</b><span>Model calls</span></div><div class="figure"><b>6,785</b><span>Tool actions</span></div></div><p class="kpi-sub">Only main chats with one message per execution count here. Each action must fall in this period.</p><div class="reading"><span>Linked API value</span><b>$243.56</b></div><div class="reading"><span>Other work, including helpers</span><b>1,004 calls · $43.41</b></div><h4>Typical linked message</h4><div class="figures"><div class="figure"><b>$0.0927</b><span>API value</span></div><div class="figure"><b>2</b><span>Model calls</span></div><div class="figure"><b>2</b><span>Tool actions</span></div><div class="figure"><b>35.2s</b><span>Observed span</span></div></div><div class="reading"><span>Tokens used</span><b>197,374</b></div><div class="reading"><span>Reasoning tokens</span><b>684</b></div><p class="kpi-sub">Medians. Span runs from the message to the last recorded completion in this selection (1,122 measured). A boundary can cut an interaction short.</p><div class="reading"><span>No linked tools</span><b>353 messages</b></div><div class="reading"><span>Most calls for one message</span><b>52</b></div><div class="reading"><span>Highest message value</span><b>$5.29</b></div><h4>What the tools did</h4><div class="meter"><div class="reading"><span>Terminal</span><b>3,508</b></div><div class="stack-bar stack-sm"><div style="width:100.00%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Read files</span><b>2,600</b></div><div class="stack-bar stack-sm"><div style="width:74.12%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Planning</span><b>706</b></div><div class="stack-bar stack-sm"><div style="width:20.13%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Web research</span><b>509</b></div><div class="stack-bar stack-sm"><div style="width:14.51%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Edit files</span><b>399</b></div><div class="stack-bar stack-sm"><div style="width:11.37%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Write files</span><b>139</b></div><div class="stack-bar stack-sm"><div style="width:3.96%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Tasks</span><b>77</b></div><div class="stack-bar stack-sm"><div style="width:2.19%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Delegate</span><b>27</b></div><div class="stack-bar stack-sm"><div style="width:0.77%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Messages</span><b>21</b></div><div class="stack-bar stack-sm"><div style="width:0.60%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Other tools</span><b>12</b></div><div class="stack-bar stack-sm"><div style="width:0.34%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Questions</span><b>11</b></div><div class="stack-bar stack-sm"><div style="width:0.31%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Plugins</span><b>8</b></div><div class="stack-bar stack-sm"><div style="width:0.23%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Scheduling</span><b>6</b></div><div class="stack-bar stack-sm"><div style="width:0.17%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Workflows</span><b>5</b></div><div class="stack-bar stack-sm"><div style="width:0.14%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Images</span><b>1</b></div><div class="stack-bar stack-sm"><div style="width:0.03%;background:var(--pink)"></div></div></div><p class="kpi-sub">Counts include attempts and cleared steps. Names of files, commands and search text stay private.</p><div class="reading"><span>Checkpoints</span><b>17</b></div><div class="reading"><span>Recorded retries</span><b>19</b></div><div class="reading"><span>Steps with errors</span><b>80</b></div><div class="reading"><span>Cancelled or interrupted</span><b>21</b></div><div class="reading"><span>Calls with retries or in interrupted runs</span><b>170 · $6.04</b></div><p class="kpi-sub">This counts the full value of those calls.</p></div></div><div class="period-panel panel-lifetime"><strong>All calls saved on this device</strong><div class="row-between"><b class="period-value">$338.57</b><strong>734.34M tokens</strong></div><div class="kpi-sub">7,402 calls · 434 chats · 92.9% input reused</div><div class="reading"><span>Fresh input</span><b>51,583,360 · $129.65</b></div><div class="reading"><span>Cached input</span><b>674,096,874 · $93.23</b></div><div class="reading"><span>Reasoning</span><b>3,447,569 · $46.33</b></div><div class="reading"><span>Reply</span><b>5,208,610 · $69.36</b></div><div class="row-between kpi-sub"><span>Gemini</span><b>$325.29</b></div><div class="row-between kpi-sub"><span>Claude &amp; GPT</span><b>$13.28</b></div><div class="activity-panel"><div class="figures"><div class="figure"><b>1,395</b><span>Your messages</span></div><div class="figure"><b>7,383</b><span>AI response steps</span></div><div class="figure"><b>9,813</b><span>Tool actions</span></div><div class="figure"><b>40</b><span>Helper chats</span></div></div><h4>Behind your messages</h4><div class="flow"><div class="figure"><b>1,387</b><span>Linked messages</span></div><div class="figure"><b>6,197</b><span>Model calls</span></div><div class="figure"><b>8,279</b><span>Tool actions</span></div></div><p class="kpi-sub">Only main chats with one message per execution count here. Each action must fall in this period.</p><div class="reading"><span>Linked API value</span><b>$288.95</b></div><div class="reading"><span>Other work, including helpers</span><b>1,205 calls · $49.62</b></div><h4>Typical linked message</h4><div class="figures"><div class="figure"><b>$0.0871</b><span>API value</span></div><div class="figure"><b>2</b><span>Model calls</span></div><div class="figure"><b>2</b><span>Tool actions</span></div><div class="figure"><b>34.1s</b><span>Observed span</span></div></div><div class="reading"><span>Tokens used</span><b>165,363</b></div><div class="reading"><span>Reasoning tokens</span><b>634</b></div><p class="kpi-sub">Medians. Span runs from the message to the last recorded completion in this selection (1,387 measured). A boundary can cut an interaction short.</p><div class="reading"><span>No linked tools</span><b>429 messages</b></div><div class="reading"><span>Most calls for one message</span><b>63</b></div><div class="reading"><span>Highest message value</span><b>$5.29</b></div><h4>What the tools did</h4><div class="meter"><div class="reading"><span>Terminal</span><b>4,290</b></div><div class="stack-bar stack-sm"><div style="width:100.00%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Read files</span><b>3,084</b></div><div class="stack-bar stack-sm"><div style="width:71.89%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Planning</span><b>788</b></div><div class="stack-bar stack-sm"><div style="width:18.37%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Web research</span><b>708</b></div><div class="stack-bar stack-sm"><div style="width:16.50%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Edit files</span><b>506</b></div><div class="stack-bar stack-sm"><div style="width:11.79%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Write files</span><b>177</b></div><div class="stack-bar stack-sm"><div style="width:4.13%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Tasks</span><b>125</b></div><div class="stack-bar stack-sm"><div style="width:2.91%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Delegate</span><b>43</b></div><div class="stack-bar stack-sm"><div style="width:1.00%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Messages</span><b>34</b></div><div class="stack-bar stack-sm"><div style="width:0.79%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Questions</span><b>13</b></div><div class="stack-bar stack-sm"><div style="width:0.30%;background:var(--pink)"></div></div></div><div class="meter"><div class="reading"><span>Other tools</span><b>12</b></div><div class="stack-bar stack-sm"><div style="width:0.28%;background:var(--blue)"></div></div></div><div class="meter"><div class="reading"><span>Scheduling</span><b>11</b></div><div class="stack-bar stack-sm"><div style="width:0.26%;background:var(--lav)"></div></div></div><div class="meter"><div class="reading"><span>Images</span><b>9</b></div><div class="stack-bar stack-sm"><div style="width:0.21%;background:var(--mint)"></div></div></div><div class="meter"><div class="reading"><span>Plugins</span><b>8</b></div><div class="stack-bar stack-sm"><div style="width:0.19%;background:var(--amber)"></div></div></div><div class="meter"><div class="reading"><span>Workflows</span><b>5</b></div><div class="stack-bar stack-sm"><div style="width:0.12%;background:var(--pink)"></div></div></div><p class="kpi-sub">Counts include attempts and cleared steps. Names of files, commands and search text stay private.</p><div class="reading"><span>Checkpoints</span><b>19</b></div><div class="reading"><span>Recorded retries</span><b>19</b></div><div class="reading"><span>Steps with errors</span><b>88</b></div><div class="reading"><span>Cancelled or interrupted</span><b>29</b></div><div class="reading"><span>Calls with retries or in interrupted runs</span><b>341 · $12.91</b></div><p class="kpi-sub">This counts the full value of those calls.</p></div></div><p class="kpi-sub research-note">Dollar amounts estimate what this work would cost at public API prices. Your subscription is billed separately.</p></div><div class="card insight"><div class="row-between"><h3>Activity calendar</h3><span class="pill pill-mint">GitHub style</span></div><div class="figures"><div class="figure"><b>26</b><span>Active days</span></div><div class="figure"><b>3</b><span>Quiet days</span></div><div class="figure"><b>1d</b><span>Current streak</span></div><div class="figure"><b>25d</b><span>Longest streak</span></div></div><div class="reading"><span>Typical active day</span><b>$10.99</b></div><div class="reading"><span>Most expensive day</span><b>12 Dec 2026 · $35.33 · 557 calls</b></div><div class="heat-dow"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class="heat-month">Nov 2026</div><div class="heat"><span class="heat-pad" aria-hidden="true"></span><span class="heat-pad" aria-hidden="true"></span><span class="heat-pad" aria-hidden="true"></span><span class="heat-pad" aria-hidden="true"></span><span class="heat-2" title="27 Nov 2026 · $7.42 · 207 calls">27</span><span class="heat-3" title="28 Nov 2026 · $19.25 · 427 calls">28</span><span class="heat-1" title="29 Nov 2026 · $0.13 · 7 calls">29</span><span class="heat-4" title="30 Nov 2026 · $24.80 · 696 calls">30</span></div><div class="heat-month">Dec 2026</div><div class="heat"><span class="heat-pad" aria-hidden="true"></span><span class="heat-2" title="01 Dec 2026 · $8.15 · 215 calls">1</span><span class="heat-1" title="02 Dec 2026 · $0.77 · 38 calls">2</span><span class="heat-3" title="03 Dec 2026 · $12.92 · 258 calls">3</span><span class="heat-3" title="04 Dec 2026 · $10.28 · 227 calls">4</span><span class="heat-2" title="05 Dec 2026 · $5.21 · 152 calls">5</span><span class="heat-3" title="06 Dec 2026 · $15.05 · 483 calls">6</span><span class="heat-2" title="07 Dec 2026 · $6.01 · 157 calls">7</span><span class="heat-3" title="08 Dec 2026 · $22.47 · 427 calls">8</span><span class="heat-3" title="09 Dec 2026 · $10.99 · 175 calls">9</span><span class="heat-2" title="10 Dec 2026 · $2.52 · 84 calls">10</span><span class="heat-3" title="11 Dec 2026 · $11.04 · 284 calls">11</span><span class="heat-4" title="12 Dec 2026 · $35.33 · 557 calls">12</span><span class="heat-2" title="13 Dec 2026 · $8.11 · 122 calls">13</span><span class="heat-2" title="14 Dec 2026 · $5.16 · 139 calls">14</span><span class="heat-4" title="15 Dec 2026 · $31.35 · 577 calls">15</span><span class="heat-3" title="16 Dec 2026 · $20.30 · 336 calls">16</span><span class="heat-3" title="17 Dec 2026 · $20.16 · 304 calls">17</span><span class="heat-3" title="18 Dec 2026 · $9.09 · 272 calls">18</span><span class="heat-3" title="19 Dec 2026 · $13.91 · 232 calls">19</span><span class="heat-3" title="20 Dec 2026 · $10.90 · 414 calls">20</span><span class="heat-3" title="21 Dec 2026 · $12.61 · 355 calls">21</span><span class="heat-0" title="22 Dec 2026 · $0.00 · 0 calls">22</span><span class="heat-0" title="23 Dec 2026 · $0.00 · 0 calls">23</span><span class="heat-0" title="24 Dec 2026 · $0.00 · 0 calls">24</span><span class="heat-3 heat-today" title="25 Dec 2026 · $14.63 · 257 calls">25</span></div><div class="heat-legend"><span>Less</span><i class="heat-0"></i><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><i class="heat-4"></i><span>More</span></div></div><div class="card"><div class="row-between"><strong>Daily consumption &amp; spikes</strong><span class="pill pill-sun">Typical $10.90/d · Avg $11.67/d</span></div><div class="kpi-sub">Chart shows last 16 days · 26 active / 3 rest days · peak $35.33 (12-12)</div><svg class="neo-svg" viewBox="0 0 420 188" width="100%" role="img" aria-label="Daily API value consumption"><line x1="38" y1="160.0" x2="404" y2="160.0" stroke="var(--line)" stroke-dasharray="4 4"/><text x="33" y="163.0" text-anchor="end" font-size="9" font-weight="800" fill="var(--muted)">$0</text><line x1="38" y1="93.0" x2="404" y2="93.0" stroke="var(--line)" stroke-dasharray="4 4"/><text x="33" y="96.0" text-anchor="end" font-size="9" font-weight="800" fill="var(--muted)">$20</text><line x1="38" y1="26.0" x2="404" y2="26.0" stroke="var(--line)" stroke-dasharray="4 4"/><text x="33" y="29.0" text-anchor="end" font-size="9" font-weight="800" fill="var(--muted)">$40</text><rect x="43.6" y="153.0" width="14.6" height="8.5" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="42.1" y="151.5" width="14.6" height="8.5" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-10: $2.52 · 84 calls · 84.1% cache</title></rect><rect x="66.5" y="124.1" width="14.6" height="37.4" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="65.0" y="122.6" width="14.6" height="37.4" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-11: $11.04 · 284 calls · 90.6% cache</title></rect><rect x="89.4" y="41.9" width="14.6" height="119.6" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="87.9" y="40.4" width="14.6" height="119.6" rx="3" fill="url(#hatch-coral)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-12: $35.33 · SPIKE · 557 calls · 95.3% cache</title></rect><polygon points="95.2,28.5 96.6,31.5 99.6,32.9 96.6,34.2 95.2,37.3 93.8,34.2 90.8,32.9 93.8,31.5" fill="var(--sun)" stroke="var(--border-ink)" stroke-width="1.2" stroke-linejoin="round"/><rect x="112.2" y="134.0" width="14.6" height="27.5" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="110.7" y="132.5" width="14.6" height="27.5" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-13: $8.11 · 122 calls · 96.0% cache</title></rect><rect x="135.1" y="144.0" width="14.6" height="17.5" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="133.6" y="142.5" width="14.6" height="17.5" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-14: $5.16 · 139 calls · 85.5% cache</title></rect><rect x="158.0" y="55.3" width="14.6" height="106.2" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="156.5" y="53.8" width="14.6" height="106.2" rx="3" fill="url(#hatch-coral)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-15: $31.35 · SPIKE · 577 calls · 96.3% cache</title></rect><polygon points="163.8,41.9 165.2,45.0 168.2,46.3 165.2,47.7 163.8,50.7 162.4,47.7 159.4,46.3 162.4,45.0" fill="var(--sun)" stroke="var(--border-ink)" stroke-width="1.2" stroke-linejoin="round"/><rect x="180.9" y="92.7" width="14.6" height="68.8" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="179.4" y="91.2" width="14.6" height="68.8" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-16: $20.30 · 336 calls · 96.3% cache</title></rect><rect x="203.7" y="93.2" width="14.6" height="68.3" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="202.2" y="91.7" width="14.6" height="68.3" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-17: $20.16 · 304 calls · 97.8% cache</title></rect><rect x="226.6" y="130.7" width="14.6" height="30.8" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="225.1" y="129.2" width="14.6" height="30.8" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-18: $9.09 · 272 calls · 89.8% cache</title></rect><rect x="249.5" y="114.4" width="14.6" height="47.1" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="248.0" y="112.9" width="14.6" height="47.1" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-19: $13.91 · 232 calls · 92.8% cache</title></rect><rect x="272.4" y="124.6" width="14.6" height="36.9" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="270.9" y="123.1" width="14.6" height="36.9" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-20: $10.90 · 414 calls · 80.9% cache</title></rect><rect x="295.2" y="118.8" width="14.6" height="42.7" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="293.7" y="117.3" width="14.6" height="42.7" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-21: $12.61 · 355 calls · 89.5% cache</title></rect><rect x="386.7" y="111.9" width="14.6" height="49.6" rx="3" fill="var(--shadow-ink)" opacity=".16"/><rect x="385.2" y="110.4" width="14.6" height="49.6" rx="3" fill="url(#hatch-blue)" stroke="var(--border-ink)" stroke-width="1.5"><title>2026-12-25: $14.63 · 257 calls · 95.9% cache</title></rect><path d="M38 160.0 H404" stroke="var(--border-ink)" stroke-width="2.2" stroke-linecap="round"/><line x1="38" y1="99.8" x2="404" y2="99.8" stroke="var(--border-ink)" stroke-width="2" stroke-dasharray="6 4" opacity=".75"/><text x="38" y="14.5" text-anchor="start" font-size="8" font-weight="850" fill="var(--muted)">DAILY SPEND ($)</text><line x1="316.0" y1="11.5" x2="327.0" y2="11.5" stroke="var(--border-ink)" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="330.0" y="5.0" width="74" height="13" rx="4" fill="var(--sun)" stroke="var(--border-ink)" stroke-width="1.4"/><text x="367.0" y="14.5" text-anchor="middle" font-size="8" font-weight="900" fill="#141412">$18/D REF</text><text x="49.4" y="179" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">12-10</text><text x="118.1" y="179" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">12-13</text><text x="186.7" y="179" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">12-16</text><text x="255.3" y="179" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">12-19</text><text x="323.9" y="179" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">12-22</text><text x="392.6" y="179" text-anchor="middle" font-size="8.5" font-weight="800" fill="var(--muted)">12-25</text></svg><div class="legend" style="margin-top:8px"><span><span class="dot" style="background:var(--blue)"></span>Daily API value ($)</span><span><span class="dot" style="background:var(--primary)"></span>Unusual spike day</span><span><span class="dot" style="background:var(--amber)"></span>Combined daily ref budget ($17.78/d)</span></div><div class="viz-sub"><div class="row-between"><strong>Unusual spending spikes detected</strong><span class="pill pill-primary">4 days</span></div><div class="spike-list"><div class="spike-row"><div class="row-between"><strong>2026-12-15 · $31.35</strong><span class="pill pill-primary">2.8× typical</span></div><div class="kpi-sub">577 calls (2.2× typical) · Gemini 4 Neon (High) drove 96% · 1 chat accounted for $21.29 (68%) · 1.8× daily ref budget</div></div><div class="spike-row"><div class="row-between"><strong>2026-12-12 · $35.33</strong><span class="pill pill-primary">3.2× typical</span></div><div class="kpi-sub">557 calls (2.2× typical) · Gemini 4 Neon (High) drove 75% · 1 chat accounted for $14.26 (40%) · 2.0× daily ref budget</div></div><div class="spike-row"><div class="row-between"><strong>2026-12-08 · $22.47</strong><span class="pill pill-primary">2.0× typical</span></div><div class="kpi-sub">427 calls (1.7× typical) · Gemini 4 Neon (High) drove 66% · 1.3× daily ref budget</div></div></div><p class="kpi-sub" style="margin-top:6px">Showing top 3 of 4 unusual days (threshold ≥ $22.03 based on your $11.01 typical active day).</p></div></div><div class="card"><div class="row-between"><strong>Weekly quota comparison</strong><span class="pill pill-lav">Same elapsed time</span></div><p class="kpi-sub" style="margin-bottom:10px">API value across matched pools rose +151% ($6.88 → $17.26).</p><div class="wk-grid"><div class="wk-card"><div class="row-between"><strong>Gemini</strong><span class="pill pill-primary">+182%</span></div><div class="wk-bars"><div class="wk-row"><span>Earlier</span><div class="stack-bar stack-sm"><div style="width:35.43%;background:var(--bar-prior)"></div></div><strong>$5.16</strong></div><div class="wk-row"><span>Now</span><div class="stack-bar stack-sm"><div style="width:8.50%;background:var(--blue)"></div><div style="width:91.50%;background:var(--amber)"></div></div><strong>$14.58</strong></div></div><div class="wk-meta"><span>Calls: <strong>139 → 256</strong></span><span>Avg/call: <strong>$0.037 → $0.057</strong></span><span>Cache: <strong>85.5% → 96.0%</strong></span></div><div class="impact"><strong>Without one chat, usage fell</strong><div><span class="dot" style="background:var(--amber)"></span>That chat · $0.00 → $13.34</div><div>The rest · $5.16 → $1.24</div></div></div><div class="wk-card"><div class="row-between"><strong>Claude &amp; GPT</strong><span class="pill pill-primary">+57%</span></div><div class="wk-bars"><div class="wk-row"><span>Earlier</span><div class="stack-bar stack-sm"><div style="width:63.82%;background:var(--bar-prior)"></div></div><strong>$1.71</strong></div><div class="wk-row"><span>Now</span><div class="stack-bar stack-sm"><div style="width:78.95%;background:var(--lav)"></div><div style="width:21.05%;background:var(--amber)"></div></div><strong>$2.68</strong></div></div><div class="wk-meta"><span>Calls: <strong>69 → 78</strong></span><span>Avg/call: <strong>$0.025 → $0.034</strong></span><span>Cache: <strong>78.6% → 84.8%</strong></span></div><div class="impact"><strong>One chat stood out</strong><div><span class="dot" style="background:var(--amber)"></span>That chat · $0.00 → $0.56</div><div>The rest · $1.71 → $2.12</div></div></div></div><div class="viz-sub"><div class="row-between"><strong>What changed &amp; why</strong><span class="pill pill-blue">Plain English</span></div><div class="explain-list"><div class="explain-item"><p>Gemini usage went from $5.16 to $14.58 (+182.2%): you made 84.2% more calls (139 → 256) and each call cost 53.3% more on average ($0.0372 → $0.0569), while caching actually improved (85.5% → 96.0%).</p><div class="explain-tags"><span class="tag">more calls (+84%, +$4.35)</span><span class="tag">heavier turns (+53% avg/call, +$5.06)</span><span class="tag">caching improved (85.5% → 96.0%)</span><span class="tag">Gemini 4 Neon (High) moved $5.16 → $12.01</span></div><div class="driver-chart"><div class="row-between"><strong>Change in API value</strong><span class="tag">+$9.41</span></div><div class="driver"><span>Call count</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:9.83%"></i></div><b>+$4.35</b></div><div class="driver"><span>Model mix</span><div class="driver-axis" aria-hidden="true"><i class="decrease" style="width:1.85%"></i></div><b>−$0.82</b></div><div class="driver"><span>Input size</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:50.00%"></i></div><b>+$22.10</b></div><div class="driver"><span>Cache reuse</span><div class="driver-axis" aria-hidden="true"><i class="decrease" style="width:38.31%"></i></div><b>−$16.94</b></div><div class="driver"><span>Thinking</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:0.37%"></i></div><b>+$0.17</b></div><div class="driver"><span>Replies</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:1.24%"></i></div><b>+$0.55</b></div><p class="kpi-sub">Estimated effects, applied from top to bottom. New and dropped models count toward model mix. Totals may differ by pennies after rounding.</p></div><p class="kpi-sub" style="margin-top:5px"><strong>What it means:</strong> Local API value so far equals 12% of the $120/wk reference.</p></div><div class="explain-item"><p>Claude &amp; GPT usage went from $1.71 to $2.68 (+56.7%): you made 13.0% more calls (69 → 78) and each call cost 38.6% more on average ($0.0248 → $0.0344), while caching actually improved (78.6% → 84.8%).</p><div class="explain-tags"><span class="tag">more calls (+13%, +$0.22)</span><span class="tag">heavier turns (+39% avg/call, +$0.75)</span><span class="tag">caching improved (78.6% → 84.8%)</span><span class="tag">Claude Opus 5.5 (High) moved $0.00 → $1.32</span></div><div class="driver-chart"><div class="row-between"><strong>Change in API value</strong><span class="tag">+$0.97</span></div><div class="driver"><span>Call count</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:19.30%"></i></div><b>+$0.22</b></div><div class="driver"><span>Model mix</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:50.00%"></i></div><b>+$0.58</b></div><div class="driver"><span>Input size</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:20.52%"></i></div><b>+$0.24</b></div><div class="driver"><span>Cache reuse</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:2.66%"></i></div><b>+$0.03</b></div><div class="driver"><span>Thinking</span><div class="driver-axis" aria-hidden="true"><i class="increase" style="width:0.00%"></i></div><b>$0.00</b></div><div class="driver"><span>Replies</span><div class="driver-axis" aria-hidden="true"><i class="decrease" style="width:8.59%"></i></div><b>−$0.10</b></div><p class="kpi-sub">Estimated effects, applied from top to bottom. New and dropped models count toward model mix. Totals may differ by pennies after rounding.</p></div><p class="kpi-sub" style="margin-top:5px"><strong>What it means:</strong> Local API value so far equals 60% of the $4.45/wk reference.</p></div></div></div></div><div class="card"><div class="row-between"><strong>Recent daily breakdown</strong><span class="pill pill-mint">Local dates</span></div><div class="legend" style="margin-top:6px"><span><span class="dot" style="background:var(--mint)"></span>Gemini</span><span><span class="dot" style="background:var(--lav)"></span>Claude &amp; GPT</span></div><div class="ledger-list"><div class="ledger-row"><div class="ledger-day"><strong>2026-12-25</strong><span>257 calls</span></div><div class="ledger-mid"><div class="stack-bar"><div style="width:99.6%;background:var(--mint)" title="Gemini $14.58"></div><div style="width:2.0%;background:var(--lav)" title="Claude &amp; GPT $0.06"></div></div><div class="ledger-split">Gem $14.58 · C/G $0.06 · 96% cache</div></div><div class="ledger-amt"><strong>$14.63</strong></div></div><div class="ledger-row"><div class="ledger-day"><strong>2026-12-24</strong><span>0 calls</span></div><div class="ledger-mid"><div class="stack-bar"></div><div class="ledger-split">Rest day · idle</div></div><div class="ledger-amt"><strong>$0.00</strong></div></div><div class="ledger-row"><div class="ledger-day"><strong>2026-12-23</strong><span>0 calls</span></div><div class="ledger-mid"><div class="stack-bar"></div><div class="ledger-split">Rest day · idle</div></div><div class="ledger-amt"><strong>$0.00</strong></div></div><div class="ledger-row"><div class="ledger-day"><strong>2026-12-22</strong><span>0 calls</span></div><div class="ledger-mid"><div class="stack-bar"></div><div class="ledger-split">Rest day · idle</div></div><div class="ledger-amt"><strong>$0.00</strong></div></div><div class="ledger-row"><div class="ledger-day"><strong>2026-12-21</strong><span>355 calls</span></div><div class="ledger-mid"><div class="stack-bar"><div style="width:68.2%;background:var(--mint)" title="Gemini $9.99"></div><div style="width:18.0%;background:var(--lav)" title="Claude &amp; GPT $2.63"></div></div><div class="ledger-split">Gem $9.99 · C/G $2.63 · 90% cache</div></div><div class="ledger-amt"><strong>$12.61</strong></div></div><div class="ledger-row"><div class="ledger-day"><strong>2026-12-20</strong><span>414 calls</span></div><div class="ledger-mid"><div class="stack-bar"><div style="width:74.5%;background:var(--mint)" title="Gemini $10.90"></div></div><div class="ledger-split">Gemini $10.90 · 81% cache</div></div><div class="ledger-amt"><strong>$10.90</strong></div></div><div class="ledger-row"><div class="ledger-day"><strong>2026-12-19</strong><span>232 calls</span></div><div class="ledger-mid"><div class="stack-bar"><div style="width:95.0%;background:var(--mint)" title="Gemini $13.91"></div></div><div class="ledger-split">Gemini $13.91 · 93% cache</div></div><div class="ledger-amt"><strong>$13.91</strong></div></div></div><p class="kpi-sub" style="margin-top:8px">22 earlier days and recorded quota peaks are in Advanced.</p></div>
+</section>
+<section id="models"><h2><span class="index">05</span>How do my models work?</h2>
+<p class="kpi-sub">Ranked by calls in active weekly quotas, then lifetime to fill gaps. Daily medians compare the same local time. Changes compares similar work across weeks.</p><div class="card insight"><div class="row-between"><h3>Gemini 4 Neon (High)</h3><span class="pill pill-lav">#1</span></div><div class="model-tabs"><input class="sr-only" type="radio" name="model-1" id="model-1-0" checked><label for="model-1-0">Today</label><div class="model-pane"><div class="reading"><span>Active weekly calls</span><b>165</b></div><div class="reading"><span>Lifetime calls</span><b>4,339</b></div><h4>Does it feel different today?</h4><p class="kpi-sub">Yesterday → today · 0 → 165 calls by this time. Work can differ.</p><p class="take">No earlier comparison yet.</p><div class="reading"><span>First token</span><b>— → 7.33s</b></div><div class="reading"><span>Speed</span><b>— → 174.1 tok/s</b></div><div class="reading"><span>Thinking time</span><b>— → 14.45s</b></div><div class="reading"><span>Reasoning tokens</span><b>— → 198</b></div><div class="reading"><span>Reply tokens</span><b>— → 235</b></div><div class="reading"><span>Input tokens</span><b>— → 286,076</b></div><div class="reading"><span>Input reused</span><b>— → 98.9%</b></div><div class="reading"><span>Calls / message</span><b>— → 2</b></div><div class="reading"><span>Tools / message</span><b>— → 1</b></div><div class="reading"><span>Message time</span><b>— → 44.78s</b></div><p class="kpi-sub">Message measures use linked, single-model requests. Other rows describe individual calls.</p></div><input class="sr-only" type="radio" name="model-1" id="model-1-1"><label for="model-1-1">Trends</label><div class="model-pane"><h4>How has it changed?</h4><p class="kpi-sub">12 Dec – 25 Dec · Daily medians and range. Green is today. Grey marks missing days.</p><div class="history-strips"><div class="reading"><span>Speed</span><b>174.1 tok/s – 239.9 tok/s</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="7.9" width="16" height="27.1" rx="1" fill="var(--blue)"><title>12 Dec · 196.7 tok/s</title></rect><rect x="21" y="10.4" width="16" height="24.6" rx="1" fill="var(--blue)"><title>13 Dec · 179.2 tok/s</title></rect><rect x="41" y="2.3" width="16" height="32.7" rx="1" fill="var(--blue)"><title>14 Dec · 237.9 tok/s</title></rect><rect x="61" y="6.0" width="16" height="29.0" rx="1" fill="var(--blue)"><title>15 Dec · 210.6 tok/s</title></rect><rect x="81" y="7.6" width="16" height="27.4" rx="1" fill="var(--blue)"><title>16 Dec · 199.5 tok/s</title></rect><rect x="101" y="5.9" width="16" height="29.1" rx="1" fill="var(--blue)"><title>17 Dec · 211.5 tok/s</title></rect><rect x="121" y="8.7" width="16" height="26.3" rx="1" fill="var(--blue)"><title>18 Dec · 191.5 tok/s</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>20 Dec · 239.9 tok/s</title></rect><rect x="181" y="4.9" width="16" height="30.1" rx="1" fill="var(--blue)"><title>21 Dec · 218.8 tok/s</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="11.0" width="16" height="24.0" rx="1" fill="var(--mint)"><title>25 Dec · 174.1 tok/s</title></rect></svg><div class="reading"><span>First token</span><b>4.44s – 8.82s</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="14.0" width="16" height="21.0" rx="1" fill="var(--blue)"><title>12 Dec · 5.62s</title></rect><rect x="21" y="13.2" width="16" height="21.8" rx="1" fill="var(--blue)"><title>13 Dec · 5.82s</title></rect><rect x="41" y="18.4" width="16" height="16.6" rx="1" fill="var(--blue)"><title>14 Dec · 4.44s</title></rect><rect x="61" y="14.3" width="16" height="20.7" rx="1" fill="var(--blue)"><title>15 Dec · 5.53s</title></rect><rect x="81" y="15.0" width="16" height="20.0" rx="1" fill="var(--blue)"><title>16 Dec · 5.34s</title></rect><rect x="101" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>17 Dec · 8.82s</title></rect><rect x="121" y="17.1" width="16" height="17.9" rx="1" fill="var(--blue)"><title>18 Dec · 4.78s</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="18.0" width="16" height="17.0" rx="1" fill="var(--blue)"><title>20 Dec · 4.55s</title></rect><rect x="181" y="10.6" width="16" height="24.4" rx="1" fill="var(--blue)"><title>21 Dec · 6.52s</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="7.6" width="16" height="27.4" rx="1" fill="var(--mint)"><title>25 Dec · 7.33s</title></rect></svg><div class="reading"><span>Reasoning tokens</span><b>93 – 272</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="10.7" width="16" height="24.3" rx="1" fill="var(--blue)"><title>12 Dec · 200</title></rect><rect x="21" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>13 Dec · 272</title></rect><rect x="41" y="11.7" width="16" height="23.3" rx="1" fill="var(--blue)"><title>14 Dec · 192</title></rect><rect x="61" y="15.0" width="16" height="20.0" rx="1" fill="var(--blue)"><title>15 Dec · 165</title></rect><rect x="81" y="18.2" width="16" height="16.8" rx="1" fill="var(--blue)"><title>16 Dec · 138</title></rect><rect x="101" y="23.7" width="16" height="11.3" rx="1" fill="var(--blue)"><title>17 Dec · 93</title></rect><rect x="121" y="20.9" width="16" height="14.1" rx="1" fill="var(--blue)"><title>18 Dec · 116</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="13.9" width="16" height="21.1" rx="1" fill="var(--blue)"><title>20 Dec · 174</title></rect><rect x="181" y="22.0" width="16" height="13.0" rx="1" fill="var(--blue)"><title>21 Dec · 107</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="11.0" width="16" height="24.0" rx="1" fill="var(--mint)"><title>25 Dec · 198</title></rect></svg><div class="reading"><span>Reply tokens</span><b>151 – 552</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="18.3" width="16" height="16.7" rx="1" fill="var(--blue)"><title>12 Dec · 280</title></rect><rect x="21" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>13 Dec · 552</title></rect><rect x="41" y="25.4" width="16" height="9.6" rx="1" fill="var(--blue)"><title>14 Dec · 160</title></rect><rect x="61" y="20.5" width="16" height="14.5" rx="1" fill="var(--blue)"><title>15 Dec · 244</title></rect><rect x="81" y="20.5" width="16" height="14.5" rx="1" fill="var(--blue)"><title>16 Dec · 243</title></rect><rect x="101" y="23.1" width="16" height="11.9" rx="1" fill="var(--blue)"><title>17 Dec · 199</title></rect><rect x="121" y="26.0" width="16" height="9.0" rx="1" fill="var(--blue)"><title>18 Dec · 151</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="22.3" width="16" height="12.7" rx="1" fill="var(--blue)"><title>20 Dec · 212</title></rect><rect x="181" y="17.4" width="16" height="17.6" rx="1" fill="var(--blue)"><title>21 Dec · 294</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="21.0" width="16" height="14.0" rx="1" fill="var(--mint)"><title>25 Dec · 235</title></rect></svg><div class="reading"><span>Input reused</span><b>86.0% – 98.9%</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="3.0" width="16" height="32.0" rx="1" fill="var(--blue)"><title>12 Dec · 95.8%</title></rect><rect x="21" y="2.3" width="16" height="32.7" rx="1" fill="var(--blue)"><title>13 Dec · 98.0%</title></rect><rect x="41" y="6.3" width="16" height="28.7" rx="1" fill="var(--blue)"><title>14 Dec · 86.0%</title></rect><rect x="61" y="2.6" width="16" height="32.4" rx="1" fill="var(--blue)"><title>15 Dec · 97.2%</title></rect><rect x="81" y="2.4" width="16" height="32.6" rx="1" fill="var(--blue)"><title>16 Dec · 97.8%</title></rect><rect x="101" y="2.1" width="16" height="32.9" rx="1" fill="var(--blue)"><title>17 Dec · 98.6%</title></rect><rect x="121" y="3.0" width="16" height="32.0" rx="1" fill="var(--blue)"><title>18 Dec · 95.9%</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="5.2" width="16" height="29.8" rx="1" fill="var(--blue)"><title>20 Dec · 89.3%</title></rect><rect x="181" y="2.7" width="16" height="32.3" rx="1" fill="var(--blue)"><title>21 Dec · 96.9%</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="2.0" width="16" height="33.0" rx="1" fill="var(--mint)"><title>25 Dec · 98.9%</title></rect></svg></div></div><input class="sr-only" type="radio" name="model-1" id="model-1-2"><label for="model-1-2">Tools</label><div class="model-pane"><h4>What did it do? · 6,174 tool actions</h4><div class="reading"><span>Read files</span><b>2,182 · 35.3%</b></div><div class="rail"><i style="width:35.34%;background:var(--blue)"></i></div><div class="reading"><span>Terminal</span><b>2,492 · 40.4%</b></div><div class="rail"><i style="width:40.36%;background:var(--lav)"></i></div><div class="reading"><span>Write or edit</span><b>434 · 7.0%</b></div><div class="rail"><i style="width:7.03%;background:var(--mint)"></i></div><div class="reading"><span>Other</span><b>1,066 · 17.3%</b></div><div class="rail"><i style="width:17.27%;background:var(--amber)"></i></div><p class="kpi-sub">Lifetime share of this model’s recorded tool actions. Replies are counted separately.</p></div><input class="sr-only" type="radio" name="model-1" id="model-1-3"><label for="model-1-3">Capacity</label><div class="model-pane"><h4>Could I use it for everything?</h4><p class="take">Likely to hit a limit</p><div class="reading"><span>Typical active day × 7</span><b>81% of week</b></div><div class="reading"><span>Heaviest day × 7</span><b>219% of week</b></div><div class="reading"><span>Busiest 5-hour stretch</span><b>106% of 5 hours</b></div><div class="reading"><span>Estimated calls · 5h / week</span><b>555 / 2,223</b></div><p class="kpi-sub">Compared with historical reference limits at this model’s average price for all phone calls. Based on 25 prior active days. The rolling peak tests a burst of work.</p></div></div></div><div class="card insight"><div class="row-between"><h3>Gemini Helium (Medium)</h3><span class="pill pill-lav">#2</span></div><div class="model-tabs"><input class="sr-only" type="radio" name="model-2" id="model-2-0" checked><label for="model-2-0">Today</label><div class="model-pane"><div class="reading"><span>Active weekly calls</span><b>55</b></div><div class="reading"><span>Lifetime calls</span><b>60</b></div><h4>Does it feel different today?</h4><p class="kpi-sub">Yesterday → today · 0 → 55 calls by this time. Work can differ.</p><p class="take">No earlier comparison yet.</p><div class="reading"><span>First token</span><b>— → 3.20s</b></div><div class="reading"><span>Speed</span><b>— → 391.7 tok/s</b></div><div class="reading"><span>Thinking time</span><b>— → 4.51s</b></div><div class="reading"><span>Reasoning tokens</span><b>— → 62</b></div><div class="reading"><span>Reply tokens</span><b>— → 96</b></div><div class="reading"><span>Input tokens</span><b>— → 33,660</b></div><div class="reading"><span>Input reused</span><b>— → 92.0%</b></div><div class="reading"><span>Calls / message</span><b>— → 2</b></div><div class="reading"><span>Tools / message</span><b>— → 1</b></div><div class="reading"><span>Message time</span><b>— → 11.88s</b></div><p class="kpi-sub">Message measures use linked, single-model requests. Other rows describe individual calls.</p></div><input class="sr-only" type="radio" name="model-2" id="model-2-1"><label for="model-2-1">Trends</label><div class="model-pane"><h4>How has it changed?</h4><p class="kpi-sub">12 Dec – 25 Dec · Daily medians and range. Green is today. Grey marks missing days.</p><div class="history-strips"><div class="reading"><span>Speed</span><b>313.5 tok/s – 391.7 tok/s</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>18 Dec · —</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="8.6" width="16" height="26.4" rx="1" fill="var(--blue)"><title>20 Dec · 313.5 tok/s</title></rect><rect x="181" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>21 Dec · —</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="2.0" width="16" height="33.0" rx="1" fill="var(--mint)"><title>25 Dec · 391.7 tok/s</title></rect></svg><div class="reading"><span>First token</span><b>2.39s – 3.20s</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>18 Dec · —</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="10.4" width="16" height="24.6" rx="1" fill="var(--blue)"><title>20 Dec · 2.39s</title></rect><rect x="181" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>21 Dec · —</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="2.0" width="16" height="33.0" rx="1" fill="var(--mint)"><title>25 Dec · 3.20s</title></rect></svg><div class="reading"><span>Reasoning tokens</span><b>50 – 62</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>18 Dec · —</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="8.4" width="16" height="26.6" rx="1" fill="var(--blue)"><title>20 Dec · 50</title></rect><rect x="181" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>21 Dec · —</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="2.0" width="16" height="33.0" rx="1" fill="var(--mint)"><title>25 Dec · 62</title></rect></svg><div class="reading"><span>Reply tokens</span><b>96 – 563</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>18 Dec · —</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>20 Dec · 563</title></rect><rect x="181" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>21 Dec · —</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="29.4" width="16" height="5.6" rx="1" fill="var(--mint)"><title>25 Dec · 96</title></rect></svg><div class="reading"><span>Input reused</span><b>92.0% – 97.0%</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>18 Dec · —</title></rect><rect x="141" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>19 Dec · —</title></rect><rect x="161" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>20 Dec · 97.0%</title></rect><rect x="181" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>21 Dec · —</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="3.7" width="16" height="31.3" rx="1" fill="var(--mint)"><title>25 Dec · 92.0%</title></rect></svg></div></div><input class="sr-only" type="radio" name="model-2" id="model-2-2"><label for="model-2-2">Tools</label><div class="model-pane"><h4>What did it do? · 56 tool actions</h4><div class="reading"><span>Read files</span><b>13 · 23.2%</b></div><div class="rail"><i style="width:23.21%;background:var(--blue)"></i></div><div class="reading"><span>Terminal</span><b>15 · 26.8%</b></div><div class="rail"><i style="width:26.79%;background:var(--lav)"></i></div><div class="reading"><span>Write or edit</span><b>3 · 5.4%</b></div><div class="rail"><i style="width:5.36%;background:var(--mint)"></i></div><div class="reading"><span>Other</span><b>25 · 44.6%</b></div><div class="rail"><i style="width:44.64%;background:var(--amber)"></i></div><p class="kpi-sub">Lifetime share of this model’s recorded tool actions. Replies are counted separately.</p></div><input class="sr-only" type="radio" name="model-2" id="model-2-3"><label for="model-2-3">Capacity</label><div class="model-pane"><h4>Could I use it for everything?</h4><p class="take">Ample room at your pace</p><div class="reading"><span>Typical active day × 7</span><b>21% of week</b></div><div class="reading"><span>Heaviest day × 7</span><b>56% of week</b></div><div class="reading"><span>Busiest 5-hour stretch</span><b>27% of 5 hours</b></div><div class="reading"><span>Estimated calls · 5h / week</span><b>2,170 / 8,683</b></div><p class="kpi-sub">Compared with historical reference limits at this model’s average price for all phone calls. Based on 25 prior active days. The rolling peak tests a burst of work.</p></div></div></div><div class="card insight"><div class="row-between"><h3>Gemini Helium (High)</h3><span class="pill pill-lav">#3</span></div><div class="model-tabs"><input class="sr-only" type="radio" name="model-3" id="model-3-0" checked><label for="model-3-0">Today</label><div class="model-pane"><div class="reading"><span>Active weekly calls</span><b>36</b></div><div class="reading"><span>Lifetime calls</span><b>870</b></div><h4>Does it feel different today?</h4><p class="kpi-sub">Yesterday → today · 0 → 36 calls by this time. Work can differ.</p><p class="take">No earlier comparison yet.</p><div class="reading"><span>First token</span><b>— → 3.94s</b></div><div class="reading"><span>Speed</span><b>— → 319.2 tok/s</b></div><div class="reading"><span>Thinking time</span><b>— → 5.25s</b></div><div class="reading"><span>Reasoning tokens</span><b>— → 198</b></div><div class="reading"><span>Reply tokens</span><b>— → 178</b></div><div class="reading"><span>Input tokens</span><b>— → 25,398</b></div><div class="reading"><span>Input reused</span><b>— → 84.6%</b></div><div class="reading"><span>Calls / message</span><b>— → 2</b></div><div class="reading"><span>Tools / message</span><b>— → 0</b></div><div class="reading"><span>Message time</span><b>— → 11.53s</b></div><p class="kpi-sub">Message measures use linked, single-model requests. Other rows describe individual calls.</p></div><input class="sr-only" type="radio" name="model-3" id="model-3-1"><label for="model-3-1">Trends</label><div class="model-pane"><h4>How has it changed?</h4><p class="kpi-sub">12 Dec – 25 Dec · Daily medians and range. Green is today. Grey marks missing days.</p><div class="history-strips"><div class="reading"><span>Speed</span><b>319.2 tok/s – 500.2 tok/s</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>18 Dec · 500.2 tok/s</title></rect><rect x="141" y="6.1" width="16" height="28.9" rx="1" fill="var(--blue)"><title>19 Dec · 437.8 tok/s</title></rect><rect x="161" y="10.7" width="16" height="24.3" rx="1" fill="var(--blue)"><title>20 Dec · 369.0 tok/s</title></rect><rect x="181" y="12.4" width="16" height="22.6" rx="1" fill="var(--blue)"><title>21 Dec · 341.8 tok/s</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="13.9" width="16" height="21.1" rx="1" fill="var(--mint)"><title>25 Dec · 319.2 tok/s</title></rect></svg><div class="reading"><span>First token</span><b>2.62s – 3.94s</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="13.1" width="16" height="21.9" rx="1" fill="var(--blue)"><title>18 Dec · 2.62s</title></rect><rect x="141" y="12.2" width="16" height="22.8" rx="1" fill="var(--blue)"><title>19 Dec · 2.72s</title></rect><rect x="161" y="4.9" width="16" height="30.1" rx="1" fill="var(--blue)"><title>20 Dec · 3.60s</title></rect><rect x="181" y="3.6" width="16" height="31.4" rx="1" fill="var(--blue)"><title>21 Dec · 3.75s</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="2.0" width="16" height="33.0" rx="1" fill="var(--mint)"><title>25 Dec · 3.94s</title></rect></svg><div class="reading"><span>Reasoning tokens</span><b>128 – 205</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="14.4" width="16" height="20.6" rx="1" fill="var(--blue)"><title>18 Dec · 128</title></rect><rect x="141" y="8.8" width="16" height="26.2" rx="1" fill="var(--blue)"><title>19 Dec · 163</title></rect><rect x="161" y="5.1" width="16" height="29.9" rx="1" fill="var(--blue)"><title>20 Dec · 186</title></rect><rect x="181" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>21 Dec · 205</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="3.0" width="16" height="32.0" rx="1" fill="var(--mint)"><title>25 Dec · 198</title></rect></svg><div class="reading"><span>Reply tokens</span><b>178 – 286</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="12.2" width="16" height="22.8" rx="1" fill="var(--blue)"><title>18 Dec · 198</title></rect><rect x="141" y="2.7" width="16" height="32.3" rx="1" fill="var(--blue)"><title>19 Dec · 280</title></rect><rect x="161" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>20 Dec · 286</title></rect><rect x="181" y="4.5" width="16" height="30.5" rx="1" fill="var(--blue)"><title>21 Dec · 264</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="14.4" width="16" height="20.6" rx="1" fill="var(--mint)"><title>25 Dec · 178</title></rect></svg><div class="reading"><span>Input reused</span><b>84.6% – 92.6%</b></div><svg viewBox="0 0 280 36" width="100%" role="img" aria-label="Daily medians"><rect x="1" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>12 Dec · —</title></rect><rect x="21" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>13 Dec · —</title></rect><rect x="41" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>14 Dec · —</title></rect><rect x="61" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>15 Dec · —</title></rect><rect x="81" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>16 Dec · —</title></rect><rect x="101" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>17 Dec · —</title></rect><rect x="121" y="3.0" width="16" height="32.0" rx="1" fill="var(--blue)"><title>18 Dec · 89.9%</title></rect><rect x="141" y="2.5" width="16" height="32.5" rx="1" fill="var(--blue)"><title>19 Dec · 91.3%</title></rect><rect x="161" y="2.4" width="16" height="32.6" rx="1" fill="var(--blue)"><title>20 Dec · 91.3%</title></rect><rect x="181" y="2.0" width="16" height="33.0" rx="1" fill="var(--blue)"><title>21 Dec · 92.6%</title></rect><rect x="201" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>22 Dec · —</title></rect><rect x="221" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>23 Dec · —</title></rect><rect x="241" y="33.0" width="16" height="2.0" rx="1" fill="var(--line-strong)"><title>24 Dec · —</title></rect><rect x="261" y="4.8" width="16" height="30.2" rx="1" fill="var(--mint)"><title>25 Dec · 84.6%</title></rect></svg></div></div><input class="sr-only" type="radio" name="model-3" id="model-3-2"><label for="model-3-2">Tools</label><div class="model-pane"><h4>What did it do? · 1,027 tool actions</h4><div class="reading"><span>Read files</span><b>210 · 20.4%</b></div><div class="rail"><i style="width:20.45%;background:var(--blue)"></i></div><div class="reading"><span>Terminal</span><b>581 · 56.6%</b></div><div class="rail"><i style="width:56.57%;background:var(--lav)"></i></div><div class="reading"><span>Write or edit</span><b>11 · 1.1%</b></div><div class="rail"><i style="width:1.07%;background:var(--mint)"></i></div><div class="reading"><span>Other</span><b>225 · 21.9%</b></div><div class="rail"><i style="width:21.91%;background:var(--amber)"></i></div><p class="kpi-sub">Lifetime share of this model’s recorded tool actions. Replies are counted separately.</p></div><input class="sr-only" type="radio" name="model-3" id="model-3-3"><label for="model-3-3">Capacity</label><div class="model-pane"><h4>Could I use it for everything?</h4><p class="take">Usual pace fits</p><div class="reading"><span>Typical active day × 7</span><b>40% of week</b></div><div class="reading"><span>Heaviest day × 7</span><b>107% of week</b></div><div class="reading"><span>Busiest 5-hour stretch</span><b>52% of 5 hours</b></div><div class="reading"><span>Estimated calls · 5h / week</span><b>1,141 / 4,567</b></div><p class="kpi-sub">Compared with historical reference limits at this model’s average price for all phone calls. Based on 25 prior active days. The rolling peak tests a burst of work.</p></div></div></div><div class="card"><div class="row-between"><strong>Model-switching trade-offs &amp; potential quota savings</strong><span class="pill pill-sun">Est. · Gemini pool</span></div><div class="kpi-sub">Compared against your top model <strong>Gemini 4 Neon (High)</strong> (observed $0.0540/call · list $3 / $0.15 / $15 per 1M · 4,339 calls).</div><div class="tradeoff-grid"><div class="tradeoff-card"><div class="row-between"><strong>Gemini Helium (High)</strong><span class="pill pill-mint">-51% / call (obs.)</span></div><div class="kpi-sub">Observed <strong>$0.0263/call</strong> (870 calls) · 0.5× list price ($1.50 / $0.075 / $7.50 / 1M)</div><div class="kpi-sub">Speed &amp; latency: <strong>382 tok/s (2.0×) · 3.5s wait (-2.5s)</strong></div><div class="to-save"><strong>Est. savings (25% shift · 41 calls/wk):</strong> ~$1.14 so far this cycle (~1% of Gemini weekly cap)</div></div><div class="tradeoff-card"><div class="row-between"><strong>Gemini 4 Neon (Medium)</strong><span class="pill pill-mint">-40% / call (obs.)</span></div><div class="kpi-sub">Observed <strong>$0.0326/call</strong> (556 calls) · Same list rates (smaller avg turns)</div><div class="kpi-sub">Speed &amp; latency: <strong>200 tok/s (1.0×) · 5.1s wait (-0.9s)</strong></div><div class="to-save"><strong>Est. savings (25% shift · 41 calls/wk):</strong> ~$0.87 so far this cycle (~1% of Gemini weekly cap)</div></div><div class="tradeoff-card"><div class="row-between"><strong>Gemini 4 Hydrogen (High)</strong><span class="pill pill-mint">-51% / call (obs.)</span></div><div class="kpi-sub">Observed <strong>$0.0263/call</strong> (375 calls) · 0.5× list price ($1.50 / $0.075 / $7.50 / 1M)</div><div class="kpi-sub">Speed &amp; latency: <strong>297 tok/s (1.5×) · 3.8s wait (-2.2s)</strong></div><div class="to-save"><strong>Est. savings (25% shift · 41 calls/wk):</strong> ~$1.13 so far this cycle (~1% of Gemini weekly cap)</div></div></div><p class="kpi-sub" style="margin-top:9px">Estimates use your observed averages across different tasks; actual savings depend on task difficulty and call count. Start a fresh chat on the lighter model rather than switching mid-chat (mid-chat switches lose prompt cache).</p></div>
+</section>
+<section id="changes"><h2><span class="index">06</span>What changed?</h2>
+<div class="card insight"><div class="row-between"><h3>Does the same model feel different?</h3><span class="pill pill-lav">Matched work</span></div><p class="kpi-sub">We compare the same model at the same point in two weekly quotas. We group similar calls and check what happens when we leave out busy chats and days.</p><p class="kpi-sub">No repeated shift met the reporting rules. Some comparisons may have too few observations.</p></div><div class="card insight"><div class="row-between"><h3>Gemini 4 Neon (High)</h3><span class="pill pill-blue">Earlier → now</span></div><p class="kpi-sub">2026-12-14 03:07 to 2026-12-14 16:15 · 139 calls. From 2026-12-25 00:06 through refresh · 165 calls.</p><p class="kpi-sub">Too few comparable calls across separate chats to measure a difference.</p></div><div class="card insight"><div class="row-between"><h3>Gemini Helium (Medium)</h3><span class="pill pill-blue">Earlier → now</span></div><p class="kpi-sub">2026-12-14 03:07 to 2026-12-14 16:15 · 0 calls. From 2026-12-25 00:06 through refresh · 55 calls.</p><p class="kpi-sub">No calls in the earlier cycle yet — comparison starts once two cycles have calls.</p></div><div class="card insight"><div class="row-between"><h3>Gemini Helium (High)</h3><span class="pill pill-blue">Earlier → now</span></div><p class="kpi-sub">2026-12-14 03:07 to 2026-12-14 16:15 · 0 calls. From 2026-12-25 00:06 through refresh · 36 calls.</p><p class="kpi-sub">No calls in the earlier cycle yet — comparison starts once two cycles have calls.</p></div><div class="card insight"><div class="row-between"><h3>What else changed for Gemini?</h3><span class="pill pill-mint">Same weekly point</span></div><p class="kpi-sub">Call count changed +84.2%. Average API value per call changed +53.3%. Check whether your task mix shifted before attributing differences to the service.</p><div class="reading"><span>API value</span><b>$5.16 → $14.58</b></div><div class="reading"><span>Your messages</span><b>14 → 76</b></div><div class="reading"><span>Model calls</span><b>139 → 256</b></div><div class="reading"><span>Tool actions</span><b>236 → 259</b></div><div class="reading"><span>Typical input size</span><b>30,240 → 180,209</b></div><div class="reading"><span>Typical reasoning tokens</span><b>192 → 156</b></div><div class="reading"><span>Retries</span><b>0 → 0</b></div><div class="reading"><span>Step errors</span><b>0 → 2</b></div><div class="reading"><span>Typical reuse</span><b>86.0% → 98.0%</b></div><div class="reading"><span>Most used model</span><b>Gemini 4 Neon (High) → Gemini 4 Neon (High)</b></div><div class="reading"><span>Calls per linked message</span><b>8.7 → 2.8</b></div></div><div class="card insight"><div class="row-between"><h3>What else changed for Claude &amp; GPT?</h3><span class="pill pill-mint">Same weekly point</span></div><p class="kpi-sub">Call count changed +13.0%. Average API value per call changed +38.6%. Check whether your task mix shifted before attributing differences to the service.</p><div class="reading"><span>API value</span><b>$1.71 → $2.68</b></div><div class="reading"><span>Your messages</span><b>20 → 7</b></div><div class="reading"><span>Model calls</span><b>69 → 78</b></div><div class="reading"><span>Tool actions</span><b>50 → 83</b></div><div class="reading"><span>Typical input size</span><b>16,664 → 39,382</b></div><div class="reading"><span>Typical reasoning tokens</span><b>0 → 0</b></div><div class="reading"><span>Retries</span><b>0 → 0</b></div><div class="reading"><span>Step errors</span><b>0 → 1</b></div><div class="reading"><span>Typical reuse</span><b>87.1% → 88.0%</b></div><div class="reading"><span>Most used model</span><b>Claude Sonnet 5.5 (Medium) → Claude Sonnet 5.5 (High)</b></div><div class="reading"><span>Calls per linked message</span><b>3.0 → 8.4</b></div></div><div class="card insight"><div class="row-between"><h3>Around the last CLI update</h3><span class="pill pill-blue">Earlier → later</span></div><p class="kpi-sub">We only know CLI versions at refresh. These spans use first and last sightings, so exact upgrade time and version per call remain unknown.</p><div class="reading"><span>CLI 1.6.1</span><b>2026-12-20 22:06 – 2026-12-21 02:25</b></div><div class="reading"><span>CLI 1.6.4</span><b>2026-12-25 00:18 – 2026-12-25 13:14</b></div><p class="kpi-sub">CLI 1.6.1 · 388 calls across 6 models · retries 0 · 1 tool errors in 461 attempts · 213 thinking times · 17 context splits (25.5% outside messages).</p><p class="kpi-sub">CLI 1.6.4 · 244 calls across 3 models · retries 0 · 2 tool errors in 244 attempts · 124 thinking times · 8 context splits (19.5% outside messages).</p><div class="reading"><span>Calls with thinking time</span><b>54.9% → 50.8%</b></div><div class="reading"><span>Calls with context breakdown</span><b>4.4% → 3.3%</b></div><div class="reading"><span>Tool error rate</span><b>0.2% → 0.8%</b></div><div class="reading"><span>Gemini 4 Neon (High)</span><b>122 → 161 calls</b></div><div class="legend"><span><span class="dot" style="background:var(--lav)"></span>CLI 1.6.1</span><span><span class="dot" style="background:var(--blue)"></span>CLI 1.6.4</span></div><div class="deltas"><div class="delta"><div class="reading"><span>Input reused</span><b class="delta-steady">+0.4 pts</b></div><span class="tag">Steady</span><strong>97.7% → 98.1%</strong><svg viewBox="0 0 220 16" width="100%" aria-hidden="true"><rect y="1" width="219.10" height="5" rx="2" fill="var(--lav)"/><rect y="9" width="220.00" height="6" rx="2" fill="var(--blue)"/></svg><p class="kpi-sub">63 → 83 calls · 3 → 2 chats · 2 → 1 days · 5/6 groups moved this way</p></div></div><div class="reading"><span>Gemini Helium (Medium)</span><b>5 → 55 calls</b></div><p class="kpi-sub">Too few comparable calls across separate chats to measure a difference.</p><div class="reading"><span>Gemini Helium (High)</span><b>215 → 28 calls</b></div><div class="legend"><span><span class="dot" style="background:var(--lav)"></span>CLI 1.6.1</span><span><span class="dot" style="background:var(--blue)"></span>CLI 1.6.4</span></div><div class="deltas"><div class="delta"><div class="reading"><span>Reasoning tokens</span><b class="delta-sensitive">+47.1%</b></div><strong>194 → 285</strong><svg viewBox="0 0 220 16" width="100%" aria-hidden="true"><rect y="1" width="149.52" height="5" rx="2" fill="var(--lav)"/><rect y="9" width="220.00" height="6" rx="2" fill="var(--blue)"/></svg><p class="kpi-sub">54 → 14 calls · 11 → 4 chats · 2 → 1 days · 2/3 groups moved this way</p></div><div class="delta"><div class="reading"><span>Reply tokens</span><b class="delta-sensitive">-11.2%</b></div><strong>213 → 189</strong><svg viewBox="0 0 220 16" width="100%" aria-hidden="true"><rect y="1" width="220.00" height="5" rx="2" fill="var(--lav)"/><rect y="9" width="195.42" height="6" rx="2" fill="var(--blue)"/></svg><p class="kpi-sub">54 → 14 calls · 11 → 4 chats · 2 → 1 days · 2/3 groups moved this way</p></div><div class="delta"><div class="reading"><span>Input reused</span><b class="delta-steady">+0.4 pts</b></div><span class="tag">Steady</span><strong>70.6% → 70.9%</strong><svg viewBox="0 0 220 16" width="100%" aria-hidden="true"><rect y="1" width="218.87" height="5" rx="2" fill="var(--lav)"/><rect y="9" width="220.00" height="6" rx="2" fill="var(--blue)"/></svg><p class="kpi-sub">69 → 15 calls · 11 → 4 chats · 2 → 1 days · 2/3 groups moved this way</p></div><div class="delta"><div class="reading"><span>API value</span><b class="delta-steady">-2.3%</b></div><span class="tag">Steady</span><strong>$0.0130 → $0.0127</strong><svg viewBox="0 0 220 16" width="100%" aria-hidden="true"><rect y="1" width="220.00" height="5" rx="2" fill="var(--lav)"/><rect y="9" width="214.89" height="6" rx="2" fill="var(--blue)"/></svg><p class="kpi-sub">54 → 14 calls · 11 → 4 chats · 2 → 1 days · 2/3 groups moved this way</p></div></div></div><div class="card insight"><div class="row-between"><h3>Recent changes</h3><span class="pill pill-blue">Local time</span></div><div class="events"><div class="event"><small>2026-12-25 10:36 · Bonus reset</small><div>Gemini · silent full refill (est. +$0.50 / +0.4%, weekly reset unchanged)</div></div><div class="event"><small>2026-12-25 00:18 · Pricing</small><div>Tracker rates or allowance references changed.</div></div><div class="event"><small>2026-12-25 00:18 · CLI</small><div>1.6.1 → 1.6.4 first observed</div></div><div class="event"><small>2026-12-25 00:18 · Bonus reset</small><div>Claude &amp; GPT · full refill (est. +$1.19 / +26.7%, weekly reset unchanged)</div></div><div class="event"><small>2026-12-25 · Experiments</small><div>Gemini 4 Neon (High) · 2 assignment switches in ongoing chats</div></div><div class="event"><small>2026-12-21 02:19 · Model</small><div>Claude Sonnet 5.5 (High) first in retained records</div></div><div class="event"><small>2026-12-21 01:41 · Observed</small><div>Gemini 4 Neon (High) · Reasoning tokens -39%</div></div><div class="event"><small>2026-12-21 · Experiments</small><div>Gemini Helium (High) · 2 assignment switches in ongoing chats</div></div><div class="event"><small>2026-12-21 · Experiments</small><div>Gemini 4 Neon (High) · 2 assignment switches in ongoing chats</div></div><div class="event"><small>2026-12-20 23:57 · Model</small><div>Gemini Helium (Medium) first in retained records</div></div></div></div>
+</section>
 </main>
+</div>
 </body>
 </html>
