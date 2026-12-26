@@ -9,6 +9,7 @@ pub fn run_live_usage() -> str needs { std.sys.Process } {
     match out {
         .Some(res) => {
             if res.stdout.len() > 0 { res.stdout.clone() }
+            else if res.stderr.len() > 0 { res.stderr.clone() }
             else { "agy usage returned empty output\n" }
         }
         .None => "agy usage unavailable (run inside Termux with agy installed & logged in)\n",

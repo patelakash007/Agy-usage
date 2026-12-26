@@ -58,7 +58,7 @@ pub fn render_daily_bar_chart(data: [u8], max_days: u64) -> str {
             i = i + 1
             fstart = i
         } else {
-            if b != 13 { has_content = true }
+            if b != 13 && b != 32 && b != 9 { has_content = true }
             i = i + 1
         }
     }

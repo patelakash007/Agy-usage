@@ -6,12 +6,6 @@ namespace agy_usage
 pub struct DailyInsights {
     pub days: u64
     pub calls_sum: u64
-    pub fresh_in_sum: u64
-    pub cache_read_sum: u64
-    pub total_tokens: u64
-    pub cost_x10000: u64
-    pub gemini_cost_x10000: u64
-    pub third_party_cost_x10000: u64
     pub cache_saved_x10000: u64
     pub overall_cache_hit_x10: u64
     pub avg_calls_per_day: u64
@@ -82,7 +76,6 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
     let total_tokens: u64 = 0
     let cost_sum: u64 = 0
     let gem_sum: u64 = 0
-    let tp_sum: u64 = 0
     let saved_sum: u64 = 0
 
     let col: u64 = 0
@@ -94,7 +87,6 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
     let r_total: u64 = 0
     let r_cost: u64 = 0
     let r_gem: u64 = 0
-    let r_tp: u64 = 0
     let r_saved: u64 = 0
     let has_content = false
 
@@ -119,7 +111,6 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
                 else if col == 9 { r_total = ins_parse_u64(data, fstart, fend) }
                 else if col == 11 { r_cost = ins_parse_usd(data, fstart, fend) }
                 else if col == 12 { r_gem = ins_parse_usd(data, fstart, fend) }
-                else if col == 13 { r_tp = ins_parse_usd(data, fstart, fend) }
                 else if col == 14 { r_saved = ins_parse_usd(data, fstart, fend) }
             }
             if b == 10 {
@@ -131,7 +122,6 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
                     total_tokens = total_tokens + r_total
                     cost_sum = cost_sum + r_cost
                     gem_sum = gem_sum + r_gem
-                    tp_sum = tp_sum + r_tp
                     saved_sum = saved_sum + r_saved
                 }
                 col = 0
@@ -141,7 +131,6 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
                 r_total = 0
                 r_cost = 0
                 r_gem = 0
-                r_tp = 0
                 r_saved = 0
                 has_content = false
             } else {
@@ -150,7 +139,7 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
             i = i + 1
             fstart = i
         } else {
-            if b != 13 { has_content = true }
+            if b != 13 && b != 32 && b != 9 { has_content = true }
             i = i + 1
         }
     }
@@ -167,12 +156,6 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
     DailyInsights {
         days,
         calls_sum,
-        fresh_in_sum: fresh_sum,
-        cache_read_sum: cache_sum,
-        total_tokens,
-        cost_x10000: cost_sum,
-        gemini_cost_x10000: gem_sum,
-        third_party_cost_x10000: tp_sum,
         cache_saved_x10000: saved_sum,
         overall_cache_hit_x10,
         avg_calls_per_day,

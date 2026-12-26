@@ -72,7 +72,7 @@ pub fn format_daily_table(data: [u8], limit: u64) -> str {
             i = i + 1
             fstart = i
         } else {
-            if b != 13 { has_content = true }
+            if b != 13 && b != 32 && b != 9 { has_content = true }
             i = i + 1
         }
     }
