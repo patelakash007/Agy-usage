@@ -1,32 +1,62 @@
-# Agy-usage — Pure Native Blood Port (`v1.0.0`)
+# Agy-usage — Blood Engine (`v1.0.0`)
 
-Standalone, pure native Android/Termux **Blood** implementation of `Agy-usage`'s core analytics, pricing, validation, live quota probe, and mobile HTML dashboard.
+Pure native Android/Termux **Blood** implementation of `Agy-usage`.  
+Runs directly on Android's `/system/bin/linker64` — **no `PRoot`, no `grun`, no glibc, zero external dependencies**.
 
-## Modules (7 files, 0 lint warnings, 8/8 tests passing)
-- `package.blood` — multi-batch Blood package manifest (`v1.0.0`)
-- `pricing.blood` — full `MODEL_PRICES` table (35 entries + exact slug override), fixed-point `calc_cost_x10000`, `calc_cache_saved_x10000`, `pool_label`
-- `stats.blood` — prompt bands (`Under 50k` .. `200k+`), `cache_hit_pct_x10`, `median_u64`, `percentile_u64`
-- `plans.blood` — private `plans.csv` validator (ISO month/day bounds, transition flags; never prints `paid_inr`)
-- `insights.blood` — personal overall cache hit average, pool split, per-day/per-call averages
-- `views.blood` — HTML escaping, cards, bars, figures, and responsive light/dark mobile dashboard
-- `live.blood` — live `agy usage --json` probe via `std.sys.Process`
-- `main.blood` — quote-aware, trailing-newline-safe CSV parsers (`history.csv`, `daily_history.csv`, `cap_history.csv`), full CLI, and 8 unit tests
+---
 
-## CLI Commands
-```sh
-./blood/agy_usage all .                  # full compact summary
-./blood/agy_usage summary .              # history.csv (+ p50 / p95)
-./blood/agy_usage daily .                # daily_history.csv totals
-./blood/agy_usage caps .                 # cap_history.csv pools
-./blood/agy_usage insights .             # cache avg, pool split, averages
-./blood/agy_usage plans .                # validate plans.csv (amounts private)
-./blood/agy_usage price "Gemini 4 Neon" 1000000 1000000 1000000
-./blood/agy_usage live                   # live `agy usage --json`
-./blood/agy_usage html .                 # print mobile dashboard HTML
-./blood/agy_usage dashboard . out.html   # write mobile dashboard HTML
+## Module Architecture (9 Files)
+
+```text
+package.blood        Multi-batch manifest (v1.0.0)
+pricing.blood        MODEL_PRICES (35 entries + exact slug override), cost & cache savings
+stats.blood          Prompt bands, cache hit %, non-mutating median & percentile
+plans.blood          Private plans.csv validator (ISO month/day bounds, never prints paid_inr)
+insights.blood       Overall cache avg, pool split (half-up rounded), per-day/per-call averages
+views.blood          HTML escaping, cards, figures, bars, light/dark mobile dashboard
+charts.blood         Scaled 14-day API value bar chart
+history_table.blood  Compact per-day terminal table (clean 1-decimal cache hit %)
+live.blood           Live `agy usage --json` subprocess probe
+main.blood           CSV analyzers (history, daily, caps), CLI dispatcher, 10 unit tests
 ```
 
-## Build & Test (Pure Native Termux)
+Batch load order in `package.blood`:
+`pricing` → `stats` → `plans` → `insights` → `views` → `live` → `history_table` → `charts` → `main`
+
+---
+
+## Design Conventions
+
+- **Exact fixed-point integer math:**
+  - USD amounts are scaled by `10,000` (`$1.00 = 10000`, `$0.0001 = 1`), with half-up rounding on the 5th decimal digit and carry handling.
+  - Percentages are scaled by `10` (`93.4% = 934`) or rounded half-up whole percents (`(x * 100 + total / 2) / total`).
+  - Prices in `pricing.blood` are stored in `$0.001` per 1M tokens (`$3.00/1M = 3000`).
+- **CSV safety:** Quote-aware RFC 4180 field scanning; trailing-newline safe (final row always flushed).
+- **Privacy:** `plans` reports only validation status, cycle count, transition count, and invalid row count — never `paid_inr`.
+- **Lint cleanliness:** `blood lint` runs with **0 warnings** (small structs ≤ 64 bytes use `@derive(Copy)`; larger structs move).
+
+---
+
+## CLI Reference
+
+| Command | Description |
+|---|---|
+| `agy_usage all [dir]` | Compact one-screen summary of all records |
+| `agy_usage summary [dir]` | `history.csv` stats including `avg`, `p50`, `p95`, `min`, `max` |
+| `agy_usage daily [dir]` | `daily_history.csv` totals and cache savings |
+| `agy_usage days [dir] [N]` | Last `N` days table (default `10`) with clean `hit%` |
+| `agy_usage caps [dir]` | `cap_history.csv` window counts and pool spend |
+| `agy_usage insights [dir]` | Personal overall cache hit avg, pool split, per-day/per-call averages |
+| `agy_usage plans [dir]` | Validate private `plans.csv` (never prints payment amounts) |
+| `agy_usage price <model> <fresh> <cache> <out>` | Calculate exact API cost, cache savings, band & hit % |
+| `agy_usage live` | Run `agy usage --json` via `std.sys.Process` |
+| `agy_usage html [dir]` | Print standalone mobile HTML dashboard to stdout |
+| `agy_usage dashboard [dir] <out.html>` | Write standalone mobile HTML dashboard to a file |
+
+---
+
+## Build, Lint & Test (Pure Native Termux)
+
 ```sh
 export BLOOD_STD_STORE=/path/to/native-std-store
 export BLOOD_CC="$(which clang)"
@@ -37,5 +67,11 @@ blood-android-arm64 test --engine vm
 blood-android-arm64 build --release --target android-arm64 -o agy_usage
 ```
 
-## Remaining Legacy Python
-Existing Python files (`check_usage.py`, `records.py`, `observations.py`, `insights.py`, `answers.py`, `dashboard.py`, `daily.py`, `report_views.py`, `agy-watch`) are kept intact on `blood-rewrite` for SQLite transcript scanning and the existing `agy-watch` workflow.
+### Termux-Specific Flags
+- **`--target android-arm64`** — required on `build` so Blood links for Android Bionic instead of Linux glibc.
+- **`BLOOD_CC="$(which clang)"`** — points Blood at Termux's `clang`.
+- **`BLOOD_STD_STORE=...`** — points Blood at the `std-store/` sealed by that exact compiler binary.
+- **`--engine vm`** — runs unit tests inside Blood's built-in VM runner.
+
+### Remaining Python Layer
+Root-level Python scripts (`check_usage.py`, `records.py`, `observations.py`, `insights.py`, `answers.py`, `dashboard.py`, `daily.py`, `report_views.py`, `agy-watch`) remain intact for SQLite transcript scanning and GitHub Pages publishing (`agy-watch publish`).

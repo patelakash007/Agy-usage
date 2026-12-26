@@ -1,132 +1,77 @@
-# Agy-usage
+# Agy-usage (`v1.0.0`)
 
-A simple, private, offline-first usage and quota dashboard for **Antigravity CLI** (`agy`), built by a curious non-coder on Android Termux to get straight answers to four everyday questions:
+A lightweight, privacy-first **Antigravity CLI (`agy`)** usage tracker and mobile dashboard built for **Android Termux**.
 
-- **Will my quota last?** See your live 5-hour and weekly limits, exact reset times, pace forecasts, and safe daily budgets.
-- **Am I getting my money's worth?** Compare your real usage against public API list prices (and optionally what you paid in INR) and see how many messages, calls, and chats fit in a quota.
-- **Where is my budget going?** See what happens after you send a message — fresh input, prompt caching (compared against your own overall average), hidden thinking, replies, tools, and helper agents.
-- **Did anything change?** Track weekly shifts, CLI updates, model behavior, and quota limits over time.
-
-Built as a mobile-first **Color Sketchbook × Neobrutalism** HTML dashboard (6 clean tabs: **Home**, **Quota**, **Value**, **Usage**, **Models**, **Changes**, pure-CSS light/dark toggle, crisp inline SVG charts, GitHub-style activity calendar, zero JavaScript, zero tables, zero collapsibles).
-
-- **Pure Python standard library** — zero `pip` installs, zero tokens spent, built for Android Termux.
-- **Manual only** — nothing runs in the background; runs only when you call `agy-watch refresh`.
-- **Privacy-safe** — reads local Antigravity SQLite usage counts and `agy usage --json`; never stores prompts, replies, tool arguments, or conversation text.
-- **Model-neutral** — measures every model against public API list prices with no hardcoded favorites or hidden multipliers.
+Powered by a **pure native Blood (`android-arm64`)** CLI and analytics engine in [`blood/`](blood/), alongside the existing Python standard-library SQLite transcript scanner and GitHub Pages publisher (`agy-watch`).
 
 ---
 
-## Live Demo & Public Samples
+## Quick Start (Pure Native Blood)
 
-> **Live interactive dashboard:** [patelakash007.github.io/Agy-usage](https://patelakash007.github.io/Agy-usage/) (`index.html`)
->
-> **Plain-language project guide:** [What the dashboard shows](README.md#what-the-dashboard-shows) — what Agy-usage measures and how to read its answers.
->
-> Public aggregate data samples from Android Termux live in [`examples/`](examples/):
-> [`examples/FINDINGS.md`](examples/FINDINGS.md) · [`examples/history.csv`](examples/history.csv) · [`examples/daily_history.csv`](examples/daily_history.csv) · [`examples/cap_history.csv`](examples/cap_history.csv)
+```sh
+# Build on Termux with the pure native Blood compiler
+export BLOOD_STD_STORE=/path/to/native-std-store
+export BLOOD_CC="$(which clang)"
 
----
+cd blood
+blood-android-arm64 build --release --target android-arm64 -o agy_usage
+cd ..
 
-## Quick Start
-
-```bash
-git clone https://github.com/patelakash007/Agy-usage.git ~/Agy-usage
-cd ~/Agy-usage
-chmod +x agy-watch check_usage.py
-
-# Optional: add shortcut to PATH
-mkdir -p ~/.local/bin
-ln -sf ~/Agy-usage/agy-watch ~/.local/bin/agy-watch
+# Run everyday commands
+./blood/agy_usage all .                  # compact full summary
+./blood/agy_usage summary .              # history.csv (+ p50 / p95 5h tokens)
+./blood/agy_usage daily .                # daily_history.csv totals
+./blood/agy_usage days . 7               # last 7 days table
+./blood/agy_usage caps .                 # cap_history.csv pool breakdown
+./blood/agy_usage insights .             # cache avg, pool split, per-day averages
+./blood/agy_usage plans .                # validate plans.csv (amounts kept private)
+./blood/agy_usage price "Gemini 4 Neon" 1000000 1000000 1000000
+./blood/agy_usage live                   # live `agy usage --json` probe
+./blood/agy_usage dashboard . out.html   # standalone mobile light/dark dashboard
 ```
 
-### Everyday Commands
-
-| Command | What it does |
-| --- | --- |
-| `./agy-watch` or `./agy-watch status` | Shows your latest saved summary and quota without going online |
-| `./agy-watch refresh` | Checks live quota, scans local Antigravity logs, and updates `report.html`, `FINDINGS.md`, and CSVs |
-| `./agy-watch publish` | Runs `refresh`, updates the single live dashboard (`index.html`) and public aggregate samples in `examples/`, commits only those public files, and pushes `main` to update GitHub Pages. It leaves local notes out of public findings and refuses payment flags (`--paid-inr`, `--total-paid-inr`), `--no-log`, and any branch other than `main` |
-| `./agy-watch open` | Opens `report.html` in your browser (`termux-open` on Android, `open` on macOS, `xdg-open` on Linux) |
-
-Optional refresh flags:
-- `./agy-watch refresh --paid-inr 500` — show your subscription payment alongside lifetime API value in INR (default `₹85/USD`; override with `--inr-per-usd`).
-- `./agy-watch refresh --no-log --total-paid-inr 1000` — pass the total you paid across your retained history to show API value per rupee. *(Leave payment flags off `publish` so your payment amounts stay private.)*
-- `./agy-watch refresh --no-log` — regenerate `report.html` without adding a new row to `history.csv`.
-- `./agy-watch refresh --changelog` — also show the latest Antigravity CLI changelog headings.
-- `./agy-watch refresh --baseline 2026-12-25` — compare new comparable cap checks from that date onward against your earlier baseline to spot quota buffs or nerfs (and track same-reset-time bonus quota refills automatically).
-- `./agy-watch refresh --no-cache` — force a full rescan of all local conversation DBs instead of reusing the incremental scan cache.
-
 ---
 
-## What the Dashboard Shows
+## What's Inside
 
-1. **Home** — What needs attention, how much quota remains, and how today compares with yesterday at the same time.
-2. **Quota** — Separate 5-hour and weekly forecasts, reset times, budgets, historical limits and their ratio, same-reset-time bonus refills, and buff/nerf checks against your baseline. If the CLI returns only some meters, the report shows those readings and pauses forecasts, logging of quota readings and publication.
-3. **Value** — API-equivalent receipts, recent caching compared against your own overall average, input reuse after breaks and switches, and how token shares compare with costs.
-4. **Usage** — Select Day, 5-hour quota, Weekly quota, Month or Plan, and Lifetime. Compare calls, messages, tools, tokens and costs, view your GitHub-style activity calendar and streaks, and see the busiest and quietest days in your records.
-5. **Models** — The top three by active weekly calls, with lifetime rankings filling gaps. Compare daily speed, wait time, reasoning, reply length, cache reuse, tool mix and how your workload fits each model.
-6. **Changes** — Compare similar work across weekly quotas, see CLI updates, and review allowance and bonus-refill changes.
+### Pure Native Blood Engine ([`blood/`](blood/))
+Zero external dependencies, exact fixed-point integer math (no float rounding drift), quote-aware and trailing-newline-safe CSV parsing, and a standalone responsive light/dark mobile HTML dashboard with a 14-day visual bar chart.
 
-Detailed logs and raw history stay cleanly in `history.csv`, `daily_history.csv`, `cap_history.csv`, `FINDINGS.md`, and `archive/` for deeper checks without cluttering the phone dashboard.
+- **`pricing.blood`** — public API list prices (`MODEL_PRICES` + exact slug override), cost & prompt-cache savings calculator
+- **`stats.blood`** — prompt-size bands (`Under 50k` .. `200k+`), cache hit %, non-mutating `median_u64` & `percentile_u64`
+- **`plans.blood`** — private `plans.csv` validator (ISO calendar bounds, transition flags; never prints payment amounts)
+- **`insights.blood`** — personal overall cache hit average, pool shares (Gemini vs Claude & GPT), per-day/per-call averages
+- **`views.blood`** — HTML escaping, cards, figures, bars, and mobile light/dark dashboard shell
+- **`charts.blood`** — scaled 14-day API value bar chart renderer
+- **`history_table.blood`** — compact per-day terminal table for narrow phone screens
+- **`live.blood`** — safe `agy usage --json` probe via `std.sys.Process`
+- **`main.blood`** — CSV analyzers, CLI entry point, and 10 unit tests
 
----
+See [`blood/README.md`](blood/README.md) for full module docs, build details, and testing commands.
 
-## How Periods & Quota Checks Work
+### Existing Python Pipeline (Transcript Scanning & GitHub Pages)
+The root-level Python stdlib scripts remain intact for live SQLite transcript scanning and publishing `index.html` to GitHub Pages:
 
-- **Day** runs from 12 AM local time through your latest refresh.
-- **5-hour quota** and **Weekly quota** follow the reset times reported by Google for each pool (Gemini and Claude & GPT), counting back 5 hours or 7 days from each reset.
-- **Lifetime** covers all retained local records on your device.
-- **Resets & Cloud Agents:** Quota resets start fresh windows automatically without losing history, and off-device / Cloud Agent usage is isolated so it doesn't skew your local checks.
-
----
-
-## Reading the daily changes
-
-Home explains the biggest contributors to the change in API value since yesterday at the same local time. The two largest effects can offset each other. The full change also includes call count, model mix, input size, cache reuse, reasoning and replies.
-
-Models has separate controls for Today, Trends, Tools and Capacity when data is available. A slower generation rate can coexist with a similar total time per message. The report measures these separately. Printing shows every model panel.
-
-## Private subscription history
-
-By default the report shows this calendar month. For exact billing periods, create `plans.csv` alongside `agy-watch`. Each row uses inclusive local dates. Leave the payment blank to show usage only. These dates and amounts are examples.
-
-```csv
-start,end,paid_inr,transition
-2026-01-10,2026-02-09,500,yes
-2026-02-10,2026-03-09,,no
+```sh
+./agy-watch refresh --no-log   # local check without logging
+./agy-watch publish            # update public snapshot & push GitHub Pages (main only)
+python3 -B -m unittest -v      # run Python test suite (133 tests)
 ```
 
-The optional `transition` column accepts `yes` to set the final day aside if the expiry time is unknown. That day stays in daily and lifetime usage and has a separate receipt. Leave it blank or use `no` to count the entire final day. When you know the cutoff time on a switch day, `start` or `end` also accepts a local timestamp such as `2026-02-09 03:00` (with `transition` set to `no`); any calls in a gap between paid plans appear in a separate between-plans card. Existing three-column files still work.
+---
 
-Changes compares consecutive plans on matching days since purchase, skipping missing days before the first local record and matching the cutoff time for a day in progress. It compares API value and the three most-used shared models by later call count. Different work can change these measurements.
+## Measured Performance on Android Termux (`arm64-v8a`)
 
-Run `./agy-watch refresh --no-log` to preview. Value shows a receipt for each period. Usage shows the active plan, or the current calendar month if no plan covers today. Dates must not overlap. The private file is ignored by Git and skipped during publish.
-
-Potential value scales each pool’s historical weekly reference by the number of days divided by seven. Google does not provide a monthly meter here. The comparison uses retained, dated phone records and current list prices. It cannot measure Google’s actual subsidy.
-
-## Publishing with a missing meter
-
-`./agy-watch publish` requires all quota meters. With `./agy-watch publish --preview-if-incomplete`, a partial reading updates only `examples/preview.html`, leaving the complete demo and its CSVs intact. With complete meters both commands update the regular demo. Neither publishes an offline or unrecognised reading. Publishing renders a separate public copy so the local report keeps its private receipts.
-
-## Project Layout
-
-- `check_usage.py` — Local Antigravity SQLite scanner (with incremental per-DB cache in `archive/scan_cache.json`), parallel `agy usage --json` reader, and report orchestrator.
-- `records.py` — Safe CSV persistence, comparable quota checks, bonus-refill and baseline buff/nerf detection, Cloud Agent guard, and `FINDINGS.md` generator.
-- `insights.py` — Quota forecasts, safe daily budgets, spending drivers, model comparisons, and cache analytics.
-- `daily.py`, `answers.py` — Daily comparisons, model trends, tool shares, workload estimates and subscription receipts.
-- `observations.py` — Message linking, workload matching, experiment/version tracking, and change history (`archive/changes.json`).
-- `dashboard.py`, `report_views.py`, `style.css`, `mascot.svg` — Offline HTML, CSS, and inline SVG chart renderers.
-- `agy-watch` — Cross-platform CLI wrapper.
-- `test_check_usage.py`, `test_records.py`, `test_observations.py`, `test_daily.py` — Offline unit & regression test suite, including a fake-database scan of the real Antigravity schema.
-- `AGENTS.md` — Playbook for AI assistants working on this repo.
-- `index.html`, `examples/` — Single live GitHub Pages dashboard (`index.html`) plus sanitized public findings and CSVs (`examples/`).
+| Metric | Pure Native Blood | Python 3.14 |
+|---|---:|---:|
+| `summary` on real `history.csv` (10 runs) | **9.1 ms** *(best 6.2 ms)* | 70.3 ms |
+| `html` dashboard generation (both CSVs) | **8.5 ms** *(best 6.1 ms)* | — |
+| 50 MB / 602K-line `bgrep` scan | **135.5 ms** *(best 111.0 ms)* | 29,949 ms |
+| 298 MB / 300K-row CSV + sort + p50/p95/p99 | **1,263.9 ms** *(235.5 MB/s)* | 8,698.3 ms |
+| Release binary size (`agy_usage`) | **~530 KB** | — |
 
 ---
 
-## Running Tests
-
-```bash
-python3 -B -m unittest -v
-```
-
-No live quota calls or network access required.
+## Privacy & Safety
+- **Never stores or publishes** prompts, replies, tool arguments, execution IDs, or conversation text.
+- **Strictly private local files:** `plans.csv`, `history.csv`, `daily_history.csv`, `cap_history.csv`, `archive/`, and `FINDINGS.md` are gitignored and never printed with payment amounts by Blood or `agy-watch publish`.

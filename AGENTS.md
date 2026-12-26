@@ -4,29 +4,40 @@ Read this first before working on `Agy-usage`.
 
 ## Who & What This Repo Is For
 - **Personal project, not production software.** Built by a curious **non-coder on Android Termux** to see real, honest Antigravity CLI (`agy`) usage without clutter or over-engineering.
-- **Exact target setup:** Built **only** for **Android Termux**, **Antigravity CLI (`agy`)**, and viewing the dashboard in **Android Chrome via GitHub Pages** (`index.html`). Don't build for desktop platforms, enterprise edge cases, or extra viewers the user doesn't use.
-- **Talk like a human:** Explain things in simple, plain, direct words — no coding jargon, no over-cautious disclaimers, and no unnecessary hedging. If something is unclear, ask the user.
+- **Exact target setup:** **Android Termux (`aarch64` / `arm64-v8a`)**, **Antigravity CLI (`agy`)**, and viewing the dashboard in **Android Chrome via GitHub Pages** (`index.html`). Don't build for desktop platforms or enterprise edge cases the user doesn't use.
+- **Talk like a human:** Use simple, plain, direct words — no unnecessary jargon, no over-cautious disclaimers, and no fluff. If something is unclear, ask.
+
+## Primary Language: Blood (Pure Native Termux)
+- **`blood/` is the primary native implementation** (`v1.0.0`, 9 modules, pure native `android-arm64`, zero `PRoot` / `grun` / glibc).
+- Keep code modular, zero-dependency, and **exact fixed-point integer math** (USD scaled by `10000`, cache hit % scaled by `10`) — no float rounding drift.
+- Round percentages half-up (`(x * 100 + total / 2) / total`), never truncate.
+- All CSV parsers must be **quote-aware** and **trailing-newline safe** (flush the last row even without a final `\n`).
+- Use explicit `@derive(Copy)` only on small structs (≤ 64 bytes) and keep larger structs move-only so `blood lint` stays at **0 warnings**.
+- Write unit tests for every new helper or edge case, and prefer pure byte/string inputs so tests run cleanly under `blood test --engine vm`.
+
+### Required Checks Before Committing Blood Changes
+```sh
+export BLOOD_STD_STORE=/path/to/native-std-store
+export BLOOD_CC="$(which clang)"
+
+cd blood
+blood-android-arm64 lint       # must have 0 warnings
+blood-android-arm64 check      # must print ok: check
+blood-android-arm64 test --engine vm
+blood-android-arm64 build --release --target android-arm64 -o agy_usage
+```
+
+### Legacy Python Layer
+- Root-level Python files (`check_usage.py`, `records.py`, `observations.py`, `insights.py`, `answers.py`, `dashboard.py`, `daily.py`, `report_views.py`, `agy-watch`) handle live SQLite transcript scanning and `agy-watch publish` for GitHub Pages.
+- If you touch any Python file, run `python3 -B -m unittest -v` (all 133 tests must pass).
 
 ## Dashboard Taste (What the User Loves)
-- **Visuals over sentences:** The user loves **cards, comparisons, stats, insights, patterns, graphs, charts, visualizations, and personal usage breakdowns**. Whenever something can be shown as a card, chart, or visual comparison instead of an English sentence or paragraph, use the visual.
-- **One live phone dashboard:** The user only opens the dashboard on **GitHub Pages (`index.html`) in Android Chrome**. Design for a quick glance on a narrow phone screen (light & dark mode, clean scannable cards). Local `report.html` is just for gitignored private receipts.
-- **Keep raw stuff under the hood:** Detailed logs, raw data, and deep checks stay in `history.csv`, `daily_history.csv`, `cap_history.csv`, `FINDINGS.md`, and `archive/` — not cluttering the dashboard.
-
-## How to Build Here
-- **Lightweight for native Termux:** Stick to **Python standard library**, use parallel work and caching (`archive/scan_cache.json`) so refreshes stay light and snappy on a phone, and keep it manual-only (no background services or cron jobs).
-- **Real numbers & fair math:** Always compute stats from the user's actual records using public API list prices (`MODEL_PRICES` in `check_usage.py`) with no hardcoded favorites. Flag unknown models cleanly instead of guessing or crashing.
-- **Useful comparisons:** Compare prompt caching against the user's **own overall cache average**. Keep live remaining quota separate from local token estimates, and handle resets, same-reset-time bonus refills, baseline buff/nerf checks (`--baseline`), and Cloud Agents cleanly.
-- **Live cap probes:** If asked to test live caps, a single tiny `"OK"` prompt per model sequentially is enough (`agy usage --json` has float precision).
+- **Visuals over sentences:** Cards, comparisons, stats, bars, charts, and personal breakdowns over paragraphs.
+- **Mobile-first, light & dark mode:** Design for a quick glance on a narrow phone screen in Android Chrome.
+- **Keep raw logs under the hood:** Deep data stays in `history.csv`, `daily_history.csv`, `cap_history.csv`, `FINDINGS.md`, and `archive/`.
 
 ## Hard Safety Rules (Non-Negotiable)
-- **Privacy first:** Never store or publish prompts, replies, tool arguments, execution IDs, raw experiment IDs, or conversation text. Keep personal payment amounts (`plans.csv`, `--paid-inr`, `--total-paid-inr`) and personal notes in `FINDINGS.md` strictly private and out of `publish`.
+- **Privacy first:** Never store, print, or publish prompts, replies, tool arguments, execution IDs, raw experiment IDs, or conversation text. Keep personal payment amounts (`plans.csv`, `--paid-inr`, `--total-paid-inr`) and personal notes in `FINDINGS.md` strictly private — never exposed by `blood/` or `publish`.
 - **Protect local records:** Never delete or corrupt gitignored private data (`plans.csv`, `history.csv`, `daily_history.csv`, `cap_history.csv`, `archive/`, `FINDINGS.md`).
-- **Safe publishing:** Use `agy-watch refresh --no-log` for local checks. Only run `agy-watch publish` (updates `index.html` + `examples/` and pushes to GitHub Pages) when the user asks.
-- **Keep tests green:** Run `python3 -B -m unittest -v` before committing or pushing.
-
-## Quick Repo Map
-- `agy-watch` — CLI wrapper (`status`, `refresh`, `publish`, `open`).
-- `check_usage.py` — Local SQLite scanner (cached in `archive/scan_cache.json`), parallel live quota fetch (`agy usage --json`), `MODEL_PRICES`, and report builder.
-- `records.py`, `insights.py`, `daily.py`, `observations.py` — History storage, resets/bonus refills, baseline buff/nerf checks, forecasts, cache & model analytics.
-- `answers.py`, `report_views.py`, `dashboard.py`, `style.css`, `mascot.svg` — Cards, charts, activity calendar, and HTML layout.
-- `index.html` + `examples/` — The single live GitHub Pages dashboard and sanitized public samples.
+- **Safe publishing:** Use `agy-watch refresh --no-log` for local checks. Only run `agy-watch publish` (from `main`) when the user asks.
+- **Do not commit compiled binaries** (`blood/agy_usage`, `*.o`, `.blood/`).
