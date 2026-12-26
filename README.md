@@ -32,7 +32,8 @@ cd ..
 ./agy-watch resets                       # bonus refills & average Gemini caps
 ./agy-watch scan                         # metadata-only local transcript count
 ./agy-watch live                         # live `agy usage --json` probe
-./agy-watch dashboard out.html           # standalone mobile light/dark dashboard
+./agy-watch html                         # print standalone HTML dashboard to stdout
+./agy-watch dashboard out.html           # write standalone mobile light/dark dashboard
 ./agy-watch open                         # open report.html on Android
 ./agy-watch publish                      # export safe index.html + examples/ & push (main only)
 ```
@@ -60,7 +61,7 @@ Zero external dependencies, exact fixed-point integer math (no float rounding dr
 - **`main.blood`** — CSV analyzers, CLI entry point, and 16 unit tests
 
 ### WebAssembly Module ([`blood/wasm/`](blood/wasm/))
-- **`agy_usage.wasm`** (~2.4 KB) — compiled with `blood-android-arm64 --target wasm32-unknown --emit cdylib`
+- **`agy_usage.wasm`** (~2.4 KB) — compiled with `BLOOD_WASM_LD="$(which wasm-ld)" blood-android-arm64 build --target wasm32-unknown --emit cdylib -o agy_usage.wasm`
 - **`index.html`** — browser demo loading `agy_usage.wasm` directly
 
 See [`blood/README.md`](blood/README.md) for module details, build flags, and tests.

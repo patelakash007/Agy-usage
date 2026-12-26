@@ -59,7 +59,7 @@ Batch load order in `package.blood`:
 | `agy_usage plans [dir]` | Validate private `plans.csv` (never prints payment amounts) |
 | `agy_usage bridge [dir]` | Recent 7d vs prior 7d calls, tokens, API USD & cache hit % |
 | `agy_usage resets [dir]` | Detect bonus refills and average Gemini 5h/weekly caps |
-| `agy_usage scan [dir]` | Count local `antigravity-cli/conversations` files (metadata only) |
+| `agy_usage scan` | Count `$HOME/.gemini/antigravity-cli/conversations` files (metadata only) |
 | `agy_usage price <model> <fresh> <cache> <out>` | Calculate exact API cost, cache savings, band & hit % |
 | `agy_usage live` | Run `agy usage --json` via `std.sys.argv_command` |
 | `agy_usage html [dir]` | Print standalone mobile HTML dashboard to stdout |
@@ -79,6 +79,14 @@ blood-android-arm64 lint
 blood-android-arm64 check
 blood-android-arm64 test --engine vm
 blood-android-arm64 build --release --target android-arm64 -o agy_usage
+```
+
+### Build WebAssembly (`wasm/agy_usage.wasm`)
+
+```sh
+cd wasm
+export BLOOD_WASM_LD="$(which wasm-ld)"
+blood-android-arm64 build --target wasm32-unknown --emit cdylib -o agy_usage.wasm
 ```
 
 ### Build Flags on Termux
