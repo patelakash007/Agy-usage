@@ -25,7 +25,13 @@ pub fn html_escape(text: str) -> str {
         else if b == 62 { out.push("&gt;") }
         else if b == 34 { out.push("&quot;") }
         else if b == 39 { out.push("&#x27;") }
-        else { out.push(text[i..i + 1].clone()) }
+        else {
+            let w = utf8_char_len(b)
+            let end = if i + w <= n { i + w } else { n }
+            out.push(text[i..end].clone())
+            i = end
+            continue
+        }
         i = i + 1
     }
     out

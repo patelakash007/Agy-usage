@@ -1,0 +1,35 @@
+namespace agy_usage
+
+// Ported from agy-watch `status`: prints the concise quick-status header from FINDINGS.md
+// without ever printing anything past the `<!-- end quick status -->` marker.
+
+pub fn extract_quick_status(text: str) -> str {
+    let marker = "<!-- end quick status -->"
+    let end_pos = (try text.find(marker)).ok() ?? text.len()
+    let head = text[0..end_pos].clone()
+    let lines = head.split("\n")
+    let out = "Antigravity · Manual only (Blood v1.0.0)\n"
+    let in_glance = false
+    let i: u64 = 0
+    while i < lines.len() {
+        let ln = lines[i].trim()
+        if ln.len() == 0 || ln.starts_with("# ") {
+            i = i + 1
+            continue
+        }
+        if ln.starts_with("Updated ") {
+            out.push("${ln}\n")
+        } else if ln == "## At a glance" {
+            in_glance = true
+        } else if ln.starts_with("## ") {
+            in_glance = false
+        } else if in_glance && ln.starts_with("- ") {
+            let clean = ln[2..ln.len()].clone().replace("**", "")
+            out.push("• ${clean}\n")
+        } else if ln.starts_with("Reference limits:") {
+            out.push("${ln}\n")
+        }
+        i = i + 1
+    }
+    out
+}

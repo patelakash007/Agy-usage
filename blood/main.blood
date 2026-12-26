@@ -649,6 +649,26 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("  snapshots          : ${r.snapshots}\n")?
         std.sys.Stdio.write_out("  bonus refills      : Gemini ${r.gemini_refills} / Claude & GPT ${r.third_party_refills}\n")?
         std.sys.Stdio.write_out("  Gemini avg caps    : ${fmt_dollars_x10000(r.gemini_5h_avg_cap_x10000)}/5h · ${fmt_dollars_x10000(r.gemini_wk_avg_cap_x10000)}/wk\n")?
+    } else if cmd == "status" {
+        let fdata: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
+        match fdata {
+            .Some(txt) => std.sys.Stdio.write_out(extract_quick_status(txt))?,
+            .None => std.sys.Stdio.write_out("No saved FINDINGS.md summary yet. Run: agy-watch refresh\n")?,
+        }
+    } else if cmd == "open" {
+        let target = "${root}/report.html"
+        let argv: Vec<str> = ["termux-open", "--view", "--content-type", "text/html", target.clone()]
+        let res: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
+        match res {
+            .Some(_) => std.sys.Stdio.write_out("Opened ${target}\n")?,
+            .None => std.sys.Stdio.write_out("Open this file in your browser: ${target}\n")?,
+        }
+    } else if cmd == "public-findings" {
+        let fdata: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
+        match fdata {
+            .Some(txt) => std.sys.Stdio.write_out(sanitize_public_findings(txt))?,
+            .None => {},
+        }
     } else if cmd == "scan" {
         let msg = scan_status()
         std.sys.Stdio.write_out(msg)?
@@ -676,7 +696,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("Caps     : ${cs.windows} windows (Gemini ${cs.gemini_windows} / 3p ${cs.third_party_windows})\n")?
         std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
     } else {
-        std.sys.Stdio.write_out("usage: agy_usage <all|summary|daily|days|caps|insights|plans|bridge|resets|scan|price|live|html|dashboard> [args...]\n")?
+        std.sys.Stdio.write_out("usage: agy_usage <all|status|summary|daily|days|caps|insights|plans|bridge|resets|scan|price|live|html|dashboard|open|public-findings> [args...]\n")?
     }
 }
 
@@ -844,4 +864,26 @@ test "detect_bonus_resets spots same-reset upward quota jump" {
     assert r.third_party_refills == 0
     assert r.gemini_5h_avg_cap_x10000 == 300000
     assert r.gemini_wk_avg_cap_x10000 == 1200000
+}
+
+test "extract_quick_status stops at marker and strips bold" {
+    let md = "# Title\nUpdated 2026-12-27\n## At a glance\n- **Calls**: 42\nReference limits: ok\n<!-- end quick status -->\nSECRET PRIVATE NOTE"
+    let out = extract_quick_status(md)
+    assert out.contains("Updated 2026-12-27")
+    assert out.contains("• Calls: 42")
+    assert out.contains("Reference limits: ok")
+    assert !out.contains("SECRET PRIVATE NOTE")
+}
+
+test "sanitize_public_findings strips payment lines and private tail" {
+    let md = "Updated today\npaid_inr=9999\nCalls: 10\n<!-- end quick status -->\nprivate tail"
+    let out = sanitize_public_findings(md)
+    assert out.contains("Calls: 10")
+    assert !out.contains("paid_inr")
+    assert !out.contains("private tail")
+}
+
+test "ascii_lower and html_escape preserve multi-byte UTF-8" {
+    assert ascii_lower("GEMINI · → $12") == "gemini · → $12"
+    assert html_escape("Agy · 10 → <ok> & •") == "Agy · 10 → &lt;ok&gt; &amp; •"
 }

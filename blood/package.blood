@@ -14,6 +14,8 @@ Package {
         Batch { name: "bridge", include: ["bridge.blood"] }
         Batch { name: "resets", include: ["resets.blood"] }
         Batch { name: "scan", include: ["scan.blood"] }
+        Batch { name: "status", include: ["status.blood"] }
+        Batch { name: "public_export", include: ["public_export.blood"] }
         Batch { name: "main", include: ["main.blood"] }
     ]
 }
