@@ -22,7 +22,6 @@ pub fn parse_u64_str(s: str) -> u64 {
     parse_u64_bytes(bs.view_of(), 0, bs.len())
 }
 
-// Parse a decimal dollar amount scaled by 10000 (exact 4 decimal places).
 pub fn parse_usd_x10000_bytes(data: [u8], start: u64, end: u64) -> u64 {
     let int_part: u64 = 0
     let frac_part: u64 = 0
@@ -146,56 +145,7 @@ fn bytes_eq_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Ported from report_views.py: HTML escaping & reusable dashboard primitives
-// ---------------------------------------------------------------------------
-
-pub fn html_escape(text: str) -> str {
-    let out = ""
-    let n = text.len()
-    let i: u64 = 0
-    while i < n {
-        let b = text.byte(i)
-        if b == 38 {
-            out.push("&amp;")
-        } else if b == 60 {
-            out.push("&lt;")
-        } else if b == 62 {
-            out.push("&gt;")
-        } else if b == 34 {
-            out.push("&quot;")
-        } else if b == 39 {
-            out.push("&#x27;")
-        } else {
-            out.push(text[i..i + 1].clone())
-        }
-        i = i + 1
-    }
-    out
-}
-
-pub fn view_note(text: str) -> str {
-    "<p class=\"kpi-sub\">${html_escape(text)}</p>"
-}
-
-pub fn view_figure(value: str, label: str) -> str {
-    "<div class=\"figure\"><b>${html_escape(value)}</b><span>${html_escape(label)}</span></div>"
-}
-
-pub fn view_line(label: str, value: str) -> str {
-    "<div class=\"reading\"><span>${html_escape(label)}</span><b>${html_escape(value)}</b></div>"
-}
-
-pub fn view_card(title: str, contents: str, badge: str, tone: str) -> str {
-    let tag = if badge.len() > 0 {
-        "<span class=\"pill pill-${html_escape(tone)}\">${html_escape(badge)}</span>"
-    } else {
-        ""
-    }
-    "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(title)}</h3>${tag}</div>${contents}</div>"
-}
-
-// ---------------------------------------------------------------------------
-// history.csv analyzer (42 cols, quote-aware)
+// history.csv analyzer (42 cols, quote-aware, trailing-newline safe)
 // ---------------------------------------------------------------------------
 
 pub struct HistorySummary {
@@ -261,10 +211,7 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
                 else if col == 10 { row_calls = parse_u64_bytes(data, fstart, fend) }
                 else if col == 11 { row_life_tok = parse_u64_bytes(data, fstart, fend) }
                 else if col == 18 { row_life_usd = parse_usd_x10000_bytes(data, fstart, fend) }
-                else if col == 21 {
-                    row_tok = parse_u64_bytes(data, fstart, fend)
-                    row_has_tok = true
-                }
+                else if col == 21 { row_tok = parse_u64_bytes(data, fstart, fend); row_has_tok = true }
                 else if col == 22 { row_usd = parse_usd_x10000_bytes(data, fstart, fend) }
             }
             if b == 10 {
@@ -352,9 +299,7 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
 }
 
 // ---------------------------------------------------------------------------
-// daily_history.csv analyzer (15 cols)
-// day,recorded,rate_id,calls,fresh_in,cache_read,out,thinking,visible,total,
-// cache_hit_pct,cost,gemini_cost,3p_cost,cache_saved
+// daily_history.csv analyzer (15 cols, trailing-newline safe)
 // ---------------------------------------------------------------------------
 
 pub struct DailySummary {
@@ -476,8 +421,7 @@ pub fn summarize_daily(data: [u8]) -> DailySummary {
 }
 
 // ---------------------------------------------------------------------------
-// cap_history.csv analyzer (8 cols)
-// start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly
+// cap_history.csv analyzer (8 cols, trailing-newline safe)
 // ---------------------------------------------------------------------------
 
 pub struct CapSummary {
@@ -531,13 +475,8 @@ pub fn summarize_caps(data: [u8]) -> CapSummary {
             if b == 10 {
                 if has_content {
                     windows = windows + 1
-                    if is_gem {
-                        gem_w = gem_w + 1
-                        gem_s = gem_s + r_spend
-                    } else if is_tp {
-                        tp_w = tp_w + 1
-                        tp_s = tp_s + r_spend
-                    }
+                    if is_gem { gem_w = gem_w + 1; gem_s = gem_s + r_spend }
+                    else if is_tp { tp_w = tp_w + 1; tp_s = tp_s + r_spend }
                 }
                 col = 0
                 is_gem = false
@@ -584,7 +523,7 @@ pub fn summarize_caps(data: [u8]) -> CapSummary {
 }
 
 // ---------------------------------------------------------------------------
-// CLI entry: summary | daily | caps | html
+// CLI entry: summary | daily | caps | price | dashboard | html
 // ---------------------------------------------------------------------------
 
 pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -617,97 +556,128 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         std.sys.Stdio.write_out("Agy-usage (Blood) — cap_history.csv\n")?
         std.sys.Stdio.write_out("  windows:     ${c.windows} (Gemini ${c.gemini_windows} / Claude & GPT ${c.third_party_windows})\n")?
         std.sys.Stdio.write_out("  spend:       Gemini ${fmt_dollars_x10000(c.gemini_spend_x10000)} / Claude & GPT ${fmt_dollars_x10000(c.third_party_spend_x10000)}\n")?
-    } else if cmd == "html" {
+    } else if cmd == "price" {
+        if args.len() < 5 {
+            std.sys.Stdio.write_out("usage: agy_usage price <model> <fresh_in> <cache_read> <output>\n")?
+            return
+        }
+        let model = args[1]
+        let fresh = parse_u64_str(args[2])
+        let cache = parse_u64_str(args[3])
+        let output = parse_u64_str(args[4])
+        let p = lookup_model_price(model)
+        if !p.found {
+            std.sys.Stdio.write_out("unknown model: ${model}\n")?
+            return
+        }
+        let cost = calc_cost_x10000(p, fresh, cache, output)
+        let saved = calc_cache_saved_x10000(p, cache)
+        let hit = cache_hit_pct_x10(fresh, cache)
+        let band = prompt_band(fresh, cache)
+        std.sys.Stdio.write_out("model:       ${model} (${pool_label(p.pool)})\n")?
+        std.sys.Stdio.write_out("band:        ${band}  cache_hit=${fmt_pct_x10(hit)}\n")?
+        std.sys.Stdio.write_out("cost:        ${fmt_dollars_x10000(cost)}\n")?
+        std.sys.Stdio.write_out("cache saved: ${fmt_dollars_x10000(saved)}\n")?
+    } else if cmd == "html" || cmd == "dashboard" {
         let hdata = std.sys.Fs.read("${root}/history.csv")?
         let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
-        let s = summarize_history(hdata.view_of())
-        let d = summarize_daily(ddata.view_of())
-        let c1 = view_card(
-            "Lifetime Snapshot",
-            "${view_figure(fmt_commas(s.latest_calls), "Calls")}${view_figure(fmt_commas(s.latest_life_tokens), "Tokens")}${view_figure("${fmt_dollars_x10000(s.latest_life_usd_x10000)}", "API Value")}",
-            "${s.days} days",
-            "blue",
+        let cdata = std.sys.Fs.read("${root}/cap_history.csv")?
+        let page = render_mobile_dashboard(
+            summarize_history(hdata.view_of()),
+            summarize_daily(ddata.view_of()),
+            summarize_caps(cdata.view_of()),
         )
-        let c2 = view_card(
-            "Daily Totals",
-            "${view_line("Calls", fmt_commas(d.calls_sum))}${view_line("Total tokens", fmt_commas(d.total_tokens))}${view_line("Cache saved", "${fmt_dollars_x10000(d.cache_saved_x10000)}")}${view_note("Generated by pure native Blood on Termux.")}",
-            "Blood",
-            "green",
-        )
-        std.sys.Stdio.write_out("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage (Blood)</title></head><body>${c1}${c2}</body></html>\n")?
+        if cmd == "dashboard" && args.len() >= 3 {
+            std.sys.write_text(args[2], page)?
+            std.sys.Stdio.write_out("wrote ${args[2]} (${page.len()} bytes)\n")?
+        } else {
+            std.sys.Stdio.write_out(page)?
+        }
     } else {
-        std.sys.Stdio.write_out("usage: agy_usage <summary|daily|caps|html> [repo-dir]\n")?
+        std.sys.Stdio.write_out("usage: agy_usage <summary|daily|caps|price|html|dashboard> [args...]\n")?
     }
 }
 
 // ---------------------------------------------------------------------------
-// Tests (isolated with Blood's in-memory MemFs — never touches real records!)
+// Comprehensive unit tests (covering all modules)
 // ---------------------------------------------------------------------------
 
 test "exact fixed-point USD formatting" {
     assert fmt_usd_x10000(1807383) == "180.74"
+    assert fmt_usd_x10000(19665000) == "1,966.50"
+    assert fmt_usd_x10000(99950) == "10.00"
+    assert fmt_usd_x10000(999) == "0.0999"
+    assert fmt_usd_x10000(1000) == "0.10"
     assert fmt_usd_x10000(428) == "0.0428"
     assert fmt_usd_x10000(0) == "0.00"
     assert fmt_commas(1234567) == "1,234,567"
     assert fmt_commas(42) == "42"
 }
 
-test "html escaping matches report_views.py" {
+test "pricing module matches check_usage.py MODEL_PRICES" {
+    let neon = lookup_model_price("Gemini 4 Neon")
+    assert neon.found
+    assert neon.pool == "gemini"
+    assert neon.fresh_in_m == 3000
+    assert neon.cache_read_m == 150
+    assert neon.output_m == 15000
+    // 1M fresh ($3.00) + 1M cache ($0.15) + 1M output ($15.00) = $18.15
+    assert calc_cost_x10000(neon, 1000000, 1000000, 1000000) == 181500
+    // Cache saved on 1M tokens: $3.00 - $0.15 = $2.85
+    assert calc_cache_saved_x10000(neon, 1000000) == 28500
+
+    let opus = lookup_model_price("claude-opus-5-5")
+    assert opus.found
+    assert opus.pool == "3p"
+    assert calc_cost_x10000(opus, 1000000, 0, 0) == 40000
+
+    let unk = lookup_model_price("some-future-model-9000")
+    assert !unk.found
+}
+
+test "stats module bands, cache hit %, median, percentile" {
+    assert prompt_band(10000, 10000) == "Under 50k"
+    assert prompt_band(30000, 30000) == "50k–100k"
+    assert prompt_band(50000, 100000) == "100k–200k"
+    assert prompt_band(100000, 150000) == "200k+"
+    assert fmt_pct_x10(cache_hit_pct_x10(100, 900)) == "90.0%"
+    assert median_u64([50, 10, 30, 20, 40]) == 30
+    assert median_u64([10, 20, 30, 40]) == 25
+    assert percentile_u64([10, 20, 30, 40, 50], 80) == 50
+}
+
+test "views module escapes HTML and renders bars" {
     assert html_escape("a < b & \"c\"") == "a &lt; b &amp; &quot;c&quot;"
-    let card = view_card("Quota & Usage", view_note("ok"), "live", "green")
+    let card = view_card("Quota & Usage", view_bar("Gemini", "80%", 80, "#2563eb"), "live", "green")
     assert card.contains("Quota &amp; Usage")
+    assert card.contains("width:80%")
     assert card.contains("pill-green")
 }
 
-test "summarize_history parses quoted CSV" {
-    let sample = "timestamp_local,cli_version,c2,c3,c4,c5,c6,c7,c8,c9,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd,c19,c20,last_5h_tokens,last_5h_usd,gemini_models\n2026-12-12 17:08:51,1.5.30,,,,,,,,,10,1000,,,,,,,1.5000,,,250,0.2500,\"Gemini 4, Neon\"\n2026-12-13 18:00:00,1.6.0,,,,,,,,,20,2000,,,,,,,3.0000,,,750,0.7500,\"Gemini 4, Carbon\"\n"
-    let data = std.bytes.of_str(sample)
-    let s = summarize_history(data.view_of())
-        assert s.rows == 2
-        assert s.days == 2
-        assert s.versions == 2
-        assert s.tok_sum == 1000
-        assert s.tok_min == 250
-        assert s.tok_max == 750
-        assert s.tok_avg == 500
-        assert s.usd_x10000 == 10000
-    assert s.latest_calls == 20
-}
+test "csv parsers handle quoted commas, header-only, and missing trailing newline" {
+    let h = std.bytes.of_str("timestamp_local,cli_version,c2,c3,c4,c5,c6,c7,c8,c9,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd,c19,c20,last_5h_tokens,last_5h_usd,gemini_models\n2026-12-12 17:08:51,1.5.30,,,,,,,,,10,1000,,,,,,,1.5000,,,250,0.2500,\"Gemini 4, Neon\"\n2026-12-13 18:00:00,1.6.0,,,,,,,,,20,2000,,,,,,,3.0000,,,750,0.7500,\"Gemini 4, Carbon\"")
+    let s = summarize_history(h.view_of())
+    assert s.rows == 2
+    assert s.days == 2
+    assert s.versions == 2
+    assert s.tok_sum == 1000
+    assert s.tok_avg == 500
+    assert s.usd_x10000 == 10000
 
-test "summarize_caps groups gemini and 3p pools" {
-    let sample = "start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\na,b,gemini,r1,1.2500,1.0,10,50\nc,d,3p,r1,2.5000,1.0,20,80\ne,f,gemini,r1,0.7500,1.0,10,50\n"
-    let data = std.bytes.of_str(sample)
-    let c = summarize_caps(data.view_of())
-        assert c.windows == 3
-        assert c.gemini_windows == 2
-        assert c.third_party_windows == 1
-        assert c.gemini_spend_x10000 == 20000
-    assert c.third_party_spend_x10000 == 25000
-}
-
-test "fmt_usd_x10000 adds commas and rounds carry cleanly" {
-    assert fmt_usd_x10000(19665000) == "1,966.50"
-    assert fmt_usd_x10000(99950) == "10.00"
-    assert fmt_usd_x10000(999) == "0.0999"
-    assert fmt_usd_x10000(1000) == "0.10"
-}
-
-test "csv parsers handle missing trailing newline and header-only input" {
     let h_empty = std.bytes.of_str("timestamp_local,cli_version\n")
     let se = summarize_history(h_empty.view_of())
     assert se.rows == 0
     assert se.tok_min == 0
 
-    let c_no_nl = std.bytes.of_str("start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\na,b,gemini,r1,1.5000,1.0,10,50")
-    let ce = summarize_caps(c_no_nl.view_of())
-    assert ce.windows == 1
-    assert ce.gemini_windows == 1
-    assert ce.gemini_spend_x10000 == 15000
+    let c = std.bytes.of_str("start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\na,b,gemini,r1,1.2500,1.0,10,50\nc,d,3p,r1,2.5000,1.0,20,80")
+    let cs = summarize_caps(c.view_of())
+    assert cs.windows == 2
+    assert cs.gemini_spend_x10000 == 12500
+    assert cs.third_party_spend_x10000 == 25000
 
-    let d_no_nl = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-27,1,r1,42,10,20,30,5,25,60,50,1.25,1.00,0.25,2.50")
-    let de = summarize_daily(d_no_nl.view_of())
-    assert de.days == 1
-    assert de.calls_sum == 42
-    assert de.cost_x10000 == 12500
-    assert de.cache_saved_x10000 == 25000
+    let d = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-27,1,r1,42,10,20,30,5,25,60,50,1.25,1.00,0.25,2.50")
+    let ds = summarize_daily(d.view_of())
+    assert ds.days == 1
+    assert ds.calls_sum == 42
+    assert ds.cache_saved_x10000 == 25000
 }

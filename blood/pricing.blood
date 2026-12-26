@@ -1,0 +1,110 @@
+namespace agy_usage
+
+// Exact public API list prices from check_usage.py, stored in integer
+// tenths-of-cents per 1M tokens ($1.00/1M = 1000) to avoid float drift.
+pub struct ModelPrice {
+    pub found: bool
+    pub pool: str
+    pub fresh_in_m: u64
+    pub cache_read_m: u64
+    pub output_m: u64
+}
+
+fn mp(pool: str, fresh: u64, cache: u64, out: u64) -> ModelPrice {
+    ModelPrice {
+        found: true,
+        pool: pool.clone(),
+        fresh_in_m: fresh,
+        cache_read_m: cache,
+        output_m: out,
+    }
+}
+
+fn mp_unknown() -> ModelPrice {
+    ModelPrice {
+        found: false,
+        pool: "unknown",
+        fresh_in_m: 0,
+        cache_read_m: 0,
+        output_m: 0,
+    }
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = ""
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 {
+            let lb = (b + 32).to_u64()
+            let ch = match lb {
+                97 => "a", 98 => "b", 99 => "c", 100 => "d", 101 => "e",
+                102 => "f", 103 => "g", 104 => "h", 105 => "i", 106 => "j",
+                107 => "k", 108 => "l", 109 => "m", 110 => "n", 111 => "o",
+                112 => "p", 113 => "q", 114 => "r", 115 => "s", 116 => "t",
+                117 => "u", 118 => "v", 119 => "w", 120 => "x", 121 => "y",
+                _ => "z",
+            }
+            out.push(ch)
+        } else {
+            out.push(s[i..i + 1].clone())
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn lookup_model_price(raw_name: str) -> ModelPrice {
+    let name = ascii_lower(raw_name.trim())
+    if name == "gemini-pro-orchestrator" {
+        return mp("gemini", 4000, 200, 20000)
+    }
+    if name.contains("gemini-4-neon") || name.contains("gemini 4 neon") || name.contains("gemini-neon") || name.contains("gemini neon") || name.contains("orchestrator (neon)") || name.contains("gemini-pro-orchestrator-neon") {
+        return mp("gemini", 3000, 150, 15000)
+    }
+    if name.contains("gemini-4-helium") || name.contains("gemini 4 helium") || name.contains("gemini-helium") || name.contains("gemini helium") || name.contains("gemini-4-hydrogen") || name.contains("gemini 4 hydrogen") || name.contains("gemini-hydrogen") || name.contains("gemini hydrogen") || name.contains("gemini-flash-worker") {
+        return mp("gemini", 1500, 75, 7500)
+    }
+    if name.contains("gemini-4-carbon") || name.contains("gemini 4 carbon") || name.contains("gemini-carbon") || name.contains("gemini carbon") || name.contains("orchestrator (carbon)") || name.contains("gemini-4-argon") || name.contains("gemini 4 argon") || name.contains("gemini-argon") || name.contains("gemini argon") || name.contains("orchestrator (argon)") || name.contains("gemini-pro-orchestrator-argon") {
+        return mp("gemini", 4000, 200, 20000)
+    }
+    if name.contains("gemini-3.8-flash") || name.contains("gemini 3.8 flash") {
+        return mp("gemini", 500, 50, 3000)
+    }
+    if name.contains("gemini-3.5-flash-lite") || name.contains("gemini 3.5 flash lite") {
+        return mp("gemini", 100, 10, 400)
+    }
+    if name.contains("claude opus 5.5") || name.contains("claude-opus-5-5") {
+        return mp("3p", 4000, 200, 20000)
+    }
+    if name.contains("claude sonnet 5.5") || name.contains("claude-sonnet-5-5") {
+        return mp("3p", 2000, 100, 10000)
+    }
+    if name.contains("gpt-oss-120b") {
+        return mp("3p", 150, 15, 600)
+    }
+    mp_unknown()
+}
+
+pub fn calc_cost_x10000(p: ModelPrice, fresh_in: u64, cache_read: u64, output: u64) -> u64 {
+    let a = (fresh_in / 1000) * p.fresh_in_m + ((fresh_in % 1000) * p.fresh_in_m) / 1000
+    let b = (cache_read / 1000) * p.cache_read_m + ((cache_read % 1000) * p.cache_read_m) / 1000
+    let c = (output / 1000) * p.output_m + ((output % 1000) * p.output_m) / 1000
+    (a + b + c + 50) / 100
+}
+
+pub fn calc_cache_saved_x10000(p: ModelPrice, cache_read: u64) -> u64 {
+    if p.fresh_in_m <= p.cache_read_m {
+        return 0
+    }
+    let diff = p.fresh_in_m - p.cache_read_m
+    let raw = (cache_read / 1000) * diff + ((cache_read % 1000) * diff) / 1000
+    (raw + 50) / 100
+}
+
+pub fn pool_label(pool: str) -> str {
+    if pool == "gemini" { "Gemini" }
+    else if pool == "3p" { "Claude & GPT" }
+    else { "Unknown" }
+}

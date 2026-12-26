@@ -1,0 +1,53 @@
+namespace agy_usage
+
+// Ported from observations.py: prompt-size bands, percentiles, and cache hit %.
+
+pub fn prompt_band(fresh_in: u64, cache_read: u64) -> str {
+    let size = fresh_in + cache_read
+    if size < 50000 { "Under 50k" }
+    else if size < 100000 { "50k–100k" }
+    else if size < 200000 { "100k–200k" }
+    else { "200k+" }
+}
+
+// Returns cache hit percentage scaled by 10 (e.g. 907 -> 90.7%).
+pub fn cache_hit_pct_x10(fresh_in: u64, cache_read: u64) -> u64 {
+    let total = fresh_in + cache_read
+    if total == 0 {
+        return 0
+    }
+    (cache_read * 1000 + total / 2) / total
+}
+
+pub fn fmt_pct_x10(v: u64) -> str {
+    let whole = v / 10
+    let frac = v % 10
+    "${whole}.${frac}%"
+}
+
+// Exact integer median of a Vec<u64> (mutates by sorting).
+pub fn median_u64(vals: Vec<u64>) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    let s = vals.clone()
+    s.sort()
+    let mid = n / 2
+    if n % 2 == 1 {
+        s[mid]
+    } else {
+        (s[mid - 1] + s[mid]) / 2
+    }
+}
+
+pub fn percentile_u64(vals: Vec<u64>, pct: u64) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    let s = vals.clone()
+    s.sort()
+    let idx = (n * pct) / 100
+    if idx >= n { s[n - 1] } else { s[idx] }
+}
