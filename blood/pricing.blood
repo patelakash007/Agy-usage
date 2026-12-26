@@ -99,10 +99,9 @@ pub fn lookup_model_price(raw_name: str) -> ModelPrice {
 }
 
 pub fn calc_cost_x10000(p: ModelPrice, fresh_in: u64, cache_read: u64, output: u64) -> u64 {
-    let a = (fresh_in / 1000) * p.fresh_in_m + ((fresh_in % 1000) * p.fresh_in_m) / 1000
-    let b = (cache_read / 1000) * p.cache_read_m + ((cache_read % 1000) * p.cache_read_m) / 1000
-    let c = (output / 1000) * p.output_m + ((output % 1000) * p.output_m) / 1000
-    (a + b + c + 50) / 100
+    let whole = (fresh_in / 1000) * p.fresh_in_m + (cache_read / 1000) * p.cache_read_m + (output / 1000) * p.output_m
+    let rem = (fresh_in % 1000) * p.fresh_in_m + (cache_read % 1000) * p.cache_read_m + (output % 1000) * p.output_m
+    (whole + rem / 1000 + 50) / 100
 }
 
 pub fn calc_cache_saved_x10000(p: ModelPrice, cache_read: u64) -> u64 {

@@ -36,7 +36,9 @@ pub fn format_daily_table(data: [u8], limit: u64) -> str {
             if fend > fstart {
                 has_content = true
                 if col == 0 {
-                    let s = std.bytes.to_str(data[fstart..fend]) ?? ""
+                    let s0 = if fstart < fend && data[fstart] == 34 { fstart + 1 } else { fstart }
+                    let e0 = if fend > s0 && data[fend - 1] == 34 { fend - 1 } else { fend }
+                    let s = std.bytes.to_str(data[s0..e0]) ?? ""
                     r_day = s
                 } else if col == 3 {
                     r_calls = parse_u64_bytes(data, fstart, fend)

@@ -3,11 +3,15 @@ namespace agy_usage
 // Privacy-safe public exporters for GitHub Pages.
 // Ensures private payment lines and notes after `<!-- end quick status -->` never leak.
 
-fn is_blocked_public_line(ln: str) -> bool {
+pub fn is_blocked_public_line(ln: str) -> bool {
     let low = ascii_lower(ln)
-    low.contains("paid_inr") || low.contains("paid-inr") || low.contains("inr/usd")
-        || low.contains("inr per usd") || low.contains("usd_per_inr") || low.contains("usd-per-inr")
-        || low.contains("total_paid") || low.contains("rupee") || low.contains("₹")
+    low.contains("paid_inr") || low.contains("paid-inr") || low.contains("paid inr")
+        || low.contains("inr/usd") || low.contains("inr per usd")
+        || low.contains("usd_per_inr") || low.contains("usd-per-inr")
+        || low.contains("usd/inr") || low.contains("usd per inr")
+        || low.contains("total_paid") || low.contains("total paid")
+        || low.contains("paid_usd") || low.contains("paid-usd")
+        || low.contains("rupee") || low.contains("rs.") || low.contains("₹")
 }
 
 pub fn sanitize_public_findings(text: str) -> str {

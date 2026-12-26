@@ -89,7 +89,7 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
                     snaps = snaps + 1
                     // Same reset timestamp & remaining quota jumped up by > 0.0020 (0.2%)
                     if r_g_has && r_g_rst.len() > 0 {
-                        if has_prev_g && bytes_equal(r_g_rst.view_of(), prev_g_rst.view_of()) && r_g_rem > prev_g_rem + 20 {
+                        if has_prev_g && bytes_equal(r_g_rst.view_of(), prev_g_rst.view_of()) && r_g_rem > prev_g_rem && r_g_rem - prev_g_rem > 20 {
                             gem_refills = gem_refills + 1
                         }
                         prev_g_rem = r_g_rem
@@ -99,7 +99,7 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
                         has_prev_g = true
                     }
                     if r_t_has && r_t_rst.len() > 0 {
-                        if has_prev_t && bytes_equal(r_t_rst.view_of(), prev_t_rst.view_of()) && r_t_rem > prev_t_rem + 20 {
+                        if has_prev_t && bytes_equal(r_t_rst.view_of(), prev_t_rst.view_of()) && r_t_rem > prev_t_rem && r_t_rem - prev_t_rem > 20 {
                             tp_refills = tp_refills + 1
                         }
                         prev_t_rem = r_t_rem
@@ -142,7 +142,8 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
     let c_has = false
     let g_5h_sum: u64 = 0
     let g_wk_sum: u64 = 0
-    let g_cnt: u64 = 0
+    let g_5h_cnt: u64 = 0
+    let g_wk_cnt: u64 = 0
     let gem_lit = std.bytes.of_str("gemini")
 
     while ci <= cn {
@@ -161,7 +162,9 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
             if cend > c_start {
                 c_has = true
                 if c_col == 2 {
-                    c_is_gem = bytes_equal(cap_data[c_start..cend], gem_lit.view_of())
+                    let s0 = if c_start < cend && cap_data[c_start] == 34 { c_start + 1 } else { c_start }
+                    let e0 = if cend > s0 && cap_data[cend - 1] == 34 { cend - 1 } else { cend }
+                    c_is_gem = bytes_equal(cap_data[s0..e0], gem_lit.view_of())
                 } else if c_col == 6 {
                     c_5h = parse_usd_x10000_bytes(cap_data, c_start, cend)
                 } else if c_col == 7 {
@@ -169,10 +172,9 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
                 }
             }
             if cb == 10 {
-                if c_has && c_is_gem && c_5h > 0 && c_wk > 0 {
-                    g_5h_sum = g_5h_sum + c_5h
-                    g_wk_sum = g_wk_sum + c_wk
-                    g_cnt = g_cnt + 1
+                if c_has && c_is_gem {
+                    if c_5h > 0 { g_5h_sum = g_5h_sum + c_5h; g_5h_cnt = g_5h_cnt + 1 }
+                    if c_wk > 0 { g_wk_sum = g_wk_sum + c_wk; g_wk_cnt = g_wk_cnt + 1 }
                 }
                 c_col = 0
                 c_is_gem = false
@@ -194,7 +196,7 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
         snapshots: snaps,
         gemini_refills: gem_refills,
         third_party_refills: tp_refills,
-        gemini_5h_avg_cap_x10000: if g_cnt > 0 { (g_5h_sum + g_cnt / 2) / g_cnt } else { 0 },
-        gemini_wk_avg_cap_x10000: if g_cnt > 0 { (g_wk_sum + g_cnt / 2) / g_cnt } else { 0 },
+        gemini_5h_avg_cap_x10000: if g_5h_cnt > 0 { (g_5h_sum + g_5h_cnt / 2) / g_5h_cnt } else { 0 },
+        gemini_wk_avg_cap_x10000: if g_wk_cnt > 0 { (g_wk_sum + g_wk_cnt / 2) / g_wk_cnt } else { 0 },
     }
 }

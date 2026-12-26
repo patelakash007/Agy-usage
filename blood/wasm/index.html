@@ -75,15 +75,17 @@ h3{margin:0 0 8px;font-size:15px}
       `<div class="row"><span>Cache hit</span><b>${esc(hit)}%</b></div>` +
       `<div class="row"><span>Cache saved</span><b>$${esc(saved.toFixed(2))}</b></div>`;
     const recent = rows.slice(-14);
-    const peak = Math.max(0.0001, ...recent.map((x) => +(x.cost || 0)));
+    const costOf = (x) => { const v = +(x.cost || 0); return Number.isFinite(v) && v > 0 ? v : 0; };
+    const peak = Math.max(0.0001, ...recent.map(costOf));
     document.getElementById("chart").innerHTML =
       `<h3>Last 14 Days</h3>` + recent.map((x) => {
-        const c = +(x.cost || 0);
-        const pct = Math.round((c / peak) * 100);
+        const c = costOf(x);
+        const pct = Math.max(0, Math.min(100, Math.round((c / peak) * 100)));
         return `<div class="bar-row"><div class="bar-head"><span>${esc((x.day || "").slice(5, 10))}</span><b>$${esc(c.toFixed(2))}</b></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div></div>`;
       }).join("");
   } catch (e) {
     document.getElementById("summary").textContent = "Could not load examples/daily_history.csv.";
+    document.getElementById("chart").textContent = "Chart unavailable.";
   }
 })();
 </script>

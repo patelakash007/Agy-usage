@@ -38,7 +38,7 @@ Batch load order in `package.blood`:
   - Percentages are scaled by `10` (`93.4% = 934`) or rounded half-up whole percents (`(x * 100 + total / 2) / total`).
   - Prices in `pricing.blood` are stored in `$0.001` per 1M tokens (`$3.00/1M = 3000`).
 - **CSV safety:** Quote-aware RFC 4180 field scanning; trailing-newline safe (final row always flushed).
-- **Privacy:** `plans` reports only validation status, cycle count, transition count, and invalid row count — never `paid_inr`. `public_export.blood` strips `paid_inr`, `paid-inr`, `inr/usd`, `inr per usd`, and everything after `<!-- end quick status -->`.
+- **Privacy:** `plans` reports only validation status, cycle count, transition count, and invalid row count — never `paid_inr`. `public_export.blood` and `status.blood` fail closed when `<!-- end quick status -->` is missing and strip lines matching `paid_inr`, `paid-inr`, `paid inr`, `inr/usd`, `inr per usd`, `usd_per_inr`, `usd-per-inr`, `usd/inr`, `usd per inr`, `total_paid`, `total paid`, `paid_usd`, `paid-usd`, `rupee`, `rs.`, and `₹`.
 - **Lint cleanliness:** `blood lint` runs with **`ok: 0 lint findings`** (0 errors, 0 warnings, 0 advice; `CardArgs` & `FigPair` structs avoid swappable string args).
 
 ---
@@ -59,7 +59,7 @@ Batch load order in `package.blood`:
 | `agy_usage plans [dir]` | Validate private `plans.csv` (never prints payment amounts) |
 | `agy_usage bridge [dir]` | Recent 7d vs prior 7d calls, tokens, API USD & cache hit % |
 | `agy_usage resets [dir]` | Detect bonus refills and average Gemini 5h/weekly caps |
-| `agy_usage scan` | Count `$HOME/.gemini/antigravity-cli/conversations` files (metadata only) |
+| `agy_usage scan` | Count `*.pb` and `*.db` files in `$HOME/.gemini/antigravity-cli/conversations` (metadata only) |
 | `agy_usage price <model> <fresh> <cache> <out>` | Calculate exact API cost, cache savings, band & hit % |
 | `agy_usage live` | Run `agy usage --json` via `std.sys.argv_command` |
 | `agy_usage html [dir]` | Print standalone mobile HTML dashboard to stdout |

@@ -20,7 +20,7 @@ pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
     if len < 10 {
         return false
     }
-    if len > 10 && data[start + 10] != 32 && data[start + 10] != 84 {
+    if len > 10 && ((data[start + 10] != 32 && data[start + 10] != 84) || len < 12 || !is_digit_byte(data[start + 11])) {
         return false
     }
     let ok_fmt = is_digit_byte(data[start]) && is_digit_byte(data[start + 1])
@@ -38,7 +38,7 @@ pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
         + (data[start + 3] - 48).to_u64()
     let month = (data[start + 5] - 48).to_u64() * 10 + (data[start + 6] - 48).to_u64()
     let day = (data[start + 8] - 48).to_u64() * 10 + (data[start + 9] - 48).to_u64()
-    if month < 1 || month > 12 || day < 1 {
+    if year < 1 || month < 1 || month > 12 || day < 1 {
         return false
     }
     let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
@@ -54,7 +54,7 @@ pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
 
 fn trim_bounds_start(data: [u8], start: u64, end: u64) -> u64 {
     let s = start
-    while s < end && (data[s] == 32 || data[s] == 9 || data[s] == 13) {
+    while s < end && (data[s] == 32 || data[s] == 9 || data[s] == 13 || data[s] == 34) {
         s = s + 1
     }
     s
@@ -62,7 +62,7 @@ fn trim_bounds_start(data: [u8], start: u64, end: u64) -> u64 {
 
 fn trim_bounds_end(data: [u8], start: u64, end: u64) -> u64 {
     let e = end
-    while e > start && (data[e - 1] == 32 || data[e - 1] == 9 || data[e - 1] == 13) {
+    while e > start && (data[e - 1] == 32 || data[e - 1] == 9 || data[e - 1] == 13 || data[e - 1] == 34) {
         e = e - 1
     }
     e

@@ -22,6 +22,34 @@ pub fn parse_u64_str(s: str) -> u64 {
     parse_u64_bytes(bs.view_of(), 0, bs.len())
 }
 
+fn is_ascii_digits(s: str) -> bool {
+    let bs = std.bytes.of_str(s)
+    if bs.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] < 48 || bs[i] > 57 {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+fn format_plans_status(root: str) -> str needs { std.sys.Fs } {
+    let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
+    match pdata_opt {
+        .Some(ptxt) => {
+            let pbytes = std.bytes.of_str(ptxt)
+            let ps = validate_plans_csv(pbytes.view_of())
+            let pstat = if ps.valid { "valid" } else { "invalid" }
+            "${pstat} (${ps.cycles} cycles, amounts private)"
+        }
+        .None => "not set (optional)",
+    }
+}
+
 pub fn parse_usd_x10000_bytes(data: [u8], start: u64, end: u64) -> u64 {
     let int_part: u64 = 0
     let frac_part: u64 = 0
@@ -479,8 +507,10 @@ pub fn summarize_caps(data: [u8]) -> CapSummary {
             if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
             if fend > fstart {
                 if col == 2 {
-                    is_gem = bytes_eq_ascii(data, fstart, fend, "gemini")
-                    is_tp = bytes_eq_ascii(data, fstart, fend, "3p")
+                    let s0 = if fstart < fend && data[fstart] == 34 { fstart + 1 } else { fstart }
+                    let e0 = if fend > s0 && data[fend - 1] == 34 { fend - 1 } else { fend }
+                    is_gem = bytes_eq_ascii(data, s0, e0, "gemini")
+                    is_tp = bytes_eq_ascii(data, s0, e0, "3p")
                 } else if col == 4 {
                     r_spend = parse_usd_x10000_bytes(data, fstart, fend)
                 }
@@ -574,6 +604,10 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             std.sys.Stdio.write_out("usage: agy_usage price <model> <fresh_in> <cache_read> <output>\n")?
             return
         }
+        if !is_ascii_digits(args[2]) || !is_ascii_digits(args[3]) || !is_ascii_digits(args[4]) {
+            std.sys.Stdio.write_out("usage: agy_usage price <model> <fresh_in> <cache_read> <output> (non-negative integers)\n")?
+            return
+        }
         let model = args[1]
         let fresh = parse_u64_str(args[2])
         let cache = parse_u64_str(args[3])
@@ -602,6 +636,10 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             render_daily_bar_chart(ddata.view_of(), 14),
         )
         if cmd == "dashboard" && args.len() >= 3 {
+            if args[2].len() == 0 {
+                std.sys.Stdio.write_out("usage: agy_usage dashboard [dir] <out.html>\n")?
+                return
+            }
             std.sys.write_text(args[2], page)?
             std.sys.Stdio.write_out("wrote ${args[2]} (${page.len()} bytes)\n")?
         } else {
@@ -629,7 +667,13 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("  invalid rows:      ${ps.invalid_rows}\n")?
     } else if cmd == "days" {
         let data = std.sys.Fs.read("${root}/daily_history.csv")?
-        let limit: u64 = if args.len() >= 3 { parse_u64_str(args[2]) } else { 10 }
+        let limit: u64 = if args.len() >= 3 {
+            if !is_ascii_digits(args[2]) {
+                std.sys.Stdio.write_out("usage: agy_usage days [dir] [N] (N must be a non-negative integer)\n")?
+                return
+            }
+            parse_u64_str(args[2])
+        } else { 10 }
         let tbl = format_daily_table(data.view_of(), limit)
         std.sys.Stdio.write_out(tbl)?
     } else if cmd == "bridge" {
@@ -672,16 +716,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let ins = compute_daily_insights(ddata.view_of())
         let b = compute_weekly_bridge(ddata.view_of())
         let r = detect_bonus_resets(hdata.view_of(), cdata.view_of())
-        let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
-        let p_line = match pdata_opt {
-            .Some(ptxt) => {
-                let pbytes = std.bytes.of_str(ptxt)
-                let ps = validate_plans_csv(pbytes.view_of())
-                let pstat = if ps.valid { "valid" } else { "invalid" }
-                "${pstat} (${ps.cycles} cycles, amounts private)"
-            }
-            .None => "not set (optional)",
-        }
+        let p_line = format_plans_status(root)
         let bsign = if b.delta_cost_neg { "-" } else { "+" }
         std.sys.Stdio.write_out("Agy-usage Refresh (100% Pure Native Blood v1.0.0)\n")?
         std.sys.Stdio.write_out("===============================================\n")?
@@ -708,16 +743,20 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             render_daily_bar_chart(ddata.view_of(), 14),
         )
         std.sys.write_text("${root}/index.html", page)?
-        let h_txt: Option<str> = try std.sys.Fs.read_text("${root}/history.csv")
-        if h_txt is .Some(t) { std.sys.write_text("${root}/examples/history.csv", sanitize_public_csv(t))? }
-        let d_txt: Option<str> = try std.sys.Fs.read_text("${root}/daily_history.csv")
-        if d_txt is .Some(t) { std.sys.write_text("${root}/examples/daily_history.csv", sanitize_public_csv(t))? }
-        let c_txt: Option<str> = try std.sys.Fs.read_text("${root}/cap_history.csv")
-        if c_txt is .Some(t) { std.sys.write_text("${root}/examples/cap_history.csv", sanitize_public_csv(t))? }
+        let h_str = std.bytes.to_str(hdata.view_of()) ?? ""
+        if h_str.len() > 0 { std.sys.write_text("${root}/examples/history.csv", sanitize_public_csv(h_str))? }
+        let d_str = std.bytes.to_str(ddata.view_of()) ?? ""
+        if d_str.len() > 0 { std.sys.write_text("${root}/examples/daily_history.csv", sanitize_public_csv(d_str))? }
+        let c_str = std.bytes.to_str(cdata.view_of()) ?? ""
+        if c_str.len() > 0 { std.sys.write_text("${root}/examples/cap_history.csv", sanitize_public_csv(c_str))? }
         let f_txt: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
         if f_txt is .Some(t) {
             let safe = sanitize_public_findings(t)
-            if safe.len() > 0 { std.sys.write_text("${root}/examples/FINDINGS.md", safe)? }
+            if safe.len() > 0 {
+                std.sys.write_text("${root}/examples/FINDINGS.md", safe)?
+            } else {
+                std.sys.Stdio.write_out("warning: FINDINGS.md missing quick-status marker; examples/FINDINGS.md not updated\n")?
+            }
         }
         std.sys.Stdio.write_out("Exported safe public index.html and examples/ (zero private data)\n")?
     } else if cmd == "public-findings" {
@@ -740,16 +779,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let ds = summarize_daily(ddata.view_of())
         let cs = summarize_caps(cdata.view_of())
         let ins = compute_daily_insights(ddata.view_of())
-        let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
-        let p_line = match pdata_opt {
-            .Some(ptxt) => {
-                let pbytes = std.bytes.of_str(ptxt)
-                let ps = validate_plans_csv(pbytes.view_of())
-                let pstat = if ps.valid { "valid" } else { "invalid" }
-                "${pstat} (${ps.cycles} cycles, amounts private)"
-            }
-            .None => "not set (optional)",
-        }
+        let p_line = format_plans_status(root)
         std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v1.0.0)\n")?
         std.sys.Stdio.write_out("====================================\n")?
         std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
