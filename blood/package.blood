@@ -1,0 +1,5 @@
+Package {
+    name: "agy_usage"
+    version: "0.1.0"
+    entry: "agy_usage.main"
+}

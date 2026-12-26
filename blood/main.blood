@@ -1,0 +1,614 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Exact integer & fixed-point helpers (no float rounding drift)
+// ---------------------------------------------------------------------------
+
+pub fn parse_u64_bytes(data: [u8], start: u64, end: u64) -> u64 {
+    let acc: u64 = 0
+    let i = start
+    while i < end {
+        let b = data[i]
+        if b >= 48 && b <= 57 {
+            acc = acc * 10 + (b - 48).to_u64()
+        }
+        i = i + 1
+    }
+    acc
+}
+
+pub fn parse_u64_str(s: str) -> u64 {
+    let bs = std.bytes.of_str(s)
+    parse_u64_bytes(bs.view_of(), 0, bs.len())
+}
+
+// Parse a decimal dollar amount scaled by 10000 (exact 4 decimal places).
+pub fn parse_usd_x10000_bytes(data: [u8], start: u64, end: u64) -> u64 {
+    let int_part: u64 = 0
+    let frac_part: u64 = 0
+    let frac_digits: u64 = 0
+    let seen_dot = false
+    let i = start
+    while i < end {
+        let b = data[i]
+        if b == 46 {
+            seen_dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_u64()
+            if !seen_dot {
+                int_part = int_part * 10 + d
+            } else if frac_digits < 4 {
+                frac_part = frac_part * 10 + d
+                frac_digits = frac_digits + 1
+            }
+        }
+        i = i + 1
+    }
+    while frac_digits < 4 {
+        frac_part = frac_part * 10
+        frac_digits = frac_digits + 1
+    }
+    int_part * 10000 + frac_part
+}
+
+pub fn fmt_dollars_x10000(v: u64) -> str {
+    let out = "$"
+    out.push(fmt_usd_x10000(v))
+    out
+}
+
+pub fn fmt_usd_x10000(v: u64) -> str {
+    let dollars = v / 10000
+    let frac = v % 10000
+    if dollars == 0 && frac > 0 && frac < 1000 {
+        let pad = if frac < 10 { "000" }
+            else if frac < 100 { "00" }
+            else { "0" }
+        "${dollars}.${pad}${frac}"
+    } else {
+        let cents = (frac + 50) / 100
+        let d2 = if cents >= 100 { dollars + 1 } else { dollars }
+        let c2 = if cents >= 100 { cents - 100 } else { cents }
+        let cpad = if c2 < 10 { "0" } else { "" }
+        "${d2}.${cpad}${c2}"
+    }
+}
+
+pub fn fmt_commas(v: u64) -> str {
+    let raw = "${v}"
+    let n = raw.len()
+    if n <= 3 {
+        return raw
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        if i > 0 && (n - i) % 3 == 0 {
+            out.push(",")
+        }
+        let ch = raw.byte(i)
+        if ch == 48 { out.push("0") }
+        else if ch == 49 { out.push("1") }
+        else if ch == 50 { out.push("2") }
+        else if ch == 51 { out.push("3") }
+        else if ch == 52 { out.push("4") }
+        else if ch == 53 { out.push("5") }
+        else if ch == 54 { out.push("6") }
+        else if ch == 55 { out.push("7") }
+        else if ch == 56 { out.push("8") }
+        else if ch == 57 { out.push("9") }
+        i = i + 1
+    }
+    out
+}
+
+fn day_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
+    let key: u64 = 0
+    let i = start
+    let digits: u64 = 0
+    while i < end && digits < 8 {
+        let b = data[i]
+        if b >= 48 && b <= 57 {
+            key = key * 10 + (b - 48).to_u64()
+            digits = digits + 1
+        }
+        i = i + 1
+    }
+    key
+}
+
+fn ver_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
+    let h: u64 = 0
+    let i = start
+    let k: u64 = 0
+    while i < end && k < 8 {
+        h = h * 256 + data[i].to_u64()
+        i = i + 1
+        k = k + 1
+    }
+    h
+}
+
+fn bytes_eq_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
+    let lbs = std.bytes.of_str(lit)
+    let ln = lbs.len()
+    if end - start != ln {
+        return false
+    }
+    let i: u64 = 0
+    while i < ln {
+        if data[start + i] != lbs[i] {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------
+// Ported from report_views.py: HTML escaping & reusable dashboard primitives
+// ---------------------------------------------------------------------------
+
+pub fn html_escape(text: str) -> str {
+    let out = ""
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let b = text.byte(i)
+        if b == 38 {
+            out.push("&amp;")
+        } else if b == 60 {
+            out.push("&lt;")
+        } else if b == 62 {
+            out.push("&gt;")
+        } else if b == 34 {
+            out.push("&quot;")
+        } else if b == 39 {
+            out.push("&#x27;")
+        } else {
+            out.push(text[i..i + 1].clone())
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn view_note(text: str) -> str {
+    "<p class=\"kpi-sub\">${html_escape(text)}</p>"
+}
+
+pub fn view_figure(value: str, label: str) -> str {
+    "<div class=\"figure\"><b>${html_escape(value)}</b><span>${html_escape(label)}</span></div>"
+}
+
+pub fn view_line(label: str, value: str) -> str {
+    "<div class=\"reading\"><span>${html_escape(label)}</span><b>${html_escape(value)}</b></div>"
+}
+
+pub fn view_card(title: str, contents: str, badge: str, tone: str) -> str {
+    let tag = if badge.len() > 0 {
+        "<span class=\"pill pill-${html_escape(tone)}\">${html_escape(badge)}</span>"
+    } else {
+        ""
+    }
+    "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(title)}</h3>${tag}</div>${contents}</div>"
+}
+
+// ---------------------------------------------------------------------------
+// history.csv analyzer (42 cols, quote-aware)
+// ---------------------------------------------------------------------------
+
+pub struct HistorySummary {
+    pub rows: u64
+    pub days: u64
+    pub versions: u64
+    pub tok_sum: u64
+    pub tok_min: u64
+    pub tok_max: u64
+    pub tok_avg: u64
+    pub usd_x10000: u64
+    pub latest_calls: u64
+    pub latest_life_tokens: u64
+    pub latest_life_usd_x10000: u64
+}
+
+pub fn summarize_history(data: [u8]) -> HistorySummary {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n && data[i] != 10 { i = i + 1 }
+    if i < n { i = i + 1 }
+
+    let days = std.Set.new<u64>()
+    let vers = std.Set.new<u64>()
+    let rows: u64 = 0
+    let tok_sum: u64 = 0
+    let tok_min: u64 = std.u64.MAX
+    let tok_max: u64 = 0
+    let tok_count: u64 = 0
+    let usd_sum: u64 = 0
+    let latest_calls: u64 = 0
+    let latest_life_tokens: u64 = 0
+    let latest_life_usd: u64 = 0
+
+    let col: u64 = 0
+    let fstart = i
+    let in_quote = false
+    let row_day: u64 = 0
+    let row_ver: u64 = 0
+    let row_calls: u64 = 0
+    let row_life_tok: u64 = 0
+    let row_life_usd: u64 = 0
+    let row_tok: u64 = 0
+    let row_has_tok = false
+    let row_usd: u64 = 0
+    let has_content = false
+
+    while i < n {
+        let b = data[i]
+        if in_quote {
+            if b == 34 { in_quote = false }
+            i = i + 1
+        } else if b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+            if fend > fstart {
+                if col == 0 { row_day = day_key_bytes(data, fstart, fend) }
+                else if col == 1 { row_ver = ver_key_bytes(data, fstart, fend) }
+                else if col == 10 { row_calls = parse_u64_bytes(data, fstart, fend) }
+                else if col == 11 { row_life_tok = parse_u64_bytes(data, fstart, fend) }
+                else if col == 18 { row_life_usd = parse_usd_x10000_bytes(data, fstart, fend) }
+                else if col == 21 {
+                    row_tok = parse_u64_bytes(data, fstart, fend)
+                    row_has_tok = true
+                }
+                else if col == 22 { row_usd = parse_usd_x10000_bytes(data, fstart, fend) }
+            }
+            if b == 10 {
+                if has_content {
+                    rows = rows + 1
+                    days.insert(row_day)
+                    vers.insert(row_ver)
+                    if row_has_tok {
+                        tok_sum = tok_sum + row_tok
+                        if row_tok < tok_min { tok_min = row_tok }
+                        if row_tok > tok_max { tok_max = row_tok }
+                        tok_count = tok_count + 1
+                    }
+                    usd_sum = usd_sum + row_usd
+                    latest_calls = row_calls
+                    latest_life_tokens = row_life_tok
+                    latest_life_usd = row_life_usd
+                }
+                col = 0
+                row_day = 0
+                row_ver = 0
+                row_calls = 0
+                row_life_tok = 0
+                row_life_usd = 0
+                row_tok = 0
+                row_has_tok = false
+                row_usd = 0
+                has_content = false
+            } else {
+                col = col + 1
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 { has_content = true }
+            i = i + 1
+        }
+    }
+
+    let tok_avg = if tok_count > 0 { tok_sum / tok_count } else { 0 }
+    if tok_count == 0 { tok_min = 0 }
+    HistorySummary {
+        rows,
+        days: days.len(),
+        versions: vers.len(),
+        tok_sum,
+        tok_min,
+        tok_max,
+        tok_avg,
+        usd_x10000: usd_sum,
+        latest_calls,
+        latest_life_tokens,
+        latest_life_usd_x10000: latest_life_usd,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// daily_history.csv analyzer (15 cols)
+// day,recorded,rate_id,calls,fresh_in,cache_read,out,thinking,visible,total,
+// cache_hit_pct,cost,gemini_cost,3p_cost,cache_saved
+// ---------------------------------------------------------------------------
+
+pub struct DailySummary {
+    pub days: u64
+    pub calls_sum: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub gemini_cost_x10000: u64
+    pub third_party_cost_x10000: u64
+    pub cache_saved_x10000: u64
+}
+
+pub fn summarize_daily(data: [u8]) -> DailySummary {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n && data[i] != 10 { i = i + 1 }
+    if i < n { i = i + 1 }
+
+    let days: u64 = 0
+    let calls_sum: u64 = 0
+    let total_tokens: u64 = 0
+    let cost_sum: u64 = 0
+    let gem_sum: u64 = 0
+    let tp_sum: u64 = 0
+    let saved_sum: u64 = 0
+
+    let col: u64 = 0
+    let fstart = i
+    let in_quote = false
+    let r_calls: u64 = 0
+    let r_total: u64 = 0
+    let r_cost: u64 = 0
+    let r_gem: u64 = 0
+    let r_tp: u64 = 0
+    let r_saved: u64 = 0
+    let has_content = false
+
+    while i < n {
+        let b = data[i]
+        if in_quote {
+            if b == 34 { in_quote = false }
+            i = i + 1
+        } else if b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+            if fend > fstart {
+                if col == 3 { r_calls = parse_u64_bytes(data, fstart, fend) }
+                else if col == 9 { r_total = parse_u64_bytes(data, fstart, fend) }
+                else if col == 11 { r_cost = parse_usd_x10000_bytes(data, fstart, fend) }
+                else if col == 12 { r_gem = parse_usd_x10000_bytes(data, fstart, fend) }
+                else if col == 13 { r_tp = parse_usd_x10000_bytes(data, fstart, fend) }
+                else if col == 14 { r_saved = parse_usd_x10000_bytes(data, fstart, fend) }
+            }
+            if b == 10 {
+                if has_content {
+                    days = days + 1
+                    calls_sum = calls_sum + r_calls
+                    total_tokens = total_tokens + r_total
+                    cost_sum = cost_sum + r_cost
+                    gem_sum = gem_sum + r_gem
+                    tp_sum = tp_sum + r_tp
+                    saved_sum = saved_sum + r_saved
+                }
+                col = 0
+                r_calls = 0
+                r_total = 0
+                r_cost = 0
+                r_gem = 0
+                r_tp = 0
+                r_saved = 0
+                has_content = false
+            } else {
+                col = col + 1
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 { has_content = true }
+            i = i + 1
+        }
+    }
+
+    DailySummary {
+        days,
+        calls_sum,
+        total_tokens,
+        cost_x10000: cost_sum,
+        gemini_cost_x10000: gem_sum,
+        third_party_cost_x10000: tp_sum,
+        cache_saved_x10000: saved_sum,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// cap_history.csv analyzer (8 cols)
+// start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly
+// ---------------------------------------------------------------------------
+
+pub struct CapSummary {
+    pub windows: u64
+    pub gemini_windows: u64
+    pub third_party_windows: u64
+    pub gemini_spend_x10000: u64
+    pub third_party_spend_x10000: u64
+}
+
+pub fn summarize_caps(data: [u8]) -> CapSummary {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n && data[i] != 10 { i = i + 1 }
+    if i < n { i = i + 1 }
+
+    let windows: u64 = 0
+    let gem_w: u64 = 0
+    let tp_w: u64 = 0
+    let gem_s: u64 = 0
+    let tp_s: u64 = 0
+
+    let col: u64 = 0
+    let fstart = i
+    let in_quote = false
+    let is_gem = false
+    let is_tp = false
+    let r_spend: u64 = 0
+    let has_content = false
+
+    while i < n {
+        let b = data[i]
+        if in_quote {
+            if b == 34 { in_quote = false }
+            i = i + 1
+        } else if b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+            if fend > fstart {
+                if col == 2 {
+                    is_gem = bytes_eq_ascii(data, fstart, fend, "gemini")
+                    is_tp = bytes_eq_ascii(data, fstart, fend, "3p")
+                } else if col == 4 {
+                    r_spend = parse_usd_x10000_bytes(data, fstart, fend)
+                }
+            }
+            if b == 10 {
+                if has_content {
+                    windows = windows + 1
+                    if is_gem {
+                        gem_w = gem_w + 1
+                        gem_s = gem_s + r_spend
+                    } else if is_tp {
+                        tp_w = tp_w + 1
+                        tp_s = tp_s + r_spend
+                    }
+                }
+                col = 0
+                is_gem = false
+                is_tp = false
+                r_spend = 0
+                has_content = false
+            } else {
+                col = col + 1
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 { has_content = true }
+            i = i + 1
+        }
+    }
+
+    CapSummary {
+        windows,
+        gemini_windows: gem_w,
+        third_party_windows: tp_w,
+        gemini_spend_x10000: gem_s,
+        third_party_spend_x10000: tp_s,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CLI entry: summary | daily | caps | html
+// ---------------------------------------------------------------------------
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let cmd = if args.len() >= 1 { args[0] } else { "summary" }
+    let root = if args.len() >= 2 { args[1] } else { "." }
+
+    if cmd == "summary" {
+        let data = std.sys.Fs.read("${root}/history.csv")?
+        let s = summarize_history(data.view_of())
+        std.sys.Stdio.write_out("Agy-usage (Blood) — history.csv\n")?
+        std.sys.Stdio.write_out("  rows:        ${fmt_commas(s.rows)}\n")?
+        std.sys.Stdio.write_out("  days:        ${s.days}\n")?
+        std.sys.Stdio.write_out("  cli vers:    ${s.versions}\n")?
+        std.sys.Stdio.write_out("  5h tokens:   sum=${fmt_commas(s.tok_sum)} avg=${fmt_commas(s.tok_avg)} min=${fmt_commas(s.tok_min)} max=${fmt_commas(s.tok_max)}\n")?
+        std.sys.Stdio.write_out("  5h api usd:  ${fmt_dollars_x10000(s.usd_x10000)}\n")?
+        std.sys.Stdio.write_out("  latest life: calls=${fmt_commas(s.latest_calls)} tokens=${fmt_commas(s.latest_life_tokens)} api=${fmt_dollars_x10000(s.latest_life_usd_x10000)}\n")?
+    } else if cmd == "daily" {
+        let data = std.sys.Fs.read("${root}/daily_history.csv")?
+        let d = summarize_daily(data.view_of())
+        std.sys.Stdio.write_out("Agy-usage (Blood) — daily_history.csv\n")?
+        std.sys.Stdio.write_out("  days:        ${d.days}\n")?
+        std.sys.Stdio.write_out("  calls:       ${fmt_commas(d.calls_sum)}\n")?
+        std.sys.Stdio.write_out("  tokens:      ${fmt_commas(d.total_tokens)}\n")?
+        std.sys.Stdio.write_out("  cost:        ${fmt_dollars_x10000(d.cost_x10000)} (Gemini ${fmt_dollars_x10000(d.gemini_cost_x10000)} / Claude & GPT ${fmt_dollars_x10000(d.third_party_cost_x10000)})\n")?
+        std.sys.Stdio.write_out("  cache saved: ${fmt_dollars_x10000(d.cache_saved_x10000)}\n")?
+    } else if cmd == "caps" {
+        let data = std.sys.Fs.read("${root}/cap_history.csv")?
+        let c = summarize_caps(data.view_of())
+        std.sys.Stdio.write_out("Agy-usage (Blood) — cap_history.csv\n")?
+        std.sys.Stdio.write_out("  windows:     ${c.windows} (Gemini ${c.gemini_windows} / Claude & GPT ${c.third_party_windows})\n")?
+        std.sys.Stdio.write_out("  spend:       Gemini ${fmt_dollars_x10000(c.gemini_spend_x10000)} / Claude & GPT ${fmt_dollars_x10000(c.third_party_spend_x10000)}\n")?
+    } else if cmd == "html" {
+        let hdata = std.sys.Fs.read("${root}/history.csv")?
+        let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
+        let s = summarize_history(hdata.view_of())
+        let d = summarize_daily(ddata.view_of())
+        let c1 = view_card(
+            "Lifetime Snapshot",
+            "${view_figure(fmt_commas(s.latest_calls), "Calls")}${view_figure(fmt_commas(s.latest_life_tokens), "Tokens")}${view_figure("${fmt_dollars_x10000(s.latest_life_usd_x10000)}", "API Value")}",
+            "${s.days} days",
+            "blue",
+        )
+        let c2 = view_card(
+            "Daily Totals",
+            "${view_line("Calls", fmt_commas(d.calls_sum))}${view_line("Total tokens", fmt_commas(d.total_tokens))}${view_line("Cache saved", "${fmt_dollars_x10000(d.cache_saved_x10000)}")}${view_note("Generated by pure native Blood on Termux.")}",
+            "Blood",
+            "green",
+        )
+        std.sys.Stdio.write_out("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage (Blood)</title></head><body>${c1}${c2}</body></html>\n")?
+    } else {
+        std.sys.Stdio.write_out("usage: agy_usage <summary|daily|caps|html> [repo-dir]\n")?
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests (isolated with Blood's in-memory MemFs — never touches real records!)
+// ---------------------------------------------------------------------------
+
+test "exact fixed-point USD formatting" {
+    assert fmt_usd_x10000(1807383) == "180.74"
+    assert fmt_usd_x10000(428) == "0.0428"
+    assert fmt_usd_x10000(0) == "0.00"
+    assert fmt_commas(1234567) == "1,234,567"
+    assert fmt_commas(42) == "42"
+}
+
+test "html escaping matches report_views.py" {
+    assert html_escape("a < b & \"c\"") == "a &lt; b &amp; &quot;c&quot;"
+    let card = view_card("Quota & Usage", view_note("ok"), "live", "green")
+    assert card.contains("Quota &amp; Usage")
+    assert card.contains("pill-green")
+}
+
+test "summarize_history parses quoted CSV" {
+    let sample = "timestamp_local,cli_version,c2,c3,c4,c5,c6,c7,c8,c9,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd,c19,c20,last_5h_tokens,last_5h_usd,gemini_models\n2026-12-12 17:08:51,1.5.30,,,,,,,,,10,1000,,,,,,,1.5000,,,250,0.2500,\"Gemini 4, Neon\"\n2026-12-13 18:00:00,1.6.0,,,,,,,,,20,2000,,,,,,,3.0000,,,750,0.7500,\"Gemini 4, Carbon\"\n"
+    let data = std.bytes.of_str(sample)
+    let s = summarize_history(data.view_of())
+        assert s.rows == 2
+        assert s.days == 2
+        assert s.versions == 2
+        assert s.tok_sum == 1000
+        assert s.tok_min == 250
+        assert s.tok_max == 750
+        assert s.tok_avg == 500
+        assert s.usd_x10000 == 10000
+    assert s.latest_calls == 20
+}
+
+test "summarize_caps groups gemini and 3p pools" {
+    let sample = "start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\na,b,gemini,r1,1.2500,1.0,10,50\nc,d,3p,r1,2.5000,1.0,20,80\ne,f,gemini,r1,0.7500,1.0,10,50\n"
+    let data = std.bytes.of_str(sample)
+    let c = summarize_caps(data.view_of())
+        assert c.windows == 3
+        assert c.gemini_windows == 2
+        assert c.third_party_windows == 1
+        assert c.gemini_spend_x10000 == 20000
+    assert c.third_party_spend_x10000 == 25000
+}
