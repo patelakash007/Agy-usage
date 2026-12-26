@@ -600,6 +600,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             summarize_history(hdata.view_of()),
             summarize_daily(ddata.view_of()),
             summarize_caps(cdata.view_of()),
+            render_daily_bar_chart(ddata.view_of(), 14),
         )
         if cmd == "dashboard" && args.len() >= 3 {
             std.sys.write_text(args[2], page)?
@@ -787,4 +788,14 @@ test "format_daily_table renders last N rows and handles no trailing newline" {
     assert t.contains("2026-12-27")
     assert !t.contains("2026-12-26")
     assert t.contains("$2.50")
+}
+
+test "render_daily_bar_chart generates scaled bars and short dates" {
+    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,10,1,9,2,1,1,12,90,10.00,10,0,2\n2026-12-27,1,r1,20,2,18,4,2,2,24,91,20.00,20,0,4")
+    let html = render_daily_bar_chart(sample.view_of(), 14)
+    assert html.contains("12-26")
+    assert html.contains("12-27")
+    assert html.contains("width:50%")
+    assert html.contains("width:100%")
+    assert html.contains("$20.00")
 }

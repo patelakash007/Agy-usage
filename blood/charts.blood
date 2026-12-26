@@ -1,0 +1,87 @@
+namespace agy_usage
+
+// Pure Blood visual SVG bar chart renderer for recent daily API value.
+// Follows AGENTS.md: visuals over sentences, narrow phone screen, light & dark mode.
+
+pub fn render_daily_bar_chart(data: [u8], max_days: u64) -> str {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n && data[i] != 10 { i = i + 1 }
+    if i < n { i = i + 1 }
+
+    let days = std.Vec.new<str>()
+    let costs = std.Vec.new<u64>()
+
+    let col: u64 = 0
+    let fstart = i
+    let in_quote = false
+    let r_day = ""
+    let r_cost: u64 = 0
+    let has_content = false
+
+    while i <= n {
+        let at_end = i == n
+        let b: u8 = if at_end { 10 } else { data[i] }
+        if !at_end && in_quote {
+            if b == 34 { in_quote = false }
+            i = i + 1
+        } else if !at_end && b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+            if fend > fstart {
+                has_content = true
+                if col == 0 {
+                    let s = std.bytes.to_str(data[fstart..fend]) ?? ""
+                    r_day = s
+                } else if col == 11 {
+                    r_cost = parse_usd_x10000_bytes(data, fstart, fend)
+                }
+            }
+            if b == 10 {
+                if has_content {
+                    days.push(r_day)
+                    costs.push(r_cost)
+                }
+                col = 0
+                r_day = ""
+                r_cost = 0
+                has_content = false
+            } else {
+                col = col + 1
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 { has_content = true }
+            i = i + 1
+        }
+    }
+
+    let total = days.len()
+    if total == 0 {
+        return view_note("No daily history recorded yet.")
+    }
+    let start_idx = if max_days > 0 && total > max_days { total - max_days } else { 0 }
+
+    let peak: u64 = 0
+    let j = start_idx
+    while j < total {
+        if costs[j] > peak { peak = costs[j] }
+        j = j + 1
+    }
+
+    let out = ""
+    let k = start_idx
+    while k < total {
+        let pct = if peak > 0 { (costs[k] * 100) / peak } else { 0 }
+        let dlabel = days[k]
+        let short_day = if dlabel.len() >= 10 { dlabel[5..10].clone() } else { dlabel }
+        out.push(view_bar(short_day, fmt_dollars_x10000(costs[k]), pct, "#2563eb"))
+        k = k + 1
+    }
+    out
+}

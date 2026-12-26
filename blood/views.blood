@@ -49,7 +49,7 @@ pub fn view_card(title: str, contents: str, badge: str, tone: str) -> str {
     "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(title)}</h3>${tag}</div>${contents}</div>"
 }
 
-pub fn render_mobile_dashboard(s: HistorySummary, d: DailySummary, c: CapSummary) -> str {
+pub fn render_mobile_dashboard(s: HistorySummary, d: DailySummary, c: CapSummary, daily_chart: str) -> str {
     let gem_share = if d.cost_x10000 > 0 {
         (d.gemini_cost_x10000 * 100) / d.cost_x10000
     } else { 0 }
@@ -69,6 +69,8 @@ pub fn render_mobile_dashboard(s: HistorySummary, d: DailySummary, c: CapSummary
         "${s.days} days",
         "blue",
     )
+
+    let c_chart = view_card("Last 14 Days (API value)", daily_chart, "chart", "blue")
 
     let c_daily = view_card(
         "Daily Totals",
@@ -98,5 +100,5 @@ pub fn render_mobile_dashboard(s: HistorySummary, d: DailySummary, c: CapSummary
         "green",
     )
 
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage (Blood)</title><style>${css}</style></head><body><div class=\"wrap\"><h1>Agy-usage</h1><p class=\"sub\">Pure native Blood dashboard · light &amp; dark mode · zero private data exposed</p>${c_life}${c_daily}${c_pools}${c_caps}${c_5h}</div></body></html>\n"
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage (Blood)</title><style>${css}</style></head><body><div class=\"wrap\"><h1>Agy-usage</h1><p class=\"sub\">Pure native Blood dashboard · light &amp; dark mode · zero private data exposed</p>${c_life}${c_chart}${c_daily}${c_pools}${c_caps}${c_5h}</div></body></html>\n"
 }
