@@ -70,7 +70,7 @@ pub fn fmt_usd_x10000(v: u64) -> str {
         let d2 = if cents >= 100 { dollars + 1 } else { dollars }
         let c2 = if cents >= 100 { cents - 100 } else { cents }
         let cpad = if c2 < 10 { "0" } else { "" }
-        "${d2}.${cpad}${c2}"
+        "${fmt_commas(d2)}.${cpad}${c2}"
     }
 }
 
@@ -304,6 +304,36 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
         }
     }
 
+    if has_content || i > fstart {
+        let fend = n
+        if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+        if fend > fstart {
+            has_content = true
+            if col == 0 { row_day = day_key_bytes(data, fstart, fend) }
+            else if col == 1 { row_ver = ver_key_bytes(data, fstart, fend) }
+            else if col == 10 { row_calls = parse_u64_bytes(data, fstart, fend) }
+            else if col == 11 { row_life_tok = parse_u64_bytes(data, fstart, fend) }
+            else if col == 18 { row_life_usd = parse_usd_x10000_bytes(data, fstart, fend) }
+            else if col == 21 { row_tok = parse_u64_bytes(data, fstart, fend); row_has_tok = true }
+            else if col == 22 { row_usd = parse_usd_x10000_bytes(data, fstart, fend) }
+        }
+        if has_content {
+            rows = rows + 1
+            days.insert(row_day)
+            vers.insert(row_ver)
+            if row_has_tok {
+                tok_sum = tok_sum + row_tok
+                if row_tok < tok_min { tok_min = row_tok }
+                if row_tok > tok_max { tok_max = row_tok }
+                tok_count = tok_count + 1
+            }
+            usd_sum = usd_sum + row_usd
+            latest_calls = row_calls
+            latest_life_tokens = row_life_tok
+            latest_life_usd = row_life_usd
+        }
+    }
+
     let tok_avg = if tok_count > 0 { tok_sum / tok_count } else { 0 }
     if tok_count == 0 { tok_min = 0 }
     HistorySummary {
@@ -411,6 +441,29 @@ pub fn summarize_daily(data: [u8]) -> DailySummary {
         }
     }
 
+    if has_content || i > fstart {
+        let fend = n
+        if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+        if fend > fstart {
+            has_content = true
+            if col == 3 { r_calls = parse_u64_bytes(data, fstart, fend) }
+            else if col == 9 { r_total = parse_u64_bytes(data, fstart, fend) }
+            else if col == 11 { r_cost = parse_usd_x10000_bytes(data, fstart, fend) }
+            else if col == 12 { r_gem = parse_usd_x10000_bytes(data, fstart, fend) }
+            else if col == 13 { r_tp = parse_usd_x10000_bytes(data, fstart, fend) }
+            else if col == 14 { r_saved = parse_usd_x10000_bytes(data, fstart, fend) }
+        }
+        if has_content {
+            days = days + 1
+            calls_sum = calls_sum + r_calls
+            total_tokens = total_tokens + r_total
+            cost_sum = cost_sum + r_cost
+            gem_sum = gem_sum + r_gem
+            tp_sum = tp_sum + r_tp
+            saved_sum = saved_sum + r_saved
+        }
+    }
+
     DailySummary {
         days,
         calls_sum,
@@ -499,6 +552,25 @@ pub fn summarize_caps(data: [u8]) -> CapSummary {
         } else {
             if b != 13 { has_content = true }
             i = i + 1
+        }
+    }
+
+    if has_content || i > fstart {
+        let fend = n
+        if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+        if fend > fstart {
+            has_content = true
+            if col == 2 {
+                is_gem = bytes_eq_ascii(data, fstart, fend, "gemini")
+                is_tp = bytes_eq_ascii(data, fstart, fend, "3p")
+            } else if col == 4 {
+                r_spend = parse_usd_x10000_bytes(data, fstart, fend)
+            }
+        }
+        if has_content {
+            windows = windows + 1
+            if is_gem { gem_w = gem_w + 1; gem_s = gem_s + r_spend }
+            else if is_tp { tp_w = tp_w + 1; tp_s = tp_s + r_spend }
         }
     }
 
@@ -611,4 +683,31 @@ test "summarize_caps groups gemini and 3p pools" {
         assert c.third_party_windows == 1
         assert c.gemini_spend_x10000 == 20000
     assert c.third_party_spend_x10000 == 25000
+}
+
+test "fmt_usd_x10000 adds commas and rounds carry cleanly" {
+    assert fmt_usd_x10000(19665000) == "1,966.50"
+    assert fmt_usd_x10000(99950) == "10.00"
+    assert fmt_usd_x10000(999) == "0.0999"
+    assert fmt_usd_x10000(1000) == "0.10"
+}
+
+test "csv parsers handle missing trailing newline and header-only input" {
+    let h_empty = std.bytes.of_str("timestamp_local,cli_version\n")
+    let se = summarize_history(h_empty.view_of())
+    assert se.rows == 0
+    assert se.tok_min == 0
+
+    let c_no_nl = std.bytes.of_str("start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\na,b,gemini,r1,1.5000,1.0,10,50")
+    let ce = summarize_caps(c_no_nl.view_of())
+    assert ce.windows == 1
+    assert ce.gemini_windows == 1
+    assert ce.gemini_spend_x10000 == 15000
+
+    let d_no_nl = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-27,1,r1,42,10,20,30,5,25,60,50,1.25,1.00,0.25,2.50")
+    let de = summarize_daily(d_no_nl.view_of())
+    assert de.days == 1
+    assert de.calls_sum == 42
+    assert de.cost_x10000 == 12500
+    assert de.cache_saved_x10000 == 25000
 }
