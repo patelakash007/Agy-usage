@@ -75,7 +75,7 @@ See [`blood/README.md`](blood/README.md) for module details, build flags, and te
 |---|---:|
 | `summary` on real `history.csv` (10 runs) | **9.1 ms** *(best 6.2 ms)* |
 | `html` dashboard generation (both CSVs) | **8.5 ms** *(best 6.1 ms)* |
-| Release binary size (`agy_usage`) | **~615 KB** |
+| Release binary size (`agy_usage`) | **~611 KB** |
 | WebAssembly bundle (`agy_usage.wasm`) | **~2.4 KB** |
 
 ---
