@@ -1,0 +1,17 @@
+namespace agy_usage
+
+// Safe metadata-only local transcript scan check via std.sys.Process.
+// Privacy rule: NEVER reads or prints prompts, replies, tool arguments, or IDs.
+
+pub fn scan_status() -> str needs { std.sys.Process } {
+    let out: Option<std.sys.Output> = try std.sys.Process.run(
+        std.sys.command("sh -c 'ls -1 \"$$HOME/.gemini/antigravity/conversations\"/*.pb 2>/dev/null | wc -l'")
+    )
+    match out {
+        .Some(res) => {
+            let count = res.stdout.trim()
+            "local transcript files detected: ${count} (metadata only, zero content read)\n"
+        }
+        .None => "local transcript scan unavailable\n",
+    }
+}

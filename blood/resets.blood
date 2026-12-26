@@ -1,0 +1,204 @@
+namespace agy_usage
+
+// Ported from check_usage.py / insights.py: bonus refill / quota jump detector
+// reading history.csv (cols 2:gemini_5h_rem, 3:gemini_weekly_rem, 4:gemini_5h_reset,
+// 5:gemini_weekly_reset, 6:3p_5h_rem, 7:3p_weekly_rem, 8:3p_5h_reset, 9:3p_weekly_reset).
+
+@derive(Copy)
+pub struct ResetSummary {
+    pub snapshots: u64
+    pub gemini_refills: u64
+    pub third_party_refills: u64
+    pub gemini_5h_avg_cap_x10000: u64
+    pub gemini_wk_avg_cap_x10000: u64
+}
+
+fn parse_rem_x10000(data: [u8], start: u64, end: u64) -> u64 {
+    parse_usd_x10000_bytes(data, start, end)
+}
+
+fn bytes_equal(a: [u8], b: [u8]) -> bool {
+    let na = a.len()
+    if na != b.len() { return false }
+    let i: u64 = 0
+    while i < na {
+        if a[i] != b[i] { return false }
+        i = i + 1
+    }
+    true
+}
+
+pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
+    let n = hist_data.len()
+    let i: u64 = 0
+    while i < n && hist_data[i] != 10 { i = i + 1 }
+    if i < n { i = i + 1 }
+
+    let snaps: u64 = 0
+    let gem_refills: u64 = 0
+    let tp_refills: u64 = 0
+
+    let prev_g_rem: u64 = 0
+    let prev_g_rst = std.Vec.new<u8>()
+    let has_prev_g = false
+
+    let prev_t_rem: u64 = 0
+    let prev_t_rst = std.Vec.new<u8>()
+    let has_prev_t = false
+
+    let col: u64 = 0
+    let fstart = i
+    let in_quote = false
+    let r_g_rem: u64 = 0
+    let r_g_has = false
+    let r_g_rst = std.Vec.new<u8>()
+    let r_t_rem: u64 = 0
+    let r_t_has = false
+    let r_t_rst = std.Vec.new<u8>()
+    let has_content = false
+
+    while i <= n {
+        let at_end = i == n
+        let b: u8 = if at_end { 10 } else { hist_data[i] }
+        if !at_end && in_quote {
+            if b == 34 { in_quote = false }
+            i = i + 1
+        } else if !at_end && b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && hist_data[fend - 1] == 13 { fend = fend - 1 }
+            if fend > fstart {
+                has_content = true
+                if col == 3 {
+                    r_g_rem = parse_rem_x10000(hist_data, fstart, fend)
+                    r_g_has = true
+                } else if col == 5 {
+                    r_g_rst.clear()
+                    let k = fstart
+                    while k < fend { r_g_rst.push(hist_data[k]); k = k + 1 }
+                } else if col == 7 {
+                    r_t_rem = parse_rem_x10000(hist_data, fstart, fend)
+                    r_t_has = true
+                } else if col == 9 {
+                    r_t_rst.clear()
+                    let k = fstart
+                    while k < fend { r_t_rst.push(hist_data[k]); k = k + 1 }
+                }
+            }
+            if b == 10 {
+                if has_content {
+                    snaps = snaps + 1
+                    // Same reset timestamp & remaining quota jumped up by > 0.0020 (0.2%)
+                    if r_g_has && r_g_rst.len() > 0 {
+                        if has_prev_g && bytes_equal(r_g_rst.view_of(), prev_g_rst.view_of()) && r_g_rem > prev_g_rem + 20 {
+                            gem_refills = gem_refills + 1
+                        }
+                        prev_g_rem = r_g_rem
+                        prev_g_rst.clear()
+                        let k: u64 = 0
+                        while k < r_g_rst.len() { prev_g_rst.push(r_g_rst[k]); k = k + 1 }
+                        has_prev_g = true
+                    }
+                    if r_t_has && r_t_rst.len() > 0 {
+                        if has_prev_t && bytes_equal(r_t_rst.view_of(), prev_t_rst.view_of()) && r_t_rem > prev_t_rem + 20 {
+                            tp_refills = tp_refills + 1
+                        }
+                        prev_t_rem = r_t_rem
+                        prev_t_rst.clear()
+                        let k: u64 = 0
+                        while k < r_t_rst.len() { prev_t_rst.push(r_t_rst[k]); k = k + 1 }
+                        has_prev_t = true
+                    }
+                }
+                col = 0
+                r_g_rem = 0
+                r_g_has = false
+                r_g_rst.clear()
+                r_t_rem = 0
+                r_t_has = false
+                r_t_rst.clear()
+                has_content = false
+            } else {
+                col = col + 1
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 { has_content = true }
+            i = i + 1
+        }
+    }
+
+    // Compute average Gemini 5h and weekly caps from cap_history.csv (cols 2:pool, 6:cap_5h, 7:cap_weekly)
+    let cn = cap_data.len()
+    let ci: u64 = 0
+    while ci < cn && cap_data[ci] != 10 { ci = ci + 1 }
+    if ci < cn { ci = ci + 1 }
+    let c_col: u64 = 0
+    let c_start = ci
+    let c_q = false
+    let c_is_gem = false
+    let c_5h: u64 = 0
+    let c_wk: u64 = 0
+    let c_has = false
+    let g_5h_sum: u64 = 0
+    let g_wk_sum: u64 = 0
+    let g_cnt: u64 = 0
+    let gem_lit = std.bytes.of_str("gemini")
+
+    while ci <= cn {
+        let at_end = ci == cn
+        let cb: u8 = if at_end { 10 } else { cap_data[ci] }
+        if !at_end && c_q {
+            if cb == 34 { c_q = false }
+            ci = ci + 1
+        } else if !at_end && cb == 34 {
+            c_q = true
+            c_has = true
+            ci = ci + 1
+        } else if cb == 44 || cb == 10 {
+            let cend = ci
+            if cend > c_start && cap_data[cend - 1] == 13 { cend = cend - 1 }
+            if cend > c_start {
+                c_has = true
+                if c_col == 2 {
+                    c_is_gem = bytes_equal(cap_data[c_start..cend], gem_lit.view_of())
+                } else if c_col == 6 {
+                    c_5h = parse_usd_x10000_bytes(cap_data, c_start, cend)
+                } else if c_col == 7 {
+                    c_wk = parse_usd_x10000_bytes(cap_data, c_start, cend)
+                }
+            }
+            if cb == 10 {
+                if c_has && c_is_gem && c_5h > 0 && c_wk > 0 {
+                    g_5h_sum = g_5h_sum + c_5h
+                    g_wk_sum = g_wk_sum + c_wk
+                    g_cnt = g_cnt + 1
+                }
+                c_col = 0
+                c_is_gem = false
+                c_5h = 0
+                c_wk = 0
+                c_has = false
+            } else {
+                c_col = c_col + 1
+            }
+            ci = ci + 1
+            c_start = ci
+        } else {
+            if cb != 13 { c_has = true }
+            ci = ci + 1
+        }
+    }
+
+    ResetSummary {
+        snapshots: snaps,
+        gemini_refills: gem_refills,
+        third_party_refills: tp_refills,
+        gemini_5h_avg_cap_x10000: if g_cnt > 0 { g_5h_sum / g_cnt } else { 0 },
+        gemini_wk_avg_cap_x10000: if g_cnt > 0 { g_wk_sum / g_cnt } else { 0 },
+    }
+}

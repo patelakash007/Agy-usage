@@ -11,6 +11,9 @@ Package {
         Batch { name: "live", include: ["live.blood"] }
         Batch { name: "history_table", include: ["history_table.blood"] }
         Batch { name: "charts", include: ["charts.blood"] }
+        Batch { name: "bridge", include: ["bridge.blood"] }
+        Batch { name: "resets", include: ["resets.blood"] }
+        Batch { name: "scan", include: ["scan.blood"] }
         Batch { name: "main", include: ["main.blood"] }
     ]
 }
