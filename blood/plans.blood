@@ -16,7 +16,7 @@ fn is_digit_byte(b: u8) -> bool {
 }
 
 pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
-    if end - start < 10 {
+    if end - start != 10 {
         return false
     }
     let ok_fmt = is_digit_byte(data[start]) && is_digit_byte(data[start + 1])
@@ -28,9 +28,24 @@ pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
     if !ok_fmt {
         return false
     }
+    let year = (data[start] - 48).to_u64() * 1000
+        + (data[start + 1] - 48).to_u64() * 100
+        + (data[start + 2] - 48).to_u64() * 10
+        + (data[start + 3] - 48).to_u64()
     let month = (data[start + 5] - 48).to_u64() * 10 + (data[start + 6] - 48).to_u64()
     let day = (data[start + 8] - 48).to_u64() * 10 + (data[start + 9] - 48).to_u64()
-    month >= 1 && month <= 12 && day >= 1 && day <= 31
+    if month < 1 || month > 12 || day < 1 {
+        return false
+    }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+    let max_day: u64 = if month == 2 {
+        if is_leap { 29 } else { 28 }
+    } else if month == 4 || month == 6 || month == 9 || month == 11 {
+        30
+    } else {
+        31
+    }
+    day <= max_day
 }
 
 fn trim_bounds_start(data: [u8], start: u64, end: u64) -> u64 {

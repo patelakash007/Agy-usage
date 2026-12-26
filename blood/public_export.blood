@@ -3,6 +3,13 @@ namespace agy_usage
 // Privacy-safe public exporters for GitHub Pages.
 // Ensures private payment lines and notes after `<!-- end quick status -->` never leak.
 
+fn is_blocked_public_line(ln: str) -> bool {
+    let low = ascii_lower(ln)
+    low.contains("paid_inr") || low.contains("paid-inr") || low.contains("inr/usd")
+        || low.contains("inr per usd") || low.contains("usd_per_inr") || low.contains("usd-per-inr")
+        || low.contains("total_paid") || low.contains("rupee") || low.contains("₹")
+}
+
 pub fn sanitize_public_findings(text: str) -> str {
     let marker = "<!-- end quick status -->"
     let end_pos = (try text.find(marker)).ok() ?? 0
@@ -16,8 +23,7 @@ pub fn sanitize_public_findings(text: str) -> str {
     let i: u64 = 0
     while i < lines.len() {
         let ln = lines[i]
-        let low = ascii_lower(ln)
-        if !low.contains("paid_inr") && !low.contains("paid-inr") && !low.contains("inr/usd") && !low.contains("inr per usd") {
+        if !is_blocked_public_line(ln) {
             out.push("${ln}\n")
         }
         i = i + 1
@@ -32,11 +38,8 @@ pub fn sanitize_public_csv(text: str) -> str {
     let i: u64 = 0
     while i < lines.len() {
         let ln = lines[i]
-        if ln.len() > 0 {
-            let low = ascii_lower(ln)
-            if !low.contains("paid_inr") && !low.contains("paid-inr") && !low.contains("inr/usd") && !low.contains("inr per usd") {
-                out.push("${ln}\n")
-            }
+        if ln.len() > 0 && !is_blocked_public_line(ln) {
+            out.push("${ln}\n")
         }
         i = i + 1
     }

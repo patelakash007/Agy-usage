@@ -290,7 +290,7 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
         }
     }
 
-    let tok_avg = if tok_count > 0 { tok_sum / tok_count } else { 0 }
+    let tok_avg = if tok_count > 0 { (tok_sum + tok_count / 2) / tok_count } else { 0 }
     if tok_count == 0 { tok_min = 0 }
     HistorySummary {
         rows,
@@ -666,16 +666,23 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let hdata = std.sys.Fs.read("${root}/history.csv")?
         let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
         let cdata = std.sys.Fs.read("${root}/cap_history.csv")?
-        let pdata = std.sys.Fs.read("${root}/plans.csv")?
         let hs = summarize_history(hdata.view_of())
         let ds = summarize_daily(ddata.view_of())
         let cs = summarize_caps(cdata.view_of())
         let ins = compute_daily_insights(ddata.view_of())
         let b = compute_weekly_bridge(ddata.view_of())
         let r = detect_bonus_resets(hdata.view_of(), cdata.view_of())
-        let ps = validate_plans_csv(pdata.view_of())
+        let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
+        let p_line = match pdata_opt {
+            .Some(ptxt) => {
+                let pbytes = std.bytes.of_str(ptxt)
+                let ps = validate_plans_csv(pbytes.view_of())
+                let pstat = if ps.valid { "valid" } else { "invalid" }
+                "${pstat} (${ps.cycles} cycles, amounts private)"
+            }
+            .None => "not set (optional)",
+        }
         let bsign = if b.delta_cost_neg { "-" } else { "+" }
-        let pstat = if ps.valid { "valid" } else { "invalid" }
         std.sys.Stdio.write_out("Agy-usage Refresh (100% Pure Native Blood v1.0.0)\n")?
         std.sys.Stdio.write_out("===============================================\n")?
         std.sys.Stdio.write_out(scan_status())?
@@ -686,7 +693,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("7d Bridge: prior ${fmt_dollars_x10000(b.prior_cost_x10000)} -> recent ${fmt_dollars_x10000(b.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(b.delta_cost_abs_x10000)})\n")?
         std.sys.Stdio.write_out("Caps     : ${cs.windows} windows | Gemini avg ${fmt_dollars_x10000(r.gemini_5h_avg_cap_x10000)}/5h · ${fmt_dollars_x10000(r.gemini_wk_avg_cap_x10000)}/wk\n")?
         std.sys.Stdio.write_out("Refills  : Gemini ${r.gemini_refills} / Claude & GPT ${r.third_party_refills}\n")?
-        std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
+        std.sys.Stdio.write_out("Plans    : ${p_line}\n")?
         let page = render_mobile_dashboard(hs, ds, cs, render_daily_bar_chart(ddata.view_of(), 14))
         std.sys.write_text("${root}/report.html", page)?
         std.sys.Stdio.write_out("Updated  : ${root}/report.html (${page.len()} bytes)\n")?
@@ -729,13 +736,20 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let hdata = std.sys.Fs.read("${root}/history.csv")?
         let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
         let cdata = std.sys.Fs.read("${root}/cap_history.csv")?
-        let pdata = std.sys.Fs.read("${root}/plans.csv")?
         let hs = summarize_history(hdata.view_of())
         let ds = summarize_daily(ddata.view_of())
         let cs = summarize_caps(cdata.view_of())
         let ins = compute_daily_insights(ddata.view_of())
-        let ps = validate_plans_csv(pdata.view_of())
-        let pstat = if ps.valid { "valid" } else { "invalid" }
+        let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
+        let p_line = match pdata_opt {
+            .Some(ptxt) => {
+                let pbytes = std.bytes.of_str(ptxt)
+                let ps = validate_plans_csv(pbytes.view_of())
+                let pstat = if ps.valid { "valid" } else { "invalid" }
+                "${pstat} (${ps.cycles} cycles, amounts private)"
+            }
+            .None => "not set (optional)",
+        }
         std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v1.0.0)\n")?
         std.sys.Stdio.write_out("====================================\n")?
         std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
@@ -744,7 +758,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("Pools    : Gemini ${ins.gemini_share_pct}% / Claude & GPT ${ins.third_party_share_pct}%\n")?
         std.sys.Stdio.write_out("5h Window: ${fmt_commas(hs.rows)} snapshots | p50=${fmt_commas(hs.tok_p50)} p95=${fmt_commas(hs.tok_p95)}\n")?
         std.sys.Stdio.write_out("Caps     : ${cs.windows} windows (Gemini ${cs.gemini_windows} / 3p ${cs.third_party_windows})\n")?
-        std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
+        std.sys.Stdio.write_out("Plans    : ${p_line}\n")?
     } else {
         std.sys.Stdio.write_out("usage: agy_usage <all|status|refresh|publish-export|summary|daily|days|caps|insights|plans|bridge|resets|scan|price|live|html|dashboard|open|public-findings> [args...]\n")?
     }

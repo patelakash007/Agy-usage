@@ -1,11 +1,21 @@
 namespace agy_usage
 
-// Extracts the concise quick-status header from FINDINGS.md
-// without ever printing anything past the `<!-- end quick status -->` marker.
+// Extracts the concise quick-status header from FINDINGS.md.
+// Fails closed if the `<!-- end quick status -->` marker is missing.
+
+fn is_private_line(ln: str) -> bool {
+    let low = ascii_lower(ln)
+    low.contains("paid_inr") || low.contains("paid-inr") || low.contains("inr/usd")
+        || low.contains("inr per usd") || low.contains("usd_per_inr") || low.contains("usd-per-inr")
+        || low.contains("total_paid") || low.contains("rupee") || low.contains("₹")
+}
 
 pub fn extract_quick_status(text: str) -> str {
     let marker = "<!-- end quick status -->"
-    let end_pos = (try text.find(marker)).ok() ?? text.len()
+    let end_pos = (try text.find(marker)).ok() ?? 0
+    if end_pos == 0 {
+        return "Quick-status marker missing in FINDINGS.md; refusing to read further for privacy.\n"
+    }
     let head = text[0..end_pos].clone()
     let lines = head.split("\n")
     let out = "Antigravity · Manual only (Blood v1.0.0)\n"
@@ -14,6 +24,10 @@ pub fn extract_quick_status(text: str) -> str {
     while i < lines.len() {
         let ln = lines[i].trim()
         if ln.len() == 0 || ln.starts_with("# ") {
+            i = i + 1
+            continue
+        }
+        if is_private_line(ln) {
             i = i + 1
             continue
         }

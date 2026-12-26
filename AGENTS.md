@@ -9,7 +9,7 @@ Read this first before working on `Agy-usage`.
 
 ## Architecture: Native Blood (`v1.0.0`) + WebAssembly
 - **`blood/` is the application** (`v1.0.0`, 14 code modules + `package.blood` + `blood/wasm/`, compiled directly for `android-arm64` on Termux).
-- Root `agy-watch` is a small POSIX shell wrapper invoking the compiled `blood/agy_usage` binary for every command (`status`, `refresh`, `publish`, `all`, `summary`, `daily`, `days`, `caps`, `insights`, `plans`, `bridge`, `resets`, `scan`, `price`, `live`, `html`, `dashboard`, `open`).
+- Root `agy-watch` is a small POSIX shell wrapper invoking the compiled `blood/agy_usage` binary for every command (`status`, `refresh`, `publish`, `all`, `summary`, `daily`, `days`, `caps`, `insights`, `plans`, `bridge`, `resets`, `scan`, `price`, `live`, `html`, `dashboard`, `open`, `public-findings`).
 - Keep code modular, zero-dependency, and **exact fixed-point integer math** (USD scaled by `10000`, cache hit % scaled by `10`) — no float rounding drift.
 - Round percentages half-up (`(x * 100 + total / 2) / total`), never truncate.
 - All CSV parsers must be **quote-aware** and **trailing-newline safe** (flush the last row even without a final `\n`).

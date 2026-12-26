@@ -194,7 +194,7 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
         snapshots: snaps,
         gemini_refills: gem_refills,
         third_party_refills: tp_refills,
-        gemini_5h_avg_cap_x10000: if g_cnt > 0 { g_5h_sum / g_cnt } else { 0 },
-        gemini_wk_avg_cap_x10000: if g_cnt > 0 { g_wk_sum / g_cnt } else { 0 },
+        gemini_5h_avg_cap_x10000: if g_cnt > 0 { (g_5h_sum + g_cnt / 2) / g_cnt } else { 0 },
+        gemini_wk_avg_cap_x10000: if g_cnt > 0 { (g_wk_sum + g_cnt / 2) / g_cnt } else { 0 },
     }
 }

@@ -16,7 +16,10 @@ case "${1:-status}" in
   refresh)
     exec "$bin" refresh "$root"
     ;;
-  all|summary|daily|days|caps|insights|plans|bridge|resets|scan|html|dashboard|open|live|price|public-findings)
+  scan)
+    exec "$bin" scan
+    ;;
+  all|summary|daily|days|caps|insights|plans|bridge|resets|html|dashboard|open|live|price|public-findings)
     cmd="$1"
     shift
     case "$cmd" in
@@ -36,8 +39,12 @@ case "${1:-status}" in
           echo "Cannot use --no-log with publish (demo CSVs and HTML must stay in sync)." >&2
           exit 2
           ;;
-        --paid-inr|--paid-inr=*|--total-paid-inr|--total-paid-inr=*)
+        --paid-inr|--paid-inr=*|--total-paid-inr|--total-paid-inr=*|--usd-per-inr|--usd-per-inr=*)
           echo "Payment flags are not allowed with publish (they would reach the public demo)." >&2
+          exit 2
+          ;;
+        *)
+          echo "Unknown publish flag: $arg" >&2
           exit 2
           ;;
       esac
@@ -48,18 +55,18 @@ case "${1:-status}" in
       exit 1
     fi
     "$bin" publish-export "$root"
-    git -C "$root" add -A -- index.html examples/
-    if git -C "$root" diff --cached --quiet -- index.html examples/; then
+    git -C "$root" add -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md
+    if git -C "$root" diff --cached --quiet -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md; then
       echo "Public demo is already up to date."
       exit 0
     fi
     stamp="$(date '+%Y-%m-%d %H:%M')"
-    git -C "$root" commit --only -m "Update public demo snapshot ($stamp)" -- index.html examples/
+    git -C "$root" commit --only -m "Update public demo snapshot ($stamp)" -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md
     git -C "$root" push origin main
     echo "Published! Live GitHub Pages will update in ~30 seconds."
     ;;
   help|--help|-h)
-    echo "agy-watch [status | refresh | publish | all | summary | daily | days [N] | caps | insights | plans | bridge | resets | scan | price | live | html | dashboard [out.html] | open]"
+    echo "agy-watch [status | refresh | publish | all | summary | daily | days [N] | caps | insights | plans | bridge | resets | scan | price | live | html | dashboard [out.html] | open | public-findings]"
     ;;
   *)
     echo "Use agy-watch --help." >&2

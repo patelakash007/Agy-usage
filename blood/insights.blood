@@ -156,11 +156,13 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
     }
 
     let overall_cache_hit_x10 = cache_hit_pct_x10(fresh_sum, cache_sum)
-    let avg_calls_per_day = if days > 0 { calls_sum / days } else { 0 }
-    let avg_tokens_per_call = if calls_sum > 0 { total_tokens / calls_sum } else { 0 }
-    let avg_cost_per_day_x10000 = if days > 0 { cost_sum / days } else { 0 }
+    let avg_calls_per_day = if days > 0 { (calls_sum + days / 2) / days } else { 0 }
+    let avg_tokens_per_call = if calls_sum > 0 { (total_tokens + calls_sum / 2) / calls_sum } else { 0 }
+    let avg_cost_per_day_x10000 = if days > 0 { (cost_sum + days / 2) / days } else { 0 }
     let gemini_share_pct = if cost_sum > 0 { (gem_sum * 100 + cost_sum / 2) / cost_sum } else { 0 }
-    let third_party_share_pct = if cost_sum > 0 { (tp_sum * 100 + cost_sum / 2) / cost_sum } else { 0 }
+    let third_party_share_pct = if cost_sum > 0 {
+        if gemini_share_pct >= 100 { 0 } else { 100 - gemini_share_pct }
+    } else { 0 }
 
     DailyInsights {
         days,
