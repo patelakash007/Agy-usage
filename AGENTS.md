@@ -8,7 +8,7 @@ Read this first before working on `Agy-usage`.
 - **Talk like a human:** Use simple, plain, direct words — no unnecessary jargon, no over-cautious disclaimers, and no fluff. If something is unclear, ask.
 
 ## Primary Language: Blood (Pure Native Termux)
-- **`blood/` is the primary native implementation** (`v1.0.0`, 9 modules, pure native `android-arm64`, zero `PRoot` / `grun` / glibc).
+- **`blood/` is the primary native implementation** (`v1.0.0`, 12 code modules + `package.blood`, pure native `android-arm64`, zero `PRoot` / `grun` / glibc).
 - Keep code modular, zero-dependency, and **exact fixed-point integer math** (USD scaled by `10000`, cache hit % scaled by `10`) — no float rounding drift.
 - Round percentages half-up (`(x * 100 + total / 2) / total`), never truncate.
 - All CSV parsers must be **quote-aware** and **trailing-newline safe** (flush the last row even without a final `\n`).
@@ -21,7 +21,7 @@ export BLOOD_STD_STORE=/path/to/native-std-store
 export BLOOD_CC="$(which clang)"
 
 cd blood
-blood-android-arm64 lint       # must have 0 warnings
+blood-android-arm64 lint       # must print: ok: 0 lint findings
 blood-android-arm64 check      # must print ok: check
 blood-android-arm64 test --engine vm
 blood-android-arm64 build --release --target android-arm64 -o agy_usage

@@ -26,6 +26,9 @@ cd ..
 ./blood/agy_usage insights .             # cache avg, pool split, per-day averages
 ./blood/agy_usage plans .                # validate plans.csv (amounts kept private)
 ./blood/agy_usage price "Gemini 4 Neon" 1000000 1000000 1000000
+./blood/agy_usage bridge .               # recent 7d vs prior 7d comparison
+./blood/agy_usage resets .               # bonus refills & average Gemini caps
+./blood/agy_usage scan .                 # metadata-only local transcript count
 ./blood/agy_usage live                   # live `agy usage --json` probe
 ./blood/agy_usage dashboard . out.html   # standalone mobile light/dark dashboard
 ```
@@ -45,7 +48,10 @@ Zero external dependencies, exact fixed-point integer math (no float rounding dr
 - **`charts.blood`** — scaled 14-day API value bar chart renderer
 - **`history_table.blood`** — compact per-day terminal table for narrow phone screens
 - **`live.blood`** — safe `agy usage --json` probe via `std.sys.Process`
-- **`main.blood`** — CSV analyzers, CLI entry point, and 10 unit tests
+- **`bridge.blood`** — recent 7-day vs prior 7-day cost, token & cache hit comparison
+- **`resets.blood`** — bonus/silent refill detector and average Gemini 5h/weekly caps
+- **`scan.blood`** — metadata-only local transcript counter (`~/.gemini/antigravity-cli/conversations`, zero shell)
+- **`main.blood`** — CSV analyzers, CLI entry point (14 commands), and 12 unit tests
 
 See [`blood/README.md`](blood/README.md) for full module docs, build details, and testing commands.
 
