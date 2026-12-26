@@ -540,7 +540,7 @@ pub fn summarize_caps(data: [u8]) -> CapSummary {
 // CLI entry: summary | daily | caps | price | dashboard | html
 // ---------------------------------------------------------------------------
 
-pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     let cmd = if args.len() >= 1 { args[0] } else { "summary" }
     let root = if args.len() >= 2 { args[1] } else { "." }
@@ -627,8 +627,31 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         std.sys.Stdio.write_out("  cycles:            ${ps.cycles}\n")?
         std.sys.Stdio.write_out("  transitions:       ${ps.transitions}\n")?
         std.sys.Stdio.write_out("  invalid rows:      ${ps.invalid_rows}\n")?
+    } else if cmd == "live" {
+        let text = run_live_usage()
+        std.sys.Stdio.write_out(text)?
+    } else if cmd == "all" {
+        let hdata = std.sys.Fs.read("${root}/history.csv")?
+        let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
+        let cdata = std.sys.Fs.read("${root}/cap_history.csv")?
+        let pdata = std.sys.Fs.read("${root}/plans.csv")?
+        let hs = summarize_history(hdata.view_of())
+        let ds = summarize_daily(ddata.view_of())
+        let cs = summarize_caps(cdata.view_of())
+        let ins = compute_daily_insights(ddata.view_of())
+        let ps = validate_plans_csv(pdata.view_of())
+        let pstat = if ps.valid { "valid" } else { "invalid" }
+        std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v0.4.0)\n")?
+        std.sys.Stdio.write_out("====================================\n")?
+        std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
+        std.sys.Stdio.write_out("Daily    : ${ds.days} days | ${fmt_commas(ins.avg_calls_per_day)} calls/day | ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}/day\n")?
+        std.sys.Stdio.write_out("Cache    : ${fmt_pct_x10(ins.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
+        std.sys.Stdio.write_out("Pools    : Gemini ${ins.gemini_share_pct}% / Claude & GPT ${ins.third_party_share_pct}%\n")?
+        std.sys.Stdio.write_out("5h Window: ${fmt_commas(hs.rows)} snapshots | p50=${fmt_commas(hs.tok_p50)} p95=${fmt_commas(hs.tok_p95)}\n")?
+        std.sys.Stdio.write_out("Caps     : ${cs.windows} windows (Gemini ${cs.gemini_windows} / 3p ${cs.third_party_windows})\n")?
+        std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
     } else {
-        std.sys.Stdio.write_out("usage: agy_usage <summary|daily|caps|insights|plans|price|html|dashboard> [args...]\n")?
+        std.sys.Stdio.write_out("usage: agy_usage <all|summary|daily|caps|insights|plans|price|live|html|dashboard> [args...]\n")?
     }
 }
 

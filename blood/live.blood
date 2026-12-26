@@ -1,0 +1,15 @@
+namespace agy_usage
+
+// Live Antigravity CLI quota probe via std.sys.Process.
+// Safe: never stores or prints prompts, replies, or conversation text.
+
+pub fn run_live_usage() -> str needs { std.sys.Process } {
+    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.command("agy usage --json"))
+    match out {
+        .Some(res) => {
+            if res.stdout.len() > 0 { res.stdout.clone() }
+            else { "agy usage returned empty output\n" }
+        }
+        .None => "agy usage unavailable (run inside Termux with agy installed & logged in)\n",
+    }
+}

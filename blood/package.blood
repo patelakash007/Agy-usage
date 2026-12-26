@@ -1,6 +1,6 @@
 Package {
     name: "agy_usage"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "agy_usage.main"
     batches: [
         Batch { name: "pricing", marks: [.Early], include: ["pricing.blood"] }
@@ -8,6 +8,7 @@ Package {
         Batch { name: "plans", marks: [.Early], include: ["plans.blood"] }
         Batch { name: "insights", marks: [.Early], include: ["insights.blood"] }
         Batch { name: "views", include: ["views.blood"] }
+        Batch { name: "live", include: ["live.blood"] }
         Batch { name: "main", include: ["main.blood"] }
     ]
 }
