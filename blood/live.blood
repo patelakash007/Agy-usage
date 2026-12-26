@@ -4,7 +4,8 @@ namespace agy_usage
 // Safe: never stores or prints prompts, replies, or conversation text.
 
 pub fn run_live_usage() -> str needs { std.sys.Process } {
-    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.command("agy usage --json"))
+    let argv: Vec<str> = ["agy", "usage", "--json"]
+    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
     match out {
         .Some(res) => {
             if res.stdout.len() > 0 { res.stdout.clone() }

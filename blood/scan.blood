@@ -1,17 +1,28 @@
 namespace agy_usage
 
-// Safe metadata-only local transcript scan check via std.sys.Process.
-// Privacy rule: NEVER reads or prints prompts, replies, tool arguments, or IDs.
+// Safe metadata-only local transcript scan check using std.sys.Fs (zero shell, zero content read).
+// Privacy rule: NEVER reads or prints prompts, replies, tool arguments, or conversation IDs.
 
-pub fn scan_status() -> str needs { std.sys.Process } {
-    let out: Option<std.sys.Output> = try std.sys.Process.run(
-        std.sys.command("sh -c 'ls -1 \"$$HOME/.gemini/antigravity/conversations\"/*.pb 2>/dev/null | wc -l'")
-    )
-    match out {
-        .Some(res) => {
-            let count = res.stdout.trim()
-            "local transcript files detected: ${count} (metadata only, zero content read)\n"
+pub fn scan_status() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home: str = (try std.os.env("HOME")).ok() ?? ""
+    if home == "" {
+        return "local transcript scan unavailable (HOME not set)\n"
+    }
+    let dir = "${home}/.gemini/antigravity-cli/conversations"
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    match entries_opt {
+        .Some(entries) => {
+            let db_count: u64 = 0
+            let pb_count: u64 = 0
+            let i: u64 = 0
+            while i < entries.len() {
+                let name = entries[i].name
+                if name.ends_with(".db") { db_count = db_count + 1 }
+                else if name.ends_with(".pb") { pb_count = pb_count + 1 }
+                i = i + 1
+            }
+            "local transcripts (antigravity-cli/conversations): ${fmt_commas(pb_count)} .pb, ${fmt_commas(db_count)} .db (metadata only, zero content read)\n"
         }
-        .None => "local transcript scan unavailable\n",
+        .None => "local transcript scan unavailable (${dir} not found)\n",
     }
 }
