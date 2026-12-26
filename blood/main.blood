@@ -730,7 +730,7 @@ test "stats module bands, cache hit %, median, percentile" {
 
 test "views module escapes HTML and renders bars" {
     assert html_escape("a < b & \"c\"") == "a &lt; b &amp; &quot;c&quot;"
-    let card = view_card("Quota & Usage", view_bar("Gemini", "80%", 80, "#2563eb"), "live", "green")
+    let card = view_card(CardArgs { title: "Quota & Usage", contents: view_bar("Gemini", "80%", 80, "#2563eb"), badge: "live", tone: "green" })
     assert card.contains("Quota &amp; Usage")
     assert card.contains("width:80%")
     assert card.contains("pill-green")
