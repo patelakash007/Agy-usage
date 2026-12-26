@@ -16,7 +16,11 @@ fn is_digit_byte(b: u8) -> bool {
 }
 
 pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
-    if end - start != 10 {
+    let len = end - start
+    if len < 10 {
+        return false
+    }
+    if len > 10 && data[start + 10] != 32 && data[start + 10] != 84 {
         return false
     }
     let ok_fmt = is_digit_byte(data[start]) && is_digit_byte(data[start + 1])
