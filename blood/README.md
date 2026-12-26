@@ -89,6 +89,8 @@ export BLOOD_WASM_LD="$(which wasm-ld)"
 blood-android-arm64 build --target wasm32-unknown --emit cdylib -o agy_usage.wasm
 ```
 
+*Note:* Blood `0.0.23` currently emits runtime exports (`memory`, `blood_alloc`, `blood_free`) for `wasm32-unknown --emit cdylib`; `wasm/index.html` checks WASM readiness and renders display stats in JS from `examples/daily_history.csv`.
+
 ### Build Flags on Termux
 - **`--target android-arm64`** — links directly for Android Bionic.
 - **`BLOOD_CC="$(which clang)"`** — points Blood at Termux's `clang`.

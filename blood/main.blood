@@ -120,14 +120,14 @@ fn day_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
     key
 }
 
+@overflow(wrap)
 fn ver_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
-    let h: u64 = 0
+    // 64-bit FNV-1a hash over full version string (avoids 8-byte prefix collisions)
+    let h: u64 = 14695981039346656037
     let i = start
-    let k: u64 = 0
-    while i < end && k < 8 {
-        h = h * 256 + data[i].to_u64()
+    while i < end {
+        h = (h ^ data[i].to_u64()) * 1099511628211
         i = i + 1
-        k = k + 1
     }
     h
 }
@@ -831,6 +831,9 @@ test "csv parsers handle quoted commas, header-only, and missing trailing newlin
     assert s.tok_p50 == 500
     assert s.tok_p95 == 750
     assert s.usd_x10000 == 10000
+
+    let h_ver = std.bytes.of_str("timestamp_local,cli_version,c2,c3,c4,c5,c6,c7,c8,c9,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd,c19,c20,last_5h_tokens,last_5h_usd\n2026-12-12 10:00:00,1.12.34-rc1,,,,,,,,,1,10,,,,,,,0.10,,,10,0.10\n2026-12-12 11:00:00,1.12.34-rc2,,,,,,,,,2,20,,,,,,,0.20,,,20,0.20")
+    assert summarize_history(h_ver.view_of()).versions == 2
 
     let h_empty = std.bytes.of_str("timestamp_local,cli_version\n")
     let se = summarize_history(h_empty.view_of())
