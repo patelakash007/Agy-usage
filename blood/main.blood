@@ -593,8 +593,28 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         } else {
             std.sys.Stdio.write_out(page)?
         }
+    } else if cmd == "insights" {
+        let data = std.sys.Fs.read("${root}/daily_history.csv")?
+        let ins = compute_daily_insights(data.view_of())
+        std.sys.Stdio.write_out("Agy-usage (Blood) — insights\n")?
+        std.sys.Stdio.write_out("  days:              ${ins.days}\n")?
+        std.sys.Stdio.write_out("  avg calls / day:   ${fmt_commas(ins.avg_calls_per_day)}\n")?
+        std.sys.Stdio.write_out("  avg tokens / call: ${fmt_commas(ins.avg_tokens_per_call)}\n")?
+        std.sys.Stdio.write_out("  avg API / day:     ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}\n")?
+        std.sys.Stdio.write_out("  overall cache hit: ${fmt_pct_x10(ins.overall_cache_hit_x10)}\n")?
+        std.sys.Stdio.write_out("  cache saved:       ${fmt_dollars_x10000(ins.cache_saved_x10000)}\n")?
+        std.sys.Stdio.write_out("  pool split:        Gemini ${ins.gemini_share_pct}% / Claude & GPT ${ins.third_party_share_pct}%\n")?
+    } else if cmd == "plans" {
+        let data = std.sys.Fs.read("${root}/plans.csv")?
+        let ps = validate_plans_csv(data.view_of())
+        let status = if ps.valid { "valid" } else { "invalid" }
+        std.sys.Stdio.write_out("Agy-usage (Blood) — plans.csv (amounts kept private)\n")?
+        std.sys.Stdio.write_out("  status:            ${status}\n")?
+        std.sys.Stdio.write_out("  cycles:            ${ps.cycles}\n")?
+        std.sys.Stdio.write_out("  transitions:       ${ps.transitions}\n")?
+        std.sys.Stdio.write_out("  invalid rows:      ${ps.invalid_rows}\n")?
     } else {
-        std.sys.Stdio.write_out("usage: agy_usage <summary|daily|caps|price|html|dashboard> [args...]\n")?
+        std.sys.Stdio.write_out("usage: agy_usage <summary|daily|caps|insights|plans|price|html|dashboard> [args...]\n")?
     }
 }
 
@@ -680,4 +700,38 @@ test "csv parsers handle quoted commas, header-only, and missing trailing newlin
     assert ds.days == 1
     assert ds.calls_sum == 42
     assert ds.cache_saved_x10000 == 25000
+}
+
+test "plans validator accepts valid rows and rejects bad dates or flags" {
+    let good = std.bytes.of_str("start,end,paid_inr,transition\n2026-11-01,2026-12-01,1000,no\n2026-12-01,2026-12-31,,yes")
+    let pg = validate_plans_csv(good.view_of())
+    assert pg.valid
+    assert pg.cycles == 2
+    assert pg.transitions == 1
+    assert pg.invalid_rows == 0
+
+    let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-12-01,2026-12-31,100,maybe\nnot-a-date,2026-12-31,100,")
+    let pb = validate_plans_csv(bad.view_of())
+    assert !pb.valid
+    assert pb.cycles == 0
+    assert pb.invalid_rows == 3
+}
+
+test "insights module computes personal cache average and pool shares" {
+    assert classify_tool("Edit files") == "Write or edit"
+    assert classify_tool("Write files") == "Write or edit"
+    assert classify_tool("Read files") == "Read files"
+    assert classify_tool("Terminal") == "Terminal"
+    assert classify_tool("Search") == "Other"
+
+    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00\n2026-12-27,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00")
+    let ins = compute_daily_insights(sample.view_of())
+    assert ins.days == 2
+    assert ins.calls_sum == 200
+    assert ins.avg_calls_per_day == 100
+    assert ins.avg_tokens_per_call == 105
+    assert ins.overall_cache_hit_x10 == 900
+    assert ins.gemini_share_pct == 80
+    assert ins.third_party_share_pct == 20
+    assert ins.cache_saved_x10000 == 400000
 }

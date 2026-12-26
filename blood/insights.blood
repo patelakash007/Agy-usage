@@ -1,0 +1,185 @@
+namespace agy_usage
+
+// Ported from daily.py & insights.py: tool categories, personal cache average,
+// pool split, and per-day / per-call averages (exact integer / fixed-point math).
+
+pub fn classify_tool(category: str) -> str {
+    if category == "Read files" { "Read files" }
+    else if category == "Terminal" { "Terminal" }
+    else if category == "Write or edit" || category == "Edit files" || category == "Write files" { "Write or edit" }
+    else { "Other" }
+}
+
+pub struct DailyInsights {
+    pub days: u64
+    pub calls_sum: u64
+    pub fresh_in_sum: u64
+    pub cache_read_sum: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub gemini_cost_x10000: u64
+    pub third_party_cost_x10000: u64
+    pub cache_saved_x10000: u64
+    pub overall_cache_hit_x10: u64
+    pub avg_calls_per_day: u64
+    pub avg_tokens_per_call: u64
+    pub avg_cost_per_day_x10000: u64
+    pub gemini_share_pct: u64
+    pub third_party_share_pct: u64
+}
+
+fn ins_parse_u64(data: [u8], start: u64, end: u64) -> u64 {
+    let acc: u64 = 0
+    let i = start
+    while i < end {
+        let b = data[i]
+        if b >= 48 && b <= 57 {
+            acc = acc * 10 + (b - 48).to_u64()
+        }
+        i = i + 1
+    }
+    acc
+}
+
+fn ins_parse_usd(data: [u8], start: u64, end: u64) -> u64 {
+    let int_part: u64 = 0
+    let frac_part: u64 = 0
+    let frac_digits: u64 = 0
+    let seen_dot = false
+    let i = start
+    while i < end {
+        let b = data[i]
+        if b == 46 {
+            seen_dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_u64()
+            if !seen_dot {
+                int_part = int_part * 10 + d
+            } else if frac_digits < 4 {
+                frac_part = frac_part * 10 + d
+                frac_digits = frac_digits + 1
+            }
+        }
+        i = i + 1
+    }
+    while frac_digits < 4 {
+        frac_part = frac_part * 10
+        frac_digits = frac_digits + 1
+    }
+    int_part * 10000 + frac_part
+}
+
+// daily_history.csv columns:
+// 0:day 1:recorded 2:rate_id 3:calls 4:fresh_in 5:cache_read 6:out
+// 7:thinking 8:visible 9:total 10:cache_hit_pct 11:cost 12:gemini_cost 13:3p_cost 14:cache_saved
+pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n && data[i] != 10 { i = i + 1 }
+    if i < n { i = i + 1 }
+
+    let days: u64 = 0
+    let calls_sum: u64 = 0
+    let fresh_sum: u64 = 0
+    let cache_sum: u64 = 0
+    let total_tokens: u64 = 0
+    let cost_sum: u64 = 0
+    let gem_sum: u64 = 0
+    let tp_sum: u64 = 0
+    let saved_sum: u64 = 0
+
+    let col: u64 = 0
+    let fstart = i
+    let in_quote = false
+    let r_calls: u64 = 0
+    let r_fresh: u64 = 0
+    let r_cache: u64 = 0
+    let r_total: u64 = 0
+    let r_cost: u64 = 0
+    let r_gem: u64 = 0
+    let r_tp: u64 = 0
+    let r_saved: u64 = 0
+    let has_content = false
+
+    while i <= n {
+        let at_end = i == n
+        let b: u8 = if at_end { 10 } else { data[i] }
+        if !at_end && in_quote {
+            if b == 34 { in_quote = false }
+            i = i + 1
+        } else if !at_end && b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
+            if fend > fstart {
+                has_content = true
+                if col == 3 { r_calls = ins_parse_u64(data, fstart, fend) }
+                else if col == 4 { r_fresh = ins_parse_u64(data, fstart, fend) }
+                else if col == 5 { r_cache = ins_parse_u64(data, fstart, fend) }
+                else if col == 9 { r_total = ins_parse_u64(data, fstart, fend) }
+                else if col == 11 { r_cost = ins_parse_usd(data, fstart, fend) }
+                else if col == 12 { r_gem = ins_parse_usd(data, fstart, fend) }
+                else if col == 13 { r_tp = ins_parse_usd(data, fstart, fend) }
+                else if col == 14 { r_saved = ins_parse_usd(data, fstart, fend) }
+            }
+            if b == 10 {
+                if has_content {
+                    days = days + 1
+                    calls_sum = calls_sum + r_calls
+                    fresh_sum = fresh_sum + r_fresh
+                    cache_sum = cache_sum + r_cache
+                    total_tokens = total_tokens + r_total
+                    cost_sum = cost_sum + r_cost
+                    gem_sum = gem_sum + r_gem
+                    tp_sum = tp_sum + r_tp
+                    saved_sum = saved_sum + r_saved
+                }
+                col = 0
+                r_calls = 0
+                r_fresh = 0
+                r_cache = 0
+                r_total = 0
+                r_cost = 0
+                r_gem = 0
+                r_tp = 0
+                r_saved = 0
+                has_content = false
+            } else {
+                col = col + 1
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 { has_content = true }
+            i = i + 1
+        }
+    }
+
+    let overall_cache_hit_x10 = cache_hit_pct_x10(fresh_sum, cache_sum)
+    let avg_calls_per_day = if days > 0 { calls_sum / days } else { 0 }
+    let avg_tokens_per_call = if calls_sum > 0 { total_tokens / calls_sum } else { 0 }
+    let avg_cost_per_day_x10000 = if days > 0 { cost_sum / days } else { 0 }
+    let gemini_share_pct = if cost_sum > 0 { (gem_sum * 100 + cost_sum / 2) / cost_sum } else { 0 }
+    let third_party_share_pct = if cost_sum > 0 { (tp_sum * 100 + cost_sum / 2) / cost_sum } else { 0 }
+
+    DailyInsights {
+        days,
+        calls_sum,
+        fresh_in_sum: fresh_sum,
+        cache_read_sum: cache_sum,
+        total_tokens,
+        cost_x10000: cost_sum,
+        gemini_cost_x10000: gem_sum,
+        third_party_cost_x10000: tp_sum,
+        cache_saved_x10000: saved_sum,
+        overall_cache_hit_x10,
+        avg_calls_per_day,
+        avg_tokens_per_call,
+        avg_cost_per_day_x10000,
+        gemini_share_pct,
+        third_party_share_pct,
+    }
+}
