@@ -39,6 +39,9 @@ pub fn parse_usd_x10000_bytes(data: [u8], start: u64, end: u64) -> u64 {
             } else if frac_digits < 4 {
                 frac_part = frac_part * 10 + d
                 frac_digits = frac_digits + 1
+            } else if frac_digits == 4 {
+                if d >= 5 { frac_part = frac_part + 1 }
+                frac_digits = 5
             }
         }
         i = i + 1
@@ -47,7 +50,8 @@ pub fn parse_usd_x10000_bytes(data: [u8], start: u64, end: u64) -> u64 {
         frac_part = frac_part * 10
         frac_digits = frac_digits + 1
     }
-    int_part * 10000 + frac_part
+    let extra = frac_part / 10000
+    (int_part + extra) * 10000 + (frac_part % 10000)
 }
 
 pub fn fmt_dollars_x10000(v: u64) -> str {
@@ -720,11 +724,11 @@ test "plans validator accepts valid rows and rejects bad dates or flags" {
     assert pg.transitions == 1
     assert pg.invalid_rows == 0
 
-    let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-12-01,2026-12-31,100,maybe\nnot-a-date,2026-12-31,100,")
+    let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-12-01,2026-12-31,100,maybe\nnot-a-date,2026-12-31,100,\n2026-99-99,2026-12-31,100,no")
     let pb = validate_plans_csv(bad.view_of())
     assert !pb.valid
     assert pb.cycles == 0
-    assert pb.invalid_rows == 3
+    assert pb.invalid_rows == 4
 }
 
 test "insights module computes personal cache average and pool shares" {
@@ -738,4 +742,13 @@ test "insights module computes personal cache average and pool shares" {
     assert ins.gemini_share_pct == 80
     assert ins.third_party_share_pct == 20
     assert ins.cache_saved_x10000 == 400000
+}
+
+test "USD parser rounds 5th decimal digit and carries cleanly" {
+    let a = std.bytes.of_str("1.99999")
+    assert parse_usd_x10000_bytes(a.view_of(), 0, a.len()) == 20000
+    let b = std.bytes.of_str("0.12344")
+    assert parse_usd_x10000_bytes(b.view_of(), 0, b.len()) == 1234
+    let c = std.bytes.of_str("0.12345")
+    assert parse_usd_x10000_bytes(c.view_of(), 0, c.len()) == 1235
 }

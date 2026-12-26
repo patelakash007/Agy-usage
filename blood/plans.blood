@@ -19,12 +19,18 @@ pub fn valid_iso_date_prefix(data: [u8], start: u64, end: u64) -> bool {
     if end - start < 10 {
         return false
     }
-    is_digit_byte(data[start]) && is_digit_byte(data[start + 1])
+    let ok_fmt = is_digit_byte(data[start]) && is_digit_byte(data[start + 1])
         && is_digit_byte(data[start + 2]) && is_digit_byte(data[start + 3])
         && data[start + 4] == 45
         && is_digit_byte(data[start + 5]) && is_digit_byte(data[start + 6])
         && data[start + 7] == 45
         && is_digit_byte(data[start + 8]) && is_digit_byte(data[start + 9])
+    if !ok_fmt {
+        return false
+    }
+    let month = (data[start + 5] - 48).to_u64() * 10 + (data[start + 6] - 48).to_u64()
+    let day = (data[start + 8] - 48).to_u64() * 10 + (data[start + 9] - 48).to_u64()
+    month >= 1 && month <= 12 && day >= 1 && day <= 31
 }
 
 fn trim_bounds_start(data: [u8], start: u64, end: u64) -> u64 {
