@@ -627,6 +627,11 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("  cycles:            ${ps.cycles}\n")?
         std.sys.Stdio.write_out("  transitions:       ${ps.transitions}\n")?
         std.sys.Stdio.write_out("  invalid rows:      ${ps.invalid_rows}\n")?
+    } else if cmd == "days" {
+        let data = std.sys.Fs.read("${root}/daily_history.csv")?
+        let limit: u64 = if args.len() >= 3 { parse_u64_str(args[2]) } else { 10 }
+        let tbl = format_daily_table(data.view_of(), limit)
+        std.sys.Stdio.write_out(tbl)?
     } else if cmd == "live" {
         let text = run_live_usage()
         std.sys.Stdio.write_out(text)?
@@ -641,7 +646,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let ins = compute_daily_insights(ddata.view_of())
         let ps = validate_plans_csv(pdata.view_of())
         let pstat = if ps.valid { "valid" } else { "invalid" }
-        std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v0.4.0)\n")?
+        std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v0.5.0)\n")?
         std.sys.Stdio.write_out("====================================\n")?
         std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
         std.sys.Stdio.write_out("Daily    : ${ds.days} days | ${fmt_commas(ins.avg_calls_per_day)} calls/day | ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}/day\n")?
@@ -651,7 +656,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("Caps     : ${cs.windows} windows (Gemini ${cs.gemini_windows} / 3p ${cs.third_party_windows})\n")?
         std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
     } else {
-        std.sys.Stdio.write_out("usage: agy_usage <all|summary|daily|caps|insights|plans|price|live|html|dashboard> [args...]\n")?
+        std.sys.Stdio.write_out("usage: agy_usage <all|summary|daily|days|caps|insights|plans|price|live|html|dashboard> [args...]\n")?
     }
 }
 
@@ -774,4 +779,12 @@ test "USD parser rounds 5th decimal digit and carries cleanly" {
     assert parse_usd_x10000_bytes(b.view_of(), 0, b.len()) == 1234
     let c = std.bytes.of_str("0.12345")
     assert parse_usd_x10000_bytes(c.view_of(), 0, c.len()) == 1235
+}
+
+test "format_daily_table renders last N rows and handles no trailing newline" {
+    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,10,1,9,2,1,1,12,90.0,1.00,1,0,2\n2026-12-27,1,r1,20,2,18,4,2,2,24,91.5,2.50,2,0.5,4")
+    let t = format_daily_table(sample.view_of(), 1)
+    assert t.contains("2026-12-27")
+    assert !t.contains("2026-12-26")
+    assert t.contains("$2.50")
 }
