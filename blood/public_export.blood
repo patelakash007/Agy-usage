@@ -1,7 +1,7 @@
 namespace agy_usage
 
-// Privacy-safe CSV line sanitizer (mirrors records.public_csv principles).
-// Strips any line mentioning payment flags or private fields.
+// Privacy-safe public exporters (zero Python).
+// Ensures private payment lines and notes after `<!-- end quick status -->` never leak.
 
 pub fn sanitize_public_findings(text: str) -> str {
     let marker = "<!-- end quick status -->"
@@ -19,6 +19,24 @@ pub fn sanitize_public_findings(text: str) -> str {
         let low = ascii_lower(ln)
         if !low.contains("paid_inr") && !low.contains("paid-inr") && !low.contains("inr/usd") && !low.contains("inr per usd") {
             out.push("${ln}\n")
+        }
+        i = i + 1
+    }
+    out
+}
+
+// Keep only safe aggregate CSV rows; reject any line mentioning private payment keys.
+pub fn sanitize_public_csv(text: str) -> str {
+    let lines = text.split("\n")
+    let out = ""
+    let i: u64 = 0
+    while i < lines.len() {
+        let ln = lines[i]
+        if ln.len() > 0 {
+            let low = ascii_lower(ln)
+            if !low.contains("paid_inr") && !low.contains("paid-inr") {
+                out.push("${ln}\n")
+            }
         }
         i = i + 1
     }

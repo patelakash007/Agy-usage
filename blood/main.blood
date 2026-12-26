@@ -663,6 +663,57 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             .Some(_) => std.sys.Stdio.write_out("Opened ${target}\n")?,
             .None => std.sys.Stdio.write_out("Open this file in your browser: ${target}\n")?,
         }
+    } else if cmd == "refresh" {
+        let hdata = std.sys.Fs.read("${root}/history.csv")?
+        let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
+        let cdata = std.sys.Fs.read("${root}/cap_history.csv")?
+        let pdata = std.sys.Fs.read("${root}/plans.csv")?
+        let hs = summarize_history(hdata.view_of())
+        let ds = summarize_daily(ddata.view_of())
+        let cs = summarize_caps(cdata.view_of())
+        let ins = compute_daily_insights(ddata.view_of())
+        let b = compute_weekly_bridge(ddata.view_of())
+        let r = detect_bonus_resets(hdata.view_of(), cdata.view_of())
+        let ps = validate_plans_csv(pdata.view_of())
+        let bsign = if b.delta_cost_neg { "-" } else { "+" }
+        let pstat = if ps.valid { "valid" } else { "invalid" }
+        std.sys.Stdio.write_out("Agy-usage Refresh (100% Pure Native Blood v1.0.0)\n")?
+        std.sys.Stdio.write_out("===============================================\n")?
+        std.sys.Stdio.write_out(scan_status())?
+        std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
+        std.sys.Stdio.write_out("Daily    : ${ds.days} days | ${fmt_commas(ins.avg_calls_per_day)} calls/day | ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}/day\n")?
+        std.sys.Stdio.write_out("Cache    : ${fmt_pct_x10(ins.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
+        std.sys.Stdio.write_out("Pools    : Gemini ${ins.gemini_share_pct}% / Claude & GPT ${ins.third_party_share_pct}%\n")?
+        std.sys.Stdio.write_out("7d Bridge: prior ${fmt_dollars_x10000(b.prior_cost_x10000)} -> recent ${fmt_dollars_x10000(b.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(b.delta_cost_abs_x10000)})\n")?
+        std.sys.Stdio.write_out("Caps     : ${cs.windows} windows | Gemini avg ${fmt_dollars_x10000(r.gemini_5h_avg_cap_x10000)}/5h · ${fmt_dollars_x10000(r.gemini_wk_avg_cap_x10000)}/wk\n")?
+        std.sys.Stdio.write_out("Refills  : Gemini ${r.gemini_refills} / Claude & GPT ${r.third_party_refills}\n")?
+        std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
+        let page = render_mobile_dashboard(hs, ds, cs, render_daily_bar_chart(ddata.view_of(), 14))
+        std.sys.write_text("${root}/report.html", page)?
+        std.sys.Stdio.write_out("Updated  : ${root}/report.html (${page.len()} bytes)\n")?
+    } else if cmd == "publish-export" {
+        let hdata = std.sys.Fs.read("${root}/history.csv")?
+        let ddata = std.sys.Fs.read("${root}/daily_history.csv")?
+        let cdata = std.sys.Fs.read("${root}/cap_history.csv")?
+        let page = render_mobile_dashboard(
+            summarize_history(hdata.view_of()),
+            summarize_daily(ddata.view_of()),
+            summarize_caps(cdata.view_of()),
+            render_daily_bar_chart(ddata.view_of(), 14),
+        )
+        std.sys.write_text("${root}/index.html", page)?
+        let h_txt: Option<str> = try std.sys.Fs.read_text("${root}/history.csv")
+        if h_txt is .Some(t) { std.sys.write_text("${root}/examples/history.csv", sanitize_public_csv(t))? }
+        let d_txt: Option<str> = try std.sys.Fs.read_text("${root}/daily_history.csv")
+        if d_txt is .Some(t) { std.sys.write_text("${root}/examples/daily_history.csv", sanitize_public_csv(t))? }
+        let c_txt: Option<str> = try std.sys.Fs.read_text("${root}/cap_history.csv")
+        if c_txt is .Some(t) { std.sys.write_text("${root}/examples/cap_history.csv", sanitize_public_csv(t))? }
+        let f_txt: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
+        if f_txt is .Some(t) {
+            let safe = sanitize_public_findings(t)
+            if safe.len() > 0 { std.sys.write_text("${root}/examples/FINDINGS.md", safe)? }
+        }
+        std.sys.Stdio.write_out("Exported safe public index.html and examples/ (zero private data)\n")?
     } else if cmd == "public-findings" {
         let fdata: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
         match fdata {
@@ -696,7 +747,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         std.sys.Stdio.write_out("Caps     : ${cs.windows} windows (Gemini ${cs.gemini_windows} / 3p ${cs.third_party_windows})\n")?
         std.sys.Stdio.write_out("Plans    : ${pstat} (${ps.cycles} cycles, amounts private)\n")?
     } else {
-        std.sys.Stdio.write_out("usage: agy_usage <all|status|summary|daily|days|caps|insights|plans|bridge|resets|scan|price|live|html|dashboard|open|public-findings> [args...]\n")?
+        std.sys.Stdio.write_out("usage: agy_usage <all|status|refresh|publish-export|summary|daily|days|caps|insights|plans|bridge|resets|scan|price|live|html|dashboard|open|public-findings> [args...]\n")?
     }
 }
 
@@ -886,4 +937,12 @@ test "sanitize_public_findings strips payment lines and private tail" {
 test "ascii_lower and html_escape preserve multi-byte UTF-8" {
     assert ascii_lower("GEMINI · → $12") == "gemini · → $12"
     assert html_escape("Agy · 10 → <ok> & •") == "Agy · 10 → &lt;ok&gt; &amp; •"
+}
+
+test "sanitize_public_csv drops payment lines and keeps aggregate rows" {
+    let raw = "day,calls,cost\n2026-12-27,10,1.00\npaid_inr=9999\n2026-12-28,20,2.00\n"
+    let clean = sanitize_public_csv(raw)
+    assert clean.contains("2026-12-27,10,1.00")
+    assert clean.contains("2026-12-28,20,2.00")
+    assert !clean.contains("paid_inr")
 }

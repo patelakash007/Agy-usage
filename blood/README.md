@@ -1,30 +1,33 @@
 # Agy-usage — Blood Engine (`v1.0.0`)
 
-Pure native Android/Termux **Blood** implementation of `Agy-usage`.  
+**100% pure native Android/Termux Blood** implementation of `Agy-usage` (zero Python).  
 Runs directly on Android's `/system/bin/linker64` — **no `PRoot`, no `grun`, no glibc, zero external dependencies**.
 
 ---
 
-## Module Architecture (12 Code Modules + `package.blood`)
+## Module Architecture (14 Code Modules + `package.blood` + `wasm/`)
 
 ```text
 package.blood        Multi-batch manifest (v1.0.0)
-pricing.blood        MODEL_PRICES (35 entries + exact slug override), cost & cache savings
+pricing.blood        MODEL_PRICES (35 entries + exact slug override), cost & cache savings, UTF-8 helpers
 stats.blood          Prompt bands, cache hit %, non-mutating median & percentile
 plans.blood          Private plans.csv validator (ISO month/day bounds, never prints paid_inr)
 insights.blood       Overall cache avg, pool split (half-up rounded), per-day/per-call averages
-views.blood          HTML escaping, cards, figures, bars, light/dark mobile dashboard
+views.blood          UTF-8-safe HTML escaping, cards, figures, bars, light/dark mobile dashboard
 charts.blood         Scaled 14-day API value bar chart
 history_table.blood  Compact per-day terminal table (clean 1-decimal cache hit %)
 live.blood           Live `agy usage --json` subprocess probe (`std.sys.argv_command`)
 bridge.blood         Recent 7d vs prior 7d cost/token/cache comparison
 resets.blood         Bonus refill detector & average Gemini 5h/weekly caps
 scan.blood           Metadata-only transcript count via `std.sys.Fs.list` (zero shell)
-main.blood           CSV analyzers (history, daily, caps), CLI dispatcher, 12 unit tests
+status.blood         Extracts quick status from FINDINGS.md up to `<!-- end quick status -->`
+public_export.blood  Privacy-safe CSV & FINDINGS.md sanitizers for GitHub Pages (`examples/`)
+main.blood           CSV analyzers (history, daily, caps), CLI dispatcher, 16 unit tests
+wasm/                Native `wasm32-unknown` build (`agy_usage.wasm`, `index.html`, `main.blood`)
 ```
 
 Batch load order in `package.blood`:
-`pricing` → `stats` → `plans` → `insights` → `views` → `live` → `history_table` → `charts` → `bridge` → `resets` → `scan` → `main`
+`pricing` → `stats` → `plans` → `insights` → `views` → `live` → `history_table` → `charts` → `bridge` → `resets` → `scan` → `status` → `public_export` → `main`
 
 ---
 
@@ -35,7 +38,7 @@ Batch load order in `package.blood`:
   - Percentages are scaled by `10` (`93.4% = 934`) or rounded half-up whole percents (`(x * 100 + total / 2) / total`).
   - Prices in `pricing.blood` are stored in `$0.001` per 1M tokens (`$3.00/1M = 3000`).
 - **CSV safety:** Quote-aware RFC 4180 field scanning; trailing-newline safe (final row always flushed).
-- **Privacy:** `plans` reports only validation status, cycle count, transition count, and invalid row count — never `paid_inr`.
+- **Privacy:** `plans` reports only validation status, cycle count, transition count, and invalid row count — never `paid_inr`. `public_export.blood` strips `paid_inr`, `paid-inr`, `inr/usd`, and everything after `<!-- end quick status -->`.
 - **Lint cleanliness:** `blood lint` runs with **`ok: 0 lint findings`** (0 errors, 0 warnings, 0 advice; `CardArgs` & `FigPair` structs avoid swappable string args).
 
 ---
@@ -45,6 +48,9 @@ Batch load order in `package.blood`:
 | Command | Description |
 |---|---|
 | `agy_usage all [dir]` | Compact one-screen summary of all records |
+| `agy_usage status [dir]` | Show quick status from `FINDINGS.md` |
+| `agy_usage refresh [dir]` | Refresh scan, summary, bridge, resets, caps, plans & `report.html` |
+| `agy_usage publish-export [dir]` | Export safe public `index.html` and sanitized `examples/` |
 | `agy_usage summary [dir]` | `history.csv` stats including `avg`, `p50`, `p95`, `min`, `max` |
 | `agy_usage daily [dir]` | `daily_history.csv` totals and cache savings |
 | `agy_usage days [dir] [N]` | Last `N` days table (default `10`) with clean `hit%` |
@@ -55,9 +61,11 @@ Batch load order in `package.blood`:
 | `agy_usage resets [dir]` | Detect bonus refills and average Gemini 5h/weekly caps |
 | `agy_usage scan [dir]` | Count local `antigravity-cli/conversations` files (metadata only) |
 | `agy_usage price <model> <fresh> <cache> <out>` | Calculate exact API cost, cache savings, band & hit % |
-| `agy_usage live` | Run `agy usage --json` via `std.sys.Process` |
+| `agy_usage live` | Run `agy usage --json` via `std.sys.argv_command` |
 | `agy_usage html [dir]` | Print standalone mobile HTML dashboard to stdout |
 | `agy_usage dashboard [dir] <out.html>` | Write standalone mobile HTML dashboard to a file |
+| `agy_usage open [dir]` | Open `report.html` via `termux-open` |
+| `agy_usage public-findings [dir]` | Print sanitized public quick status to stdout |
 
 ---
 
@@ -77,7 +85,5 @@ blood-android-arm64 build --release --target android-arm64 -o agy_usage
 - **`--target android-arm64`** — required on `build` so Blood links for Android Bionic instead of Linux glibc.
 - **`BLOOD_CC="$(which clang)"`** — points Blood at Termux's `clang`.
 - **`BLOOD_STD_STORE=...`** — points Blood at the `std-store/` sealed by that exact compiler binary.
+- **`BLOOD_WASM_LD="$(which wasm-ld)"`** — required only when rebuilding `wasm/agy_usage.wasm`.
 - **`--engine vm`** — runs unit tests inside Blood's built-in VM runner.
-
-### Remaining Python Layer
-Root-level Python scripts (`check_usage.py`, `records.py`, `observations.py`, `insights.py`, `answers.py`, `dashboard.py`, `daily.py`, `report_views.py`, `agy-watch`) remain intact for SQLite transcript scanning and GitHub Pages publishing (`agy-watch publish`).

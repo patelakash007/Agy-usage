@@ -8,7 +8,7 @@ Read this first before working on `Agy-usage`.
 - **Talk like a human:** Use simple, plain, direct words — no unnecessary jargon, no over-cautious disclaimers, and no fluff. If something is unclear, ask.
 
 ## Primary Language: Blood (Pure Native Termux)
-- **`blood/` is the primary native implementation** (`v1.0.0`, 12 code modules + `package.blood`, pure native `android-arm64`, zero `PRoot` / `grun` / glibc).
+- **`blood/` is the 100% pure native implementation** (`v1.0.0`, 14 code modules + `package.blood` + `blood/wasm/`, pure native `android-arm64`, zero Python, zero `PRoot` / `grun` / glibc).
 - Keep code modular, zero-dependency, and **exact fixed-point integer math** (USD scaled by `10000`, cache hit % scaled by `10`) — no float rounding drift.
 - Round percentages half-up (`(x * 100 + total / 2) / total`), never truncate.
 - All CSV parsers must be **quote-aware** and **trailing-newline safe** (flush the last row even without a final `\n`).
@@ -27,9 +27,8 @@ blood-android-arm64 test --engine vm
 blood-android-arm64 build --release --target android-arm64 -o agy_usage
 ```
 
-### Legacy Python Layer
-- Root-level Python files (`check_usage.py`, `records.py`, `observations.py`, `insights.py`, `answers.py`, `dashboard.py`, `daily.py`, `report_views.py`, `agy-watch`) handle live SQLite transcript scanning and `agy-watch publish` for GitHub Pages.
-- If you touch any Python file, run `python3 -B -m unittest -v` (all 133 tests must pass).
+### Zero Python
+All legacy Python scripts have been removed. Root `agy-watch` is a tiny POSIX shell wrapper that invokes the compiled `blood/agy_usage` binary for every command (`status`, `refresh`, `publish`, `all`, `summary`, `daily`, `days`, `caps`, `insights`, `plans`, `bridge`, `resets`, `scan`, `price`, `live`, `html`, `dashboard`, `open`).
 
 ## Dashboard Taste (What the User Loves)
 - **Visuals over sentences:** Cards, comparisons, stats, bars, charts, and personal breakdowns over paragraphs.
@@ -39,5 +38,5 @@ blood-android-arm64 build --release --target android-arm64 -o agy_usage
 ## Hard Safety Rules (Non-Negotiable)
 - **Privacy first:** Never store, print, or publish prompts, replies, tool arguments, execution IDs, raw experiment IDs, or conversation text. Keep personal payment amounts (`plans.csv`, `--paid-inr`, `--total-paid-inr`) and personal notes in `FINDINGS.md` strictly private — never exposed by `blood/` or `publish`.
 - **Protect local records:** Never delete or corrupt gitignored private data (`plans.csv`, `history.csv`, `daily_history.csv`, `cap_history.csv`, `archive/`, `FINDINGS.md`).
-- **Safe publishing:** Use `agy-watch refresh --no-log` for local checks. Only run `agy-watch publish` (from `main`) when the user asks.
+- **Safe publishing:** Use `./agy-watch refresh` for local checks. Only run `./agy-watch publish` (from `main`) when the user asks.
 - **Do not commit compiled binaries** (`blood/agy_usage`, `*.o`, `.blood/`).
