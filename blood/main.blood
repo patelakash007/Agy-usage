@@ -647,7 +647,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let ins = compute_daily_insights(ddata.view_of())
         let ps = validate_plans_csv(pdata.view_of())
         let pstat = if ps.valid { "valid" } else { "invalid" }
-        std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v0.5.0)\n")?
+        std.sys.Stdio.write_out("Agy-usage (Pure Native Blood v1.0.0)\n")?
         std.sys.Stdio.write_out("====================================\n")?
         std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
         std.sys.Stdio.write_out("Daily    : ${ds.days} days | ${fmt_commas(ins.avg_calls_per_day)} calls/day | ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}/day\n")?

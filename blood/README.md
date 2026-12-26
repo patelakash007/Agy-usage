@@ -1,9 +1,9 @@
-# Agy-usage — Pure Native Blood Port (`v0.4.0`)
+# Agy-usage — Pure Native Blood Port (`v1.0.0`)
 
 Standalone, pure native Android/Termux **Blood** implementation of `Agy-usage`'s core analytics, pricing, validation, live quota probe, and mobile HTML dashboard.
 
 ## Modules (7 files, 0 lint warnings, 8/8 tests passing)
-- `package.blood` — multi-batch Blood package manifest (`v0.4.0`)
+- `package.blood` — multi-batch Blood package manifest (`v1.0.0`)
 - `pricing.blood` — full `MODEL_PRICES` table (35 entries + exact slug override), fixed-point `calc_cost_x10000`, `calc_cache_saved_x10000`, `pool_label`
 - `stats.blood` — prompt bands (`Under 50k` .. `200k+`), `cache_hit_pct_x10`, `median_u64`, `percentile_u64`
 - `plans.blood` — private `plans.csv` validator (ISO month/day bounds, transition flags; never prints `paid_inr`)

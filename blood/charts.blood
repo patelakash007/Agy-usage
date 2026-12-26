@@ -77,7 +77,7 @@ pub fn render_daily_bar_chart(data: [u8], max_days: u64) -> str {
     let out = ""
     let k = start_idx
     while k < total {
-        let pct = if peak > 0 { (costs[k] * 100) / peak } else { 0 }
+        let pct = if peak > 0 { (costs[k] * 100 + peak / 2) / peak } else { 0 }
         let dlabel = days[k]
         let short_day = if dlabel.len() >= 10 { dlabel[5..10].clone() } else { dlabel }
         out.push(view_bar(short_day, fmt_dollars_x10000(costs[k]), pct, "#2563eb"))

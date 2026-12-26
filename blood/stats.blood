@@ -25,7 +25,7 @@ pub fn fmt_pct_x10(v: u64) -> str {
     "${whole}.${frac}%"
 }
 
-// Exact integer median of a Vec<u64> (mutates by sorting).
+// Exact integer median of a Vec<u64> (non-mutating; sorts a clone).
 pub fn median_u64(vals: Vec<u64>) -> u64 {
     let n = vals.len()
     if n == 0 {
