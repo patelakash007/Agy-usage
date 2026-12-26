@@ -187,7 +187,7 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
             ci = ci + 1
             c_start = ci
         } else {
-            if cb != 13 { c_has = true }
+            if cb != 13 && cb != 32 && cb != 9 { c_has = true }
             ci = ci + 1
         }
     }
