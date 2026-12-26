@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Pure Blood visual SVG bar chart renderer for recent daily API value.
+// Pure Blood HTML bar chart renderer for recent daily API value.
 // Follows AGENTS.md: visuals over sentences, narrow phone screen, light & dark mode.
 
 pub fn render_daily_bar_chart(data: [u8], max_days: u64) -> str {

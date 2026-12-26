@@ -34,7 +34,7 @@ pub fn sanitize_public_csv(text: str) -> str {
         let ln = lines[i]
         if ln.len() > 0 {
             let low = ascii_lower(ln)
-            if !low.contains("paid_inr") && !low.contains("paid-inr") {
+            if !low.contains("paid_inr") && !low.contains("paid-inr") && !low.contains("inr/usd") && !low.contains("inr per usd") {
                 out.push("${ln}\n")
             }
         }

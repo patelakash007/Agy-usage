@@ -231,7 +231,6 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
                         if row_tok < tok_min { tok_min = row_tok }
                         if row_tok > tok_max { tok_max = row_tok }
                         tok_count = tok_count + 1
-                tok_vals.push(row_tok)
                         tok_vals.push(row_tok)
                     }
                     usd_sum = usd_sum + row_usd
@@ -767,7 +766,7 @@ test "exact fixed-point USD formatting" {
     assert fmt_commas(42) == "42"
 }
 
-test "pricing module matches check_usage.py MODEL_PRICES" {
+test "pricing module lookup and cost calculations" {
     let neon = lookup_model_price("Gemini 4 Neon")
     assert neon.found
     assert neon.pool == "gemini"
@@ -815,6 +814,8 @@ test "csv parsers handle quoted commas, header-only, and missing trailing newlin
     assert s.versions == 2
     assert s.tok_sum == 1000
     assert s.tok_avg == 500
+    assert s.tok_p50 == 500
+    assert s.tok_p95 == 750
     assert s.usd_x10000 == 10000
 
     let h_empty = std.bytes.of_str("timestamp_local,cli_version\n")

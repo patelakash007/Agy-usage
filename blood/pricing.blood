@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Exact public API list prices from check_usage.py, stored in integer
+// Exact public API list prices stored in integer
 // tenths-of-cents per 1M tokens ($1.00/1M = 1000) to avoid float drift.
 pub struct ModelPrice {
     pub found: bool

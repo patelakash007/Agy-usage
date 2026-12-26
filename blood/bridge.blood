@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Ported from insights.py: recent 7-day vs prior 7-day comparison from daily_history.csv.
+// Recent 7-day vs prior 7-day comparison from daily_history.csv.
 // Uses exact fixed-point integer math (no float rounding drift).
 
 pub struct PeriodBridge {

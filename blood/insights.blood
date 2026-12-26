@@ -1,7 +1,7 @@
 namespace agy_usage
 
-// Ported from daily.py & insights.py: tool categories, personal cache average,
-// pool split, and per-day / per-call averages (exact integer / fixed-point math).
+// Personal cache average, pool split, and per-day / per-call averages
+// (exact integer / fixed-point math).
 
 pub struct DailyInsights {
     pub days: u64

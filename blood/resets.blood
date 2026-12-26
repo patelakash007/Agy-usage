@@ -1,7 +1,7 @@
 namespace agy_usage
 
-// Ported from check_usage.py / insights.py: bonus refill / quota jump detector
-// reading history.csv (cols 2:gemini_5h_rem, 3:gemini_weekly_rem, 4:gemini_5h_reset,
+// Bonus refill / quota jump detector reading history.csv
+// (cols 2:gemini_5h_rem, 3:gemini_weekly_rem, 4:gemini_5h_reset,
 // 5:gemini_weekly_reset, 6:3p_5h_rem, 7:3p_weekly_rem, 8:3p_5h_reset, 9:3p_weekly_reset).
 
 @derive(Copy)
@@ -11,10 +11,6 @@ pub struct ResetSummary {
     pub third_party_refills: u64
     pub gemini_5h_avg_cap_x10000: u64
     pub gemini_wk_avg_cap_x10000: u64
-}
-
-fn parse_rem_x10000(data: [u8], start: u64, end: u64) -> u64 {
-    parse_usd_x10000_bytes(data, start, end)
 }
 
 fn bytes_equal(a: [u8], b: [u8]) -> bool {
@@ -73,14 +69,14 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
             if fend > fstart {
                 has_content = true
                 if col == 3 {
-                    r_g_rem = parse_rem_x10000(hist_data, fstart, fend)
+                    r_g_rem = parse_usd_x10000_bytes(hist_data, fstart, fend)
                     r_g_has = true
                 } else if col == 5 {
                     r_g_rst.clear()
                     let k = fstart
                     while k < fend { r_g_rst.push(hist_data[k]); k = k + 1 }
                 } else if col == 7 {
-                    r_t_rem = parse_rem_x10000(hist_data, fstart, fend)
+                    r_t_rem = parse_usd_x10000_bytes(hist_data, fstart, fend)
                     r_t_has = true
                 } else if col == 9 {
                     r_t_rst.clear()

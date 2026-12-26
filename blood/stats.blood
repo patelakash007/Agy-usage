@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Ported from observations.py: prompt-size bands, percentiles, and cache hit %.
+// Prompt-size bands, percentiles, and cache hit %.
 
 pub fn prompt_band(fresh_in: u64, cache_read: u64) -> str {
     let size = fresh_in + cache_read

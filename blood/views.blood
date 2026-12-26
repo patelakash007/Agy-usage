@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Ported from report_views.py & dashboard.py: safe HTML escaping + mobile cards.
+// Safe HTML escaping + mobile dashboard cards (light & dark mode).
 
 pub struct CardArgs {
     pub title: str
