@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Ported from agy-watch `status`: prints the concise quick-status header from FINDINGS.md
+// Extracts the concise quick-status header from FINDINGS.md
 // without ever printing anything past the `<!-- end quick status -->` marker.
 
 pub fn extract_quick_status(text: str) -> str {

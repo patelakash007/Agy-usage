@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// Privacy-safe public exporters (zero Python).
+// Privacy-safe public exporters for GitHub Pages.
 // Ensures private payment lines and notes after `<!-- end quick status -->` never leak.
 
 pub fn sanitize_public_findings(text: str) -> str {

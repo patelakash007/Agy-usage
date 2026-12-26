@@ -6,9 +6,7 @@
 /FINDINGS.md
 /archive/
 
-# Python & lock files
-__pycache__/
-*.py[cod]
+# Lock files
 *.lock
 .DS_Store
 
