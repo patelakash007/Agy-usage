@@ -156,6 +156,8 @@ pub struct HistorySummary {
     pub tok_min: u64
     pub tok_max: u64
     pub tok_avg: u64
+    pub tok_p50: u64
+    pub tok_p95: u64
     pub usd_x10000: u64
     pub latest_calls: u64
     pub latest_life_tokens: u64
@@ -175,6 +177,7 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
     let tok_min: u64 = std.u64.MAX
     let tok_max: u64 = 0
     let tok_count: u64 = 0
+    let tok_vals = std.Vec.new<u64>()
     let usd_sum: u64 = 0
     let latest_calls: u64 = 0
     let latest_life_tokens: u64 = 0
@@ -224,6 +227,8 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
                         if row_tok < tok_min { tok_min = row_tok }
                         if row_tok > tok_max { tok_max = row_tok }
                         tok_count = tok_count + 1
+                tok_vals.push(row_tok)
+                        tok_vals.push(row_tok)
                     }
                     usd_sum = usd_sum + row_usd
                     latest_calls = row_calls
@@ -273,6 +278,7 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
                 if row_tok < tok_min { tok_min = row_tok }
                 if row_tok > tok_max { tok_max = row_tok }
                 tok_count = tok_count + 1
+                tok_vals.push(row_tok)
             }
             usd_sum = usd_sum + row_usd
             latest_calls = row_calls
@@ -291,6 +297,8 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
         tok_min,
         tok_max,
         tok_avg,
+        tok_p50: median_u64(tok_vals),
+        tok_p95: percentile_u64(tok_vals, 95),
         usd_x10000: usd_sum,
         latest_calls,
         latest_life_tokens,
@@ -302,6 +310,7 @@ pub fn summarize_history(data: [u8]) -> HistorySummary {
 // daily_history.csv analyzer (15 cols, trailing-newline safe)
 // ---------------------------------------------------------------------------
 
+@derive(Copy)
 pub struct DailySummary {
     pub days: u64
     pub calls_sum: u64
@@ -424,6 +433,7 @@ pub fn summarize_daily(data: [u8]) -> DailySummary {
 // cap_history.csv analyzer (8 cols, trailing-newline safe)
 // ---------------------------------------------------------------------------
 
+@derive(Copy)
 pub struct CapSummary {
     pub windows: u64
     pub gemini_windows: u64
@@ -538,7 +548,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
         std.sys.Stdio.write_out("  rows:        ${fmt_commas(s.rows)}\n")?
         std.sys.Stdio.write_out("  days:        ${s.days}\n")?
         std.sys.Stdio.write_out("  cli vers:    ${s.versions}\n")?
-        std.sys.Stdio.write_out("  5h tokens:   sum=${fmt_commas(s.tok_sum)} avg=${fmt_commas(s.tok_avg)} min=${fmt_commas(s.tok_min)} max=${fmt_commas(s.tok_max)}\n")?
+        std.sys.Stdio.write_out("  5h tokens:   sum=${fmt_commas(s.tok_sum)} avg=${fmt_commas(s.tok_avg)} p50=${fmt_commas(s.tok_p50)} p95=${fmt_commas(s.tok_p95)} min=${fmt_commas(s.tok_min)} max=${fmt_commas(s.tok_max)}\n")?
         std.sys.Stdio.write_out("  5h api usd:  ${fmt_dollars_x10000(s.usd_x10000)}\n")?
         std.sys.Stdio.write_out("  latest life: calls=${fmt_commas(s.latest_calls)} tokens=${fmt_commas(s.latest_life_tokens)} api=${fmt_dollars_x10000(s.latest_life_usd_x10000)}\n")?
     } else if cmd == "daily" {
@@ -718,12 +728,6 @@ test "plans validator accepts valid rows and rejects bad dates or flags" {
 }
 
 test "insights module computes personal cache average and pool shares" {
-    assert classify_tool("Edit files") == "Write or edit"
-    assert classify_tool("Write files") == "Write or edit"
-    assert classify_tool("Read files") == "Read files"
-    assert classify_tool("Terminal") == "Terminal"
-    assert classify_tool("Search") == "Other"
-
     let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00\n2026-12-27,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00")
     let ins = compute_daily_insights(sample.view_of())
     assert ins.days == 2

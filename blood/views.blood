@@ -27,10 +27,6 @@ pub fn view_figure(value: str, label: str) -> str {
     "<div class=\"figure\"><b>${html_escape(value)}</b><span>${html_escape(label)}</span></div>"
 }
 
-pub fn view_figures2(v1: str, l1: str, v2: str, l2: str) -> str {
-    "<div class=\"figures\">${view_figure(v1, l1)}${view_figure(v2, l2)}</div>"
-}
-
 pub fn view_figures3(v1: str, l1: str, v2: str, l2: str, v3: str, l3: str) -> str {
     "<div class=\"figures\">${view_figure(v1, l1)}${view_figure(v2, l2)}${view_figure(v3, l3)}</div>"
 }

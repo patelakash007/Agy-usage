@@ -3,13 +3,6 @@ namespace agy_usage
 // Ported from daily.py & insights.py: tool categories, personal cache average,
 // pool split, and per-day / per-call averages (exact integer / fixed-point math).
 
-pub fn classify_tool(category: str) -> str {
-    if category == "Read files" { "Read files" }
-    else if category == "Terminal" { "Terminal" }
-    else if category == "Write or edit" || category == "Edit files" || category == "Write files" { "Write or edit" }
-    else { "Other" }
-}
-
 pub struct DailyInsights {
     pub days: u64
     pub calls_sum: u64

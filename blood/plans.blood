@@ -3,6 +3,7 @@ namespace agy_usage
 // Ported from daily.py: private plans.csv period validator.
 // Privacy rule: NEVER prints or exposes paid_inr amounts.
 
+@derive(Copy)
 pub struct PlanSummary {
     pub cycles: u64
     pub transitions: u64
