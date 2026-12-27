@@ -2,13 +2,19 @@ namespace agy_usage_wasm
 
 // Pure Blood WebAssembly (wasm32-unknown) pricing & stats engine for GitHub Pages.
 // All amounts use exact fixed-point integers ($0.0001 units) with zero float drift.
+//
+// Exported scalar WASM ABI (no linear-memory string marshaling required):
+//   wasm-ld flags: --export=agy_version_code --export=agy_cache_hit_x10 \
+//                  --export=agy_cost_x10000 --export=agy_cache_saved_x10000
 
 pub fn main() {}
 
+// () -> u32 (i32): 10000 => v1.0.0
 pub fn agy_version_code() -> u32 {
     10000
 }
 
+// (u64, u64) -> u64 (i64): half-up cache hit percentage scaled by 10
 pub fn agy_cache_hit_x10(fresh_in: u64, cache_read: u64) -> u64 {
     let total = fresh_in + cache_read
     if total == 0 {
@@ -17,12 +23,14 @@ pub fn agy_cache_hit_x10(fresh_in: u64, cache_read: u64) -> u64 {
     (cache_read * 1000 + total / 2) / total
 }
 
+// (u64, u64, u64, u64, u64, u64) -> u64 (i64): API cost in $0.0001 units
 pub fn agy_cost_x10000(fresh_in: u64, cache_read: u64, output: u64, fresh_m: u64, cache_m: u64, out_m: u64) -> u64 {
     let whole = (fresh_in / 1000) * fresh_m + (cache_read / 1000) * cache_m + (output / 1000) * out_m
     let rem = (fresh_in % 1000) * fresh_m + (cache_read % 1000) * cache_m + (output % 1000) * out_m
     (whole + rem / 1000 + 50) / 100
 }
 
+// (u64, u64, u64) -> u64 (i64): prompt-cache savings in $0.0001 units
 pub fn agy_cache_saved_x10000(cache_read: u64, fresh_m: u64, cache_m: u64) -> u64 {
     if fresh_m <= cache_m {
         return 0
