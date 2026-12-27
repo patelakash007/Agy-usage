@@ -1,51 +1,761 @@
 namespace agy_usage
 
 // Privacy-safe public exporters for GitHub Pages.
-// Ensures private payment lines and notes after `<!-- end quick status -->` never leak.
+// Enforces explicit per-file CSV column allowlists, zero-clone ASCII byte matching,
+// and fail-closed strict helpers for atomic snapshot staging.
+//
+// ---------------------------------------------------------------------------
+// PR 4 Atomic Shell-Staging Interface (for `blood/main.blood` & `agy-watch`)
+// ---------------------------------------------------------------------------
+// 1. `publish-export` in `blood/main.blood` calls the strict helpers:
+//      - `sanitize_public_csv_strict("history", h_str)`
+//      - `sanitize_public_csv_strict("daily", d_str)`
+//      - `sanitize_public_csv_strict("caps", c_str)`
+//      - `sanitize_public_findings_strict(f_str)`
+// 2. If ANY helper returns `!result.ok`, `publish-export` writes
+//    `"export error [${result.error_code}]: ${result.error_message}\n"` to stderr
+//    and aborts with a non-zero exit status before touching tracked files.
+// 3. `agy-watch`'s `publish` flow creates a temporary staging directory
+//    (e.g. `stage="$root/.publish-stage-$$"` with `trap 'rm -rf "$stage"' EXIT`),
+//    runs `"$bin" publish-export "$root" --stage-dir "$stage"` to write verified
+//    `index.html`, `examples/history.csv`, `examples/daily_history.csv`,
+//    `examples/cap_history.csv`, and `examples/FINDINGS.md` into `$stage`, and
+//    only after a zero exit status atomically moves (`mv`) each staged file into
+//    place before running `git add` / `git commit` / `git push`.
+// ---------------------------------------------------------------------------
 
-pub fn is_blocked_public_line(ln: str) -> bool {
-    let low = ascii_lower(ln)
-    low.contains("paid_inr") || low.contains("paid-inr") || low.contains("paid inr")
-        || low.contains("inr/usd") || low.contains("inr per usd")
-        || low.contains("usd_per_inr") || low.contains("usd-per-inr")
-        || low.contains("usd/inr") || low.contains("usd per inr")
-        || low.contains("total_paid") || low.contains("total paid")
-        || low.contains("paid_usd") || low.contains("paid-usd")
-        || low.contains("rupee") || low.contains("rs.") || low.contains("₹")
+// Move-only structured result for fail-closed export sanitization (no @derive(Copy)).
+pub struct ExportSanitizeResult {
+    pub ok: bool
+    pub content: str
+    pub error_code: str
+    pub error_message: str
+    pub dropped_columns: u64
+    pub dropped_rows: u64
 }
 
-pub fn sanitize_public_findings(text: str) -> str {
-    let marker = "<!-- end quick status -->"
-    let end_pos = (try text.find(marker)).ok() ?? 0
-    if end_pos == 0 {
+fn export_ok(content: str, dropped_columns: u64, dropped_rows: u64) -> ExportSanitizeResult {
+    ExportSanitizeResult {
+        ok: true,
+        content: content.clone(),
+        error_code: "",
+        error_message: "",
+        dropped_columns,
+        dropped_rows,
+    }
+}
+
+fn export_err(code: str, message: str) -> ExportSanitizeResult {
+    ExportSanitizeResult {
+        ok: false,
+        content: "",
+        error_code: code.clone(),
+        error_message: message.clone(),
+        dropped_columns: 0,
+        dropped_rows: 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Zero-clone single-pass ASCII case-insensitive byte matcher (16 blocked terms)
+// ---------------------------------------------------------------------------
+
+fn fold_ascii_byte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+fn match_ci_at(s: str, pos: u64, end: u64, needle: str) -> bool {
+    let nlen = needle.len()
+    if pos + nlen > end {
+        return false
+    }
+    let k: u64 = 0
+    while k < nlen {
+        if fold_ascii_byte(s.byte(pos + k)) != needle.byte(k) {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
+fn is_blocked_public_span(s: str, start: u64, end: u64) -> bool {
+    let i = start
+    while i < end {
+        let b = fold_ascii_byte(s.byte(i))
+        if b == 112 {
+            // 'p': paid_inr, paid-inr, paid inr, paid_usd, paid-usd
+            if match_ci_at(s, i, end, "paid_inr")
+                || match_ci_at(s, i, end, "paid-inr")
+                || match_ci_at(s, i, end, "paid inr")
+                || match_ci_at(s, i, end, "paid_usd")
+                || match_ci_at(s, i, end, "paid-usd") {
+                return true
+            }
+        } else if b == 105 {
+            // 'i': inr/usd, inr per usd
+            if match_ci_at(s, i, end, "inr/usd")
+                || match_ci_at(s, i, end, "inr per usd") {
+                return true
+            }
+        } else if b == 117 {
+            // 'u': usd_per_inr, usd-per-inr, usd/inr, usd per inr
+            if match_ci_at(s, i, end, "usd_per_inr")
+                || match_ci_at(s, i, end, "usd-per-inr")
+                || match_ci_at(s, i, end, "usd/inr")
+                || match_ci_at(s, i, end, "usd per inr") {
+                return true
+            }
+        } else if b == 116 {
+            // 't': total_paid, total paid
+            if match_ci_at(s, i, end, "total_paid")
+                || match_ci_at(s, i, end, "total paid") {
+                return true
+            }
+        } else if b == 114 {
+            // 'r': rupee, rs.
+            if match_ci_at(s, i, end, "rupee")
+                || match_ci_at(s, i, end, "rs.") {
+                return true
+            }
+        } else if b == 226 {
+            // 0xE2: UTF-8 lead byte for ₹ (0xE2 0x82 0xB9)
+            if i + 3 <= end && s.byte(i + 1) == 130 && s.byte(i + 2) == 185 {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn is_blocked_public_line(ln: str) -> bool {
+    is_blocked_public_span(ln, 0, ln.len())
+}
+
+// ---------------------------------------------------------------------------
+// Explicit per-file public CSV column allowlists (canonical order)
+// ---------------------------------------------------------------------------
+
+// 42 public columns matching examples/history.csv:L1
+fn history_allowlist() -> Vec<str> {
+    let cols = std.Vec.new<str>()
+    cols.push("timestamp_local")
+    cols.push("cli_version")
+    cols.push("gemini_5h_rem")
+    cols.push("gemini_weekly_rem")
+    cols.push("gemini_5h_reset")
+    cols.push("gemini_weekly_reset")
+    cols.push("3p_5h_rem")
+    cols.push("3p_weekly_rem")
+    cols.push("3p_5h_reset")
+    cols.push("3p_weekly_reset")
+    cols.push("lifetime_calls")
+    cols.push("lifetime_total_tokens")
+    cols.push("lifetime_fresh_in")
+    cols.push("lifetime_cache_read")
+    cols.push("lifetime_cache_hit_pct")
+    cols.push("lifetime_output")
+    cols.push("lifetime_thinking")
+    cols.push("lifetime_thinking_pct")
+    cols.push("lifetime_api_usd")
+    cols.push("lifetime_gemini_usd")
+    cols.push("lifetime_3p_usd")
+    cols.push("last_5h_tokens")
+    cols.push("last_5h_usd")
+    cols.push("last_7d_tokens")
+    cols.push("last_7d_usd")
+    cols.push("last_7d_cache_hit_pct")
+    cols.push("last_30d_tokens")
+    cols.push("last_30d_usd")
+    cols.push("gemini_models")
+    cols.push("3p_models")
+    cols.push("rate_id")
+    cols.push("quality")
+    cols.push("source")
+    cols.push("alerts")
+    cols.push("model_ids")
+    cols.push("gemini_cache_usd")
+    cols.push("3p_cache_usd")
+    cols.push("gemini_discount_usd")
+    cols.push("3p_discount_usd")
+    cols.push("lifetime_unpriced")
+    cols.push("lifetime_gemini_unpriced")
+    cols.push("lifetime_3p_unpriced")
+    cols
+}
+
+// 15 public columns matching examples/daily_history.csv:L1
+fn daily_allowlist() -> Vec<str> {
+    let cols = std.Vec.new<str>()
+    cols.push("day")
+    cols.push("recorded")
+    cols.push("rate_id")
+    cols.push("calls")
+    cols.push("fresh_in")
+    cols.push("cache_read")
+    cols.push("out")
+    cols.push("thinking")
+    cols.push("visible")
+    cols.push("total")
+    cols.push("cache_hit_pct")
+    cols.push("cost")
+    cols.push("gemini_cost")
+    cols.push("3p_cost")
+    cols.push("cache_saved")
+    cols
+}
+
+// 8 public columns matching examples/cap_history.csv:L1
+fn cap_allowlist() -> Vec<str> {
+    let cols = std.Vec.new<str>()
+    cols.push("start")
+    cols.push("end")
+    cols.push("pool")
+    cols.push("rate_id")
+    cols.push("spend_usd")
+    cols.push("ratio")
+    cols.push("cap_5h")
+    cols.push("cap_weekly")
+    cols
+}
+
+fn allowlist_for_kind(kind: str) -> Vec<str> {
+    if kind == "history" || kind == "history.csv" {
+        history_allowlist()
+    } else if kind == "daily" || kind == "daily_history" || kind == "daily_history.csv" {
+        daily_allowlist()
+    } else if kind == "caps" || kind == "cap" || kind == "cap_history" || kind == "cap_history.csv" {
+        cap_allowlist()
+    } else {
+        std.Vec.new<str>()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Quote-aware, trailing-newline-safe CSV header & row projection helpers
+// ---------------------------------------------------------------------------
+
+fn trim_header_start(s: str, start: u64, end: u64) -> u64 {
+    let p = start
+    while p < end && (s.byte(p) == 32 || s.byte(p) == 9 || s.byte(p) == 13 || s.byte(p) == 34) {
+        p = p + 1
+    }
+    p
+}
+
+fn trim_header_end(s: str, start: u64, end: u64) -> u64 {
+    let e = end
+    while e > start && (s.byte(e - 1) == 32 || s.byte(e - 1) == 9 || s.byte(e - 1) == 13 || s.byte(e - 1) == 34) {
+        e = e - 1
+    }
+    e
+}
+
+fn span_eq_str(s: str, start: u64, end: u64, lit: str) -> bool {
+    let llen = lit.len()
+    if end - start != llen {
+        return false
+    }
+    let k: u64 = 0
+    while k < llen {
+        if s.byte(start + k) != lit.byte(k) {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
+fn find_header_col(text: str, starts: Vec<u64>, ends: Vec<u64>, name: str) -> u64 {
+    let count = starts.len()
+    let i: u64 = 0
+    while i < count {
+        let s0 = trim_header_start(text, starts[i], ends[i])
+        let e0 = trim_header_end(text, s0, ends[i])
+        if span_eq_str(text, s0, e0, name) {
+            return i
+        }
+        i = i + 1
+    }
+    std.u64.MAX
+}
+
+fn count_schema_matches(text: str, starts: Vec<u64>, ends: Vec<u64>, allow: Vec<str>) -> u64 {
+    let matches: u64 = 0
+    let k: u64 = 0
+    while k < allow.len() {
+        if find_header_col(text, starts, ends, allow[k]) != std.u64.MAX {
+            matches = matches + 1
+        }
+        k = k + 1
+    }
+    matches
+}
+
+fn infer_public_csv_kind(text: str) -> str {
+    let n = text.len()
+    if n == 0 {
         return ""
+    }
+    let i: u64 = 0
+    if n >= 3 && text.byte(0) == 239 && text.byte(1) == 187 && text.byte(2) == 191 {
+        i = 3
+    }
+    let h_starts = std.Vec.new<u64>()
+    let h_ends = std.Vec.new<u64>()
+    let fstart = i
+    let in_quote = false
+    let done = false
+    while i <= n && !done {
+        let at_end = i == n
+        let b: u8 = if at_end { 10 } else { text.byte(i) }
+        if !at_end && in_quote {
+            if b == 34 {
+                if i + 1 < n && text.byte(i + 1) == 34 {
+                    i = i + 2
+                } else {
+                    in_quote = false
+                    i = i + 1
+                }
+            } else {
+                i = i + 1
+            }
+        } else if !at_end && b == 34 {
+            in_quote = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && text.byte(fend - 1) == 13 {
+                fend = fend - 1
+            }
+            h_starts.push(fstart)
+            h_ends.push(fend)
+            if b == 10 {
+                done = true
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            i = i + 1
+        }
+    }
+    if in_quote {
+        return ""
+    }
+    let hm = count_schema_matches(text, h_starts, h_ends, history_allowlist())
+    let dm = count_schema_matches(text, h_starts, h_ends, daily_allowlist())
+    let cm = count_schema_matches(text, h_starts, h_ends, cap_allowlist())
+    if hm == 0 && dm == 0 && cm == 0 {
+        return ""
+    }
+    if hm >= dm && hm >= cm {
+        "history"
+    } else if dm >= hm && dm >= cm {
+        "daily"
+    } else {
+        "caps"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Public CSV sanitizers (strict + backward-compatible)
+// ---------------------------------------------------------------------------
+
+pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult {
+    let n = text.len()
+    if n == 0 {
+        return export_err("empty_input", "CSV input is empty.")
+    }
+    let allow = allowlist_for_kind(kind)
+    if allow.len() == 0 {
+        return export_err("unknown_schema", "Unknown public CSV kind (expected history, daily, or caps).")
+    }
+
+    // Parse header line (quote-aware, stripping optional UTF-8 BOM and CRLF).
+    let i: u64 = 0
+    if n >= 3 && text.byte(0) == 239 && text.byte(1) == 187 && text.byte(2) == 191 {
+        i = 3
+    }
+    let h_starts = std.Vec.new<u64>()
+    let h_ends = std.Vec.new<u64>()
+    let fstart = i
+    let in_quote = false
+    let has_header_content = false
+    let header_done = false
+
+    while i <= n && !header_done {
+        let at_end = i == n
+        let b: u8 = if at_end { 10 } else { text.byte(i) }
+        if !at_end && in_quote {
+            if b == 34 {
+                if i + 1 < n && text.byte(i + 1) == 34 {
+                    i = i + 2
+                } else {
+                    in_quote = false
+                    i = i + 1
+                }
+            } else {
+                i = i + 1
+            }
+        } else if !at_end && b == 34 {
+            in_quote = true
+            has_header_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && text.byte(fend - 1) == 13 {
+                fend = fend - 1
+            }
+            h_starts.push(fstart)
+            h_ends.push(fend)
+            if b == 10 {
+                header_done = true
+            } else {
+                has_header_content = true
+            }
+            i = i + 1
+            fstart = i
+        } else {
+            if b != 13 && b != 32 && b != 9 {
+                has_header_content = true
+            }
+            i = i + 1
+        }
+    }
+
+    if !has_header_content {
+        return export_err("empty_input", "CSV header is empty.")
+    }
+    if in_quote {
+        return export_err("invalid_header", "CSV header has an unclosed quote.")
+    }
+
+    // Build canonical projection plan from allowlist.
+    let proj_cols = std.Vec.new<u64>()
+    let proj_names = std.Vec.new<str>()
+    let k: u64 = 0
+    while k < allow.len() {
+        let src_idx = find_header_col(text, h_starts, h_ends, allow[k])
+        if src_idx != std.u64.MAX {
+            proj_cols.push(src_idx)
+            proj_names.push(allow[k])
+        }
+        k = k + 1
+    }
+
+    let kept_count = proj_cols.len()
+    if kept_count == 0 {
+        return export_err("invalid_header", "CSV header contains no allowlisted columns for the requested schema.")
+    }
+    let dropped_columns = h_starts.len() - kept_count
+
+    // Check if the input already matches canonical column order with no dropped columns.
+    let canonical_identity = dropped_columns == 0
+    if canonical_identity {
+        let p: u64 = 0
+        while p < kept_count {
+            if proj_cols[p] != p {
+                canonical_identity = false
+            }
+            p = p + 1
+        }
+    }
+
+    // Emit canonical allowlisted header.
+    let out = ""
+    let h_idx: u64 = 0
+    while h_idx < kept_count {
+        if h_idx > 0 {
+            out.push(",")
+        }
+        out.push(proj_names[h_idx])
+        h_idx = h_idx + 1
+    }
+    out.push("\n")
+
+    // Project each non-empty data row (quote-aware, trailing-newline safe).
+    let dropped_rows: u64 = 0
+    let r_starts = std.Vec.new<u64>()
+    let r_ends = std.Vec.new<u64>()
+    let row_start = i
+    fstart = i
+    in_quote = false
+    let has_content = false
+
+    while i <= n {
+        let at_end = i == n
+        let b: u8 = if at_end { 10 } else { text.byte(i) }
+        if !at_end && in_quote {
+            if b == 34 {
+                if i + 1 < n && text.byte(i + 1) == 34 {
+                    i = i + 2
+                } else {
+                    in_quote = false
+                    i = i + 1
+                }
+            } else {
+                i = i + 1
+            }
+        } else if !at_end && b == 34 {
+            in_quote = true
+            has_content = true
+            i = i + 1
+        } else if b == 44 || b == 10 {
+            let fend = i
+            if fend > fstart && text.byte(fend - 1) == 13 {
+                fend = fend - 1
+            }
+            r_starts.push(fstart)
+            r_ends.push(fend)
+            if b == 10 {
+                if has_content {
+                    let row_end = i
+                    if row_end > row_start && text.byte(row_end - 1) == 13 {
+                        row_end = row_end - 1
+                    }
+                    let field_count = r_starts.len()
+                    if canonical_identity && field_count == kept_count {
+                        if is_blocked_public_span(text, row_start, row_end) {
+                            dropped_rows = dropped_rows + 1
+                        } else {
+                            out.push(text[row_start..row_end].clone())
+                            out.push("\n")
+                        }
+                    } else {
+                        let blocked = false
+                        let p: u64 = 0
+                        while p < kept_count && !blocked {
+                            let src = proj_cols[p]
+                            if src < field_count {
+                                if is_blocked_public_span(text, r_starts[src], r_ends[src]) {
+                                    blocked = true
+                                }
+                            }
+                            p = p + 1
+                        }
+                        if blocked {
+                            dropped_rows = dropped_rows + 1
+                        } else {
+                            let c: u64 = 0
+                            while c < kept_count {
+                                if c > 0 {
+                                    out.push(",")
+                                }
+                                let src = proj_cols[c]
+                                if src < field_count {
+                                    let fs = r_starts[src]
+                                    let fe = r_ends[src]
+                                    if fe > fs {
+                                        out.push(text[fs..fe].clone())
+                                    }
+                                }
+                                c = c + 1
+                            }
+                            out.push("\n")
+                        }
+                    }
+                }
+                r_starts.clear()
+                r_ends.clear()
+                has_content = false
+                in_quote = false
+                i = i + 1
+                fstart = i
+                row_start = i
+            } else {
+                has_content = true
+                i = i + 1
+                fstart = i
+            }
+        } else {
+            if b != 13 && b != 32 && b != 9 {
+                has_content = true
+            }
+            i = i + 1
+        }
+    }
+
+    export_ok(out, dropped_columns, dropped_rows)
+}
+
+// Backward-compatible CSV sanitizer: infers the allowlist schema from header columns.
+pub fn sanitize_public_csv(text: str) -> str {
+    let kind = infer_public_csv_kind(text)
+    if kind.len() == 0 {
+        return ""
+    }
+    let res = sanitize_public_csv_strict(kind, text)
+    if res.ok { res.content } else { "" }
+}
+
+// ---------------------------------------------------------------------------
+// Public FINDINGS.md sanitizers (strict + backward-compatible)
+// ---------------------------------------------------------------------------
+
+pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
+    if text.len() == 0 {
+        return export_err("empty_input", "FINDINGS.md input is empty.")
+    }
+    let marker = "<!-- end quick status -->"
+    let end_pos = (try text.find(marker)).ok() ?? std.u64.MAX
+    if end_pos == std.u64.MAX {
+        return export_err("missing_marker", "Missing <!-- end quick status --> privacy marker in FINDINGS.md.")
+    }
+    if end_pos == 0 {
+        return export_err("empty_quick_status", "Quick status section before <!-- end quick status --> is empty.")
     }
     let head = text[0..end_pos].clone()
     let clean = head.replace("(README.md)", "(../README.md)").replace("(report.html)", "(../index.html)")
     let lines = clean.split("\n")
     let out = ""
+    let dropped_rows: u64 = 0
+    let has_non_blank = false
     let i: u64 = 0
     while i < lines.len() {
         let ln = lines[i]
-        if !is_blocked_public_line(ln) {
+        if is_blocked_public_line(ln) {
+            dropped_rows = dropped_rows + 1
+        } else {
+            if ln.trim().len() > 0 {
+                has_non_blank = true
+            }
             out.push("${ln}\n")
         }
         i = i + 1
     }
-    out
+    if !has_non_blank {
+        return export_err("empty_quick_status", "No publishable lines remain before <!-- end quick status -->.")
+    }
+    export_ok(out, 0, dropped_rows)
 }
 
-// Keep only safe aggregate CSV rows; reject any line mentioning private payment keys.
-pub fn sanitize_public_csv(text: str) -> str {
-    let lines = text.split("\n")
-    let out = ""
-    let i: u64 = 0
-    while i < lines.len() {
-        let ln = lines[i]
-        if ln.len() > 0 && !is_blocked_public_line(ln) {
-            out.push("${ln}\n")
-        }
-        i = i + 1
-    }
-    out
+pub fn sanitize_public_findings(text: str) -> str {
+    let res = sanitize_public_findings_strict(text)
+    if res.ok { res.content } else { "" }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests (pure byte/string inputs for `blood test --engine vm`)
+// ---------------------------------------------------------------------------
+
+test "is_blocked_public_line matches all 16 blocked terms case-insensitively" {
+    assert is_blocked_public_line("PAID_INR=1999")
+    assert is_blocked_public_line("flag --Paid-Inr 500")
+    assert is_blocked_public_line("amount paid INR today")
+    assert is_blocked_public_line("rate INR/USD=84")
+    assert is_blocked_public_line("Inr Per Usd estimate")
+    assert is_blocked_public_line("USD_PER_INR=0.012")
+    assert is_blocked_public_line("Usd-Per-Inr=0.012")
+    assert is_blocked_public_line("fx USD/inr")
+    assert is_blocked_public_line("Usd Per Inr rate")
+    assert is_blocked_public_line("TOTAL_PAID: 4200")
+    assert is_blocked_public_line("Total Paid this year")
+    assert is_blocked_public_line("PAID_USD=20")
+    assert is_blocked_public_line("Paid-Usd=20")
+    assert is_blocked_public_line("cost in RuPeE")
+    assert is_blocked_public_line("Rs. 1500")
+    assert is_blocked_public_line("Plan cost: ₹1999")
+    assert is_blocked_public_line("₹")
+
+    // Safe lines and near-end-of-line boundary checks
+    assert !is_blocked_public_line("")
+    assert !is_blocked_public_line("p")
+    assert !is_blocked_public_line("pa")
+    assert !is_blocked_public_line("rs")
+    assert !is_blocked_public_line("2026-12-27,10,1.00,Gemini 4 Neon · → $12.50")
+    assert !is_blocked_public_line("timestamp_local,cli_version,lifetime_api_usd")
+}
+
+test "sanitize_public_csv_strict enforces history, daily, and cap allowlists" {
+    let h_hdr = "timestamp_local,cli_version,gemini_5h_rem,gemini_weekly_rem,gemini_5h_reset,gemini_weekly_reset,3p_5h_rem,3p_weekly_rem,3p_5h_reset,3p_weekly_reset,lifetime_calls,lifetime_total_tokens,lifetime_fresh_in,lifetime_cache_read,lifetime_cache_hit_pct,lifetime_output,lifetime_thinking,lifetime_thinking_pct,lifetime_api_usd,lifetime_gemini_usd,lifetime_3p_usd,last_5h_tokens,last_5h_usd,last_7d_tokens,last_7d_usd,last_7d_cache_hit_pct,last_30d_tokens,last_30d_usd,gemini_models,3p_models,rate_id,quality,source,alerts,model_ids,gemini_cache_usd,3p_cache_usd,gemini_discount_usd,3p_discount_usd,lifetime_unpriced,lifetime_gemini_unpriced,lifetime_3p_unpriced"
+    let h_row = "2026-12-12 17:08:51,1.5.30,0.85,0.25,2026-12-12T13:37:43Z,2026-12-12T21:51:35Z,1.0,0.82,,,4192,302853928,27786529,270021036,90.67,5046363,2041307,40.45,180.7383,,,6486182,4.2811,163026254,95.4507,,302853928,180.7383,\"Models: Gemini 4 Neon, Gemini 4 Carbon\",\"Models: Claude Opus 5.5, Claude Sonnet 5.5\",,,,,,,,,,,,"
+    let h_res = sanitize_public_csv_strict("history", "${h_hdr}\n${h_row}")
+    assert h_res.ok
+    assert h_res.dropped_columns == 0
+    assert h_res.dropped_rows == 0
+    assert h_res.content == "${h_hdr}\n${h_row}\n"
+
+    let d_hdr = "day,recorded,rate_id,calls,fresh_in,cache_read,out,thinking,visible,total,cache_hit_pct,cost,gemini_cost,3p_cost,cache_saved"
+    let d_row = "2026-11-27,2026-12-12 19:12:00,r1,207,1288028,5885031,204310,90879,113431,7377369,82.04,7.42,7.30,0.12,15.88"
+    let d_res = sanitize_public_csv_strict("daily", "${d_hdr}\n${d_row}\n")
+    assert d_res.ok
+    assert d_res.dropped_columns == 0
+    assert d_res.dropped_rows == 0
+    assert d_res.content == "${d_hdr}\n${d_row}\n"
+
+    let c_hdr = "start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly"
+    let c_row = "2026-12-12 18:49:48,2026-12-12 18:52:20,gemini,legacy,0.4123,4.0,29.9994,119.9973"
+    let c_res = sanitize_public_csv_strict("caps", "${c_hdr}\n${c_row}")
+    assert c_res.ok
+    assert c_res.dropped_columns == 0
+    assert c_res.dropped_rows == 0
+    assert c_res.content == "${c_hdr}\n${c_row}\n"
+}
+
+test "csv projector strips unknown private columns, handles quoted commas, and missing trailing newline" {
+    let raw = "cost,billing_note,day,email_hash,calls\r\n1.25,\"secret, ₹500\",2026-12-26,abc123,10\r\n2.50,\"note, private\",2026-12-27,def456,20"
+    let res = sanitize_public_csv_strict("daily", raw)
+    assert res.ok
+    assert res.dropped_columns == 2
+    assert res.dropped_rows == 0
+    assert res.content == "day,calls,cost\n2026-12-26,10,1.25\n2026-12-27,20,2.50\n"
+    assert !res.content.contains("billing_note")
+    assert !res.content.contains("email_hash")
+    assert !res.content.contains("secret")
+
+    // Backward-compatible sanitize_public_csv infers schema and drops private columns too.
+    let compat = sanitize_public_csv(raw)
+    assert compat == "day,calls,cost\n2026-12-26,10,1.25\n2026-12-27,20,2.50\n"
+
+    // Quoted commas inside allowlisted columns are preserved.
+    let h_raw = "timestamp_local,billing_note,gemini_models\n2026-12-27 10:00:00,private,\"Gemini 4 Neon, Gemini 4 Carbon\"\n2026-12-27 11:00:00,private,\"Paid-Inr 500\""
+    let h_res = sanitize_public_csv_strict("history", h_raw)
+    assert h_res.ok
+    assert h_res.dropped_columns == 1
+    assert h_res.dropped_rows == 1
+    assert h_res.content == "timestamp_local,gemini_models\n2026-12-27 10:00:00,\"Gemini 4 Neon, Gemini 4 Carbon\"\n"
+}
+
+test "sanitize_public_csv_strict returns structured error codes on invalid inputs" {
+    let empty_res = sanitize_public_csv_strict("daily", "")
+    assert !empty_res.ok
+    assert empty_res.error_code == "empty_input"
+
+    let kind_res = sanitize_public_csv_strict("plans", "start,end,paid_inr\n2026-11-01,2026-12-01,1000\n")
+    assert !kind_res.ok
+    assert kind_res.error_code == "unknown_schema"
+
+    let hdr_res = sanitize_public_csv_strict("daily", "billing_note,email_hash\nsecret,hash\n")
+    assert !hdr_res.ok
+    assert hdr_res.error_code == "invalid_header"
+
+    let quote_res = sanitize_public_csv_strict("daily", "\"day,calls\n2026-12-27,10\n")
+    assert !quote_res.ok
+    assert quote_res.error_code == "invalid_header"
+}
+
+test "sanitize_public_findings_strict validates marker and returns structured errors" {
+    let empty_res = sanitize_public_findings_strict("")
+    assert !empty_res.ok
+    assert empty_res.error_code == "empty_input"
+
+    let missing_res = sanitize_public_findings_strict("# Usage\nNo marker here\n")
+    assert !missing_res.ok
+    assert missing_res.error_code == "missing_marker"
+    assert sanitize_public_findings("# Usage\nNo marker here\n") == ""
+
+    let empty_head = sanitize_public_findings_strict("<!-- end quick status -->\nprivate tail")
+    assert !empty_head.ok
+    assert empty_head.error_code == "empty_quick_status"
+
+    let valid_md = "See (README.md) and (report.html)\nPaid ₹1999\nCalls: 42\n<!-- end quick status -->\nPrivate notes"
+    let ok_res = sanitize_public_findings_strict(valid_md)
+    assert ok_res.ok
+    assert ok_res.dropped_rows == 1
+    assert ok_res.content.contains("(../README.md)")
+    assert ok_res.content.contains("(../index.html)")
+    assert ok_res.content.contains("Calls: 42")
+    assert !ok_res.content.contains("₹")
+    assert !ok_res.content.contains("Private notes")
 }
