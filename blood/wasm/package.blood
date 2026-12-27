@@ -1,5 +1,0 @@
-Package {
-    name: "agy_usage_wasm"
-    version: "1.0.0"
-    entry: "agy_usage_wasm.main"
-}

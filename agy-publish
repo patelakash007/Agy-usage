@@ -1,0 +1,63 @@
+#!/usr/bin/env sh
+set -eu
+
+# Single command for Agy-usage:
+# Checks live quota, scans metadata only, runs exact math, builds index.html,
+# sanitizes examples/, commits on main, and pushes to GitHub Pages.
+
+# Follow symlink so ~/.local/bin/agy-publish resolves to the real repo directory
+src="$0"
+while [ -L "$src" ]; do
+  dir="$(CDPATH='' cd -- "$(dirname -- "$src")" && pwd)"
+  target="$(readlink "$src")"
+  case "$target" in
+    /*) src="$target" ;;
+    *) src="$dir/$target" ;;
+  esac
+done
+root="$(CDPATH='' cd -- "$(dirname -- "$src")" && pwd)"
+bin="$root/blood/agy_usage"
+
+if [ ! -x "$bin" ]; then
+  echo "Missing compiled app at $bin." >&2
+  echo "Build with: cd \"$root/blood\" && blood-android-arm64 build --release --target android-arm64 -o agy_usage" >&2
+  exit 1
+fi
+
+branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+if [ "$branch" != "main" ]; then
+  echo "agy-publish only runs on the main branch (currently on '${branch:-unknown}')." >&2
+  exit 1
+fi
+
+AGY_NOW="$(date '+%Y-%m-%d %H:%M:%S')"
+export AGY_NOW
+
+stage_dir="$(mktemp -d "$root/.publish-staging.XXXXXX")"
+cleanup_stage() {
+  rm -rf "$stage_dir"
+}
+trap cleanup_stage EXIT INT TERM
+mkdir -p "$stage_dir/examples"
+
+"$bin" "$root" "$stage_dir"
+
+mv "$stage_dir/index.html" "$root/index.html"
+for f in history.csv daily_history.csv cap_history.csv FINDINGS.md; do
+  if [ -f "$stage_dir/examples/$f" ]; then
+    mv "$stage_dir/examples/$f" "$root/examples/$f"
+  fi
+done
+rm -rf "$stage_dir"
+trap - EXIT INT TERM
+
+git -C "$root" add -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md
+if git -C "$root" diff --cached --quiet -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md; then
+  echo "Dashboard is already up to date."
+  exit 0
+fi
+
+stamp="$(date '+%Y-%m-%d %H:%M')"
+git -C "$root" commit --only -m "Update dashboard ($stamp)" -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md
+git -C "$root" push origin main
+echo "Published! GitHub Pages will update shortly."

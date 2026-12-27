@@ -157,7 +157,7 @@ pub fn view_zero_bar(label: str) -> str {
 }
 
 pub fn view_empty_state() -> str {
-    "<div class=\"card empty-banner\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>./agy-watch refresh</code> after using Antigravity CLI to record your first usage snapshot and populate this dashboard.</p><p>Your quota bars, daily chart, 7-day trend, and cache savings will appear here automatically.</p></div>"
+    "<div class=\"card empty-banner\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your first usage snapshot and populate this dashboard.</p><p>Your quota bars, daily chart, 7-day trend, and cache savings will appear here automatically.</p></div>"
 }
 
 fn dashboard_css() -> str {
@@ -365,74 +365,36 @@ pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSu
     dashboard_shell("${c_hero}${c_quota}${c_chart}${c_bridge}${c_cache_mix}${c_caps}${c_5h}")
 }
 
-pub fn render_mobile_dashboard(s: HistorySummary, d: DailySummary, c: CapSummary, daily_chart: str) -> str {
-    let gem_share = if d.cost_x10000 > 0 {
-        (d.gemini_cost_x10000 * 100 + d.cost_x10000 / 2) / d.cost_x10000
-    } else {
-        0
+
+pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> str {
+    let total = rows.len()
+    if total == 0 {
+        return view_note("No daily history recorded yet.")
     }
-    let tp_share = if d.cost_x10000 > 0 {
-        if gem_share >= 100 { 0 } else { 100 - gem_share }
-    } else {
-        0
+    let start_idx = if max_days > 0 && total > max_days { total - max_days } else { 0 }
+
+    let peak: u64 = 0
+    let j = start_idx
+    while j < total {
+        if rows[j].cost_x10000 > peak { peak = rows[j].cost_x10000 }
+        j = j + 1
     }
-    let a = DashboardAnalytics {
-        has_live_quota: false,
-        updated_label: "",
-        gem_5h_rem_x10: 0,
-        gem_wk_rem_x10: 0,
-        gem_5h_reset: "",
-        gem_wk_reset: "",
-        tp_5h_rem_x10: 0,
-        tp_wk_rem_x10: 0,
-        tp_5h_reset: "",
-        tp_wk_reset: "",
-        resets: ResetSummary {
-            snapshots: 0,
-            gemini_refills: 0,
-            third_party_refills: 0,
-            gemini_5h_avg_cap_x10000: 0,
-            gemini_wk_avg_cap_x10000: 0,
-        },
-        bridge: PeriodBridge {
-            prior_days: 0,
-            recent_days: 0,
-            prior_calls: 0,
-            recent_calls: 0,
-            prior_tokens: 0,
-            recent_tokens: 0,
-            prior_cost_x10000: 0,
-            recent_cost_x10000: 0,
-            prior_cache_hit_x10: 0,
-            recent_cache_hit_x10: 0,
-            delta_cost_neg: false,
-            delta_cost_abs_x10000: 0,
-        },
-        insights: DailyInsights {
-            days: d.days,
-            calls_sum: d.calls_sum,
-            cache_saved_x10000: d.cache_saved_x10000,
-            overall_cache_hit_x10: 0,
-            avg_calls_per_day: if d.days > 0 { (d.calls_sum + d.days / 2) / d.days } else { 0 },
-            avg_tokens_per_call: if d.calls_sum > 0 { (d.total_tokens + d.calls_sum / 2) / d.calls_sum } else { 0 },
-            avg_cost_per_day_x10000: if d.days > 0 { (d.cost_x10000 + d.days / 2) / d.days } else { 0 },
-            gemini_share_pct: gem_share,
-            third_party_share_pct: tp_share,
-        },
-        daily_chart: daily_chart.clone(),
-        chart_range_label: "",
-        chart_7d_x10000: 0,
-        chart_14d_x10000: 0,
-        chart_14d_avg_x10000: 0,
-        chart_30d_x10000: 0,
-        latest_5h_tokens: 0,
-        latest_5h_usd_x10000: 0,
-        usd_5h_p50_x10000: 0,
-        usd_5h_p95_x10000: 0,
-        usd_5h_peak_x10000: 0,
-        model_breakdown_html: "",
+
+    let out = ""
+    let k = start_idx
+    while k < total {
+        let cost = rows[k].cost_x10000
+        let pct = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
+        let dlabel = rows[k].day.clone()
+        let short_day = if dlabel.len() >= 10 { dlabel[5..10].clone() } else { dlabel }
+        if cost == 0 {
+            out.push(view_zero_bar(short_day))
+        } else {
+            out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#2563eb"))
+        }
+        k = k + 1
     }
-    render_mobile_dashboard_full(s, d, c, a)
+    out
 }
 
 test "fmt_compact_u64 formats small, K, M, and B values with half-up rounding" {
@@ -448,9 +410,10 @@ test "fmt_compact_u64 formats small, K, M, and B values with half-up rounding" {
 
 test "render_mobile_dashboard shows empty-state recovery banner when no data recorded" {
     let s = HistorySummary {
-        rows: 0, days: 0, versions: 0, tok_sum: 0, tok_min: 0, tok_max: 0,
-        tok_avg: 0, tok_p50: 0, tok_p95: 0, usd_x10000: 0,
+        rows: 0, days: 0, tok_max: 0, tok_p50: 0, tok_p95: 0,
         latest_calls: 0, latest_life_tokens: 0, latest_life_usd_x10000: 0,
+        latest_5h_tokens: 0, latest_5h_usd_x10000: 0,
+        usd_5h_p50_x10000: 0, usd_5h_p95_x10000: 0, usd_5h_peak_x10000: 0,
     }
     let d = DailySummary {
         days: 0, calls_sum: 0, total_tokens: 0, cost_x10000: 0,
@@ -460,17 +423,30 @@ test "render_mobile_dashboard shows empty-state recovery banner when no data rec
         windows: 0, gemini_windows: 0, third_party_windows: 0,
         gemini_spend_x10000: 0, third_party_spend_x10000: 0,
     }
-    let html = render_mobile_dashboard(s, d, c, "")
+    let a = DashboardAnalytics {
+        has_live_quota: false, updated_label: "",
+        gem_5h_rem_x10: 0, gem_wk_rem_x10: 0, gem_5h_reset: "", gem_wk_reset: "",
+        tp_5h_rem_x10: 0, tp_wk_rem_x10: 0, tp_5h_reset: "", tp_wk_reset: "",
+        resets: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
+        bridge: PeriodBridge { prior_days: 0, recent_days: 0, prior_calls: 0, recent_calls: 0, prior_tokens: 0, recent_tokens: 0, prior_cost_x10000: 0, recent_cost_x10000: 0, prior_cache_hit_x10: 0, recent_cache_hit_x10: 0, delta_cost_neg: false, delta_cost_abs_x10000: 0 },
+        insights: DailyInsights { days: 0, calls_sum: 0, cache_saved_x10000: 0, overall_cache_hit_x10: 0, avg_calls_per_day: 0, avg_tokens_per_call: 0, avg_cost_per_day_x10000: 0, gemini_share_pct: 0, third_party_share_pct: 0 },
+        daily_chart: "", chart_range_label: "", chart_7d_x10000: 0, chart_14d_x10000: 0, chart_14d_avg_x10000: 0, chart_30d_x10000: 0,
+        latest_5h_tokens: 0, latest_5h_usd_x10000: 0, usd_5h_p50_x10000: 0, usd_5h_p95_x10000: 0, usd_5h_peak_x10000: 0,
+        model_breakdown_html: "",
+    }
+    let html = render_mobile_dashboard_full(s, d, c, a)
     assert html.contains("No usage recorded yet")
-    assert html.contains("agy-watch refresh")
+    assert html.contains("agy-publish")
     assert !html.contains("Lifetime Overview")
 }
 
 test "render_mobile_dashboard_full renders unified cards without jargon or overlapping 5h sum" {
     let s = HistorySummary {
-        rows: 105, days: 15, versions: 3, tok_sum: 3287434080, tok_min: 236178, tok_max: 100032027,
-        tok_avg: 31308896, tok_p50: 25861801, tok_p95: 82655739, usd_x10000: 10162100,
+        rows: 105, days: 15, tok_max: 100032027,
+        tok_p50: 25861801, tok_p95: 82655739,
         latest_calls: 8557, latest_life_tokens: 919253260, latest_life_usd_x10000: 3772548,
+        latest_5h_tokens: 30000000, latest_5h_usd_x10000: 100000,
+        usd_5h_p50_x10000: 90000, usd_5h_p95_x10000: 250000, usd_5h_peak_x10000: 400000,
     }
     let d = DailySummary {
         days: 31, calls_sum: 8557, total_tokens: 919253260, cost_x10000: 3772548,

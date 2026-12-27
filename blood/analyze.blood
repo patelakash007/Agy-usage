@@ -1,0 +1,625 @@
+namespace agy_usage
+
+// Behind-the-scenes exact fixed-point integer analytics over parsed CSV tables.
+// Single source of truth: no duplicate CSV loops, no float rounding drift.
+
+// ---------------------------------------------------------------------------
+// Percentages, medians, percentiles
+// ---------------------------------------------------------------------------
+
+// Returns cache hit percentage scaled by 10 (e.g. 907 -> 90.7%).
+pub fn cache_hit_pct_x10(fresh_in: u64, cache_read: u64) -> u64 {
+    let total = fresh_in + cache_read
+    if total == 0 {
+        return 0
+    }
+    (cache_read * 1000 + total / 2) / total
+}
+
+pub fn fmt_pct_x10(v: u64) -> str {
+    let whole = v / 10
+    let frac = v % 10
+    "${whole}.${frac}%"
+}
+
+// Non-mutating exact integer median.
+pub fn median_u64(vals: Vec<u64>) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    let s = vals.clone()
+    s.sort()
+    let mid = n / 2
+    if n % 2 == 1 {
+        s[mid]
+    } else {
+        (s[mid - 1] + s[mid]) / 2
+    }
+}
+
+pub fn percentile_u64(vals: Vec<u64>, pct: u64) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    let s = vals.clone()
+    s.sort()
+    let idx = (n * pct) / 100
+    if idx >= n { s[n - 1] } else { s[idx] }
+}
+
+// ---------------------------------------------------------------------------
+// Summaries (computed directly from csv.blood row vectors)
+// ---------------------------------------------------------------------------
+
+pub struct HistorySummary {
+    pub rows: u64
+    pub days: u64
+    pub tok_max: u64
+    pub tok_p50: u64
+    pub tok_p95: u64
+    pub latest_calls: u64
+    pub latest_life_tokens: u64
+    pub latest_life_usd_x10000: u64
+    pub latest_5h_tokens: u64
+    pub latest_5h_usd_x10000: u64
+    pub usd_5h_p50_x10000: u64
+    pub usd_5h_p95_x10000: u64
+    pub usd_5h_peak_x10000: u64
+}
+
+@derive(Copy)
+pub struct DailySummary {
+    pub days: u64
+    pub calls_sum: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub gemini_cost_x10000: u64
+    pub third_party_cost_x10000: u64
+    pub cache_saved_x10000: u64
+}
+
+@derive(Copy)
+pub struct CapSummary {
+    pub windows: u64
+    pub gemini_windows: u64
+    pub third_party_windows: u64
+    pub gemini_spend_x10000: u64
+    pub third_party_spend_x10000: u64
+}
+
+pub struct DailyInsights {
+    pub days: u64
+    pub calls_sum: u64
+    pub cache_saved_x10000: u64
+    pub overall_cache_hit_x10: u64
+    pub avg_calls_per_day: u64
+    pub avg_tokens_per_call: u64
+    pub avg_cost_per_day_x10000: u64
+    pub gemini_share_pct: u64
+    pub third_party_share_pct: u64
+}
+
+pub struct PeriodBridge {
+    pub prior_days: u64
+    pub recent_days: u64
+    pub prior_calls: u64
+    pub recent_calls: u64
+    pub prior_tokens: u64
+    pub recent_tokens: u64
+    pub prior_cost_x10000: u64
+    pub recent_cost_x10000: u64
+    pub prior_cache_hit_x10: u64
+    pub recent_cache_hit_x10: u64
+    pub delta_cost_neg: bool
+    pub delta_cost_abs_x10000: u64
+}
+
+@derive(Copy)
+pub struct ResetSummary {
+    pub snapshots: u64
+    pub gemini_refills: u64
+    pub third_party_refills: u64
+    pub gemini_5h_avg_cap_x10000: u64
+    pub gemini_wk_avg_cap_x10000: u64
+}
+
+pub struct ChartWindows {
+    pub range_label: str
+    pub total_7d_x10000: u64
+    pub total_14d_x10000: u64
+    pub avg_14d_x10000: u64
+    pub total_30d_x10000: u64
+}
+
+@derive(Copy)
+pub struct PlanSummary {
+    pub cycles: u64
+    pub valid: bool
+    pub invalid_rows: u64
+}
+
+fn day_key_str(s: str) -> u64 {
+    let bs = std.bytes.of_str(s)
+    let key: u64 = 0
+    let i: u64 = 0
+    let digits: u64 = 0
+    while i < bs.len() && digits < 8 {
+        let b = bs[i]
+        if b >= 48 && b <= 57 {
+            key = key * 10 + (b - 48).to_u64()
+            digits = digits + 1
+        }
+        i = i + 1
+    }
+    key
+}
+
+pub fn summarize_history_rows(rows: Vec<HistoryRow>) -> HistorySummary {
+    let days = std.Set.new<u64>()
+    let tok_vals = std.Vec.new<u64>()
+    let usd_vals = std.Vec.new<u64>()
+    let tok_max: u64 = 0
+    let usd_max: u64 = 0
+    let latest_calls: u64 = 0
+    let latest_life_tokens: u64 = 0
+    let latest_life_usd: u64 = 0
+    let latest_5h_tokens: u64 = 0
+    let latest_5h_usd: u64 = 0
+
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        days.insert(day_key_str(r.timestamp_local))
+        if r.has_last_5h_tokens {
+            tok_vals.push(r.last_5h_tokens)
+            if r.last_5h_tokens > tok_max { tok_max = r.last_5h_tokens }
+            latest_5h_tokens = r.last_5h_tokens
+        }
+        if r.has_last_5h_usd {
+            usd_vals.push(r.last_5h_usd_x10000)
+            if r.last_5h_usd_x10000 > usd_max { usd_max = r.last_5h_usd_x10000 }
+            latest_5h_usd = r.last_5h_usd_x10000
+        }
+        latest_calls = r.lifetime_calls
+        latest_life_tokens = r.lifetime_total_tokens
+        latest_life_usd = r.lifetime_api_usd_x10000
+        i = i + 1
+    }
+
+    HistorySummary {
+        rows: rows.len(),
+        days: days.len(),
+        tok_max,
+        tok_p50: median_u64(tok_vals),
+        tok_p95: percentile_u64(tok_vals, 95),
+        latest_calls,
+        latest_life_tokens,
+        latest_life_usd_x10000: latest_life_usd,
+        latest_5h_tokens,
+        latest_5h_usd_x10000: latest_5h_usd,
+        usd_5h_p50_x10000: median_u64(usd_vals),
+        usd_5h_p95_x10000: percentile_u64(usd_vals, 95),
+        usd_5h_peak_x10000: usd_max,
+    }
+}
+
+pub fn summarize_daily_rows(rows: Vec<DailyRow>) -> DailySummary {
+    let calls_sum: u64 = 0
+    let total_tokens: u64 = 0
+    let cost_sum: u64 = 0
+    let gem_sum: u64 = 0
+    let tp_sum: u64 = 0
+    let saved_sum: u64 = 0
+
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        calls_sum = calls_sum + r.calls
+        total_tokens = total_tokens + r.total_tokens
+        cost_sum = cost_sum + r.cost_x10000
+        gem_sum = gem_sum + r.gemini_cost_x10000
+        tp_sum = tp_sum + r.third_party_cost_x10000
+        saved_sum = saved_sum + r.cache_saved_x10000
+        i = i + 1
+    }
+
+    DailySummary {
+        days: rows.len(),
+        calls_sum,
+        total_tokens,
+        cost_x10000: cost_sum,
+        gemini_cost_x10000: gem_sum,
+        third_party_cost_x10000: tp_sum,
+        cache_saved_x10000: saved_sum,
+    }
+}
+
+pub fn summarize_cap_rows(rows: Vec<CapRow>) -> CapSummary {
+    let gem_w: u64 = 0
+    let tp_w: u64 = 0
+    let gem_s: u64 = 0
+    let tp_s: u64 = 0
+
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        if r.pool == "gemini" {
+            gem_w = gem_w + 1
+            gem_s = gem_s + r.spend_usd_x10000
+        } else if r.pool == "3p" {
+            tp_w = tp_w + 1
+            tp_s = tp_s + r.spend_usd_x10000
+        }
+        i = i + 1
+    }
+
+    CapSummary {
+        windows: rows.len(),
+        gemini_windows: gem_w,
+        third_party_windows: tp_w,
+        gemini_spend_x10000: gem_s,
+        third_party_spend_x10000: tp_s,
+    }
+}
+
+pub fn compute_daily_insights_from_rows(rows: Vec<DailyRow>) -> DailyInsights {
+    let days = rows.len()
+    let calls_sum: u64 = 0
+    let fresh_sum: u64 = 0
+    let cache_sum: u64 = 0
+    let total_tokens: u64 = 0
+    let cost_sum: u64 = 0
+    let gem_sum: u64 = 0
+    let saved_sum: u64 = 0
+
+    let i: u64 = 0
+    while i < days {
+        let r = rows[i]
+        calls_sum = calls_sum + r.calls
+        fresh_sum = fresh_sum + r.fresh_in
+        cache_sum = cache_sum + r.cache_read
+        total_tokens = total_tokens + r.total_tokens
+        cost_sum = cost_sum + r.cost_x10000
+        gem_sum = gem_sum + r.gemini_cost_x10000
+        saved_sum = saved_sum + r.cache_saved_x10000
+        i = i + 1
+    }
+
+    let overall_cache_hit_x10 = cache_hit_pct_x10(fresh_sum, cache_sum)
+    let avg_calls_per_day = if days > 0 { (calls_sum + days / 2) / days } else { 0 }
+    let avg_tokens_per_call = if calls_sum > 0 { (total_tokens + calls_sum / 2) / calls_sum } else { 0 }
+    let avg_cost_per_day_x10000 = if days > 0 { (cost_sum + days / 2) / days } else { 0 }
+    let gemini_share_pct = if cost_sum > 0 { (gem_sum * 100 + cost_sum / 2) / cost_sum } else { 0 }
+    let third_party_share_pct = if cost_sum > 0 {
+        if gemini_share_pct >= 100 { 0 } else { 100 - gemini_share_pct }
+    } else { 0 }
+
+    DailyInsights {
+        days,
+        calls_sum,
+        cache_saved_x10000: saved_sum,
+        overall_cache_hit_x10,
+        avg_calls_per_day,
+        avg_tokens_per_call,
+        avg_cost_per_day_x10000,
+        gemini_share_pct,
+        third_party_share_pct,
+    }
+}
+
+pub fn compute_weekly_bridge_from_rows(rows: Vec<DailyRow>) -> PeriodBridge {
+    let total = rows.len()
+    let recent_start = if total > 7 { total - 7 } else { 0 }
+    let prior_start = if recent_start > 7 { recent_start - 7 } else { 0 }
+
+    let p_calls: u64 = 0
+    let p_fresh: u64 = 0
+    let p_cache: u64 = 0
+    let p_toks: u64 = 0
+    let p_cost: u64 = 0
+    let k = prior_start
+    while k < recent_start {
+        let r = rows[k]
+        p_calls = p_calls + r.calls
+        p_fresh = p_fresh + r.fresh_in
+        p_cache = p_cache + r.cache_read
+        p_toks = p_toks + r.total_tokens
+        p_cost = p_cost + r.cost_x10000
+        k = k + 1
+    }
+
+    let r_calls: u64 = 0
+    let r_fresh: u64 = 0
+    let r_cache: u64 = 0
+    let r_toks: u64 = 0
+    let r_cost: u64 = 0
+    let m = recent_start
+    while m < total {
+        let r = rows[m]
+        r_calls = r_calls + r.calls
+        r_fresh = r_fresh + r.fresh_in
+        r_cache = r_cache + r.cache_read
+        r_toks = r_toks + r.total_tokens
+        r_cost = r_cost + r.cost_x10000
+        m = m + 1
+    }
+
+    let neg = r_cost < p_cost
+    let diff = if neg { p_cost - r_cost } else { r_cost - p_cost }
+
+    PeriodBridge {
+        prior_days: recent_start - prior_start,
+        recent_days: total - recent_start,
+        prior_calls: p_calls,
+        recent_calls: r_calls,
+        prior_tokens: p_toks,
+        recent_tokens: r_toks,
+        prior_cost_x10000: p_cost,
+        recent_cost_x10000: r_cost,
+        prior_cache_hit_x10: cache_hit_pct_x10(p_fresh, p_cache),
+        recent_cache_hit_x10: cache_hit_pct_x10(r_fresh, r_cache),
+        delta_cost_neg: neg,
+        delta_cost_abs_x10000: diff,
+    }
+}
+
+pub fn detect_bonus_resets_from_rows(hist_rows: Vec<HistoryRow>, cap_rows: Vec<CapRow>) -> ResetSummary {
+    let gem_refills: u64 = 0
+    let tp_refills: u64 = 0
+
+    let prev_g_rem: u64 = 0
+    let prev_g_rst = ""
+    let has_prev_g = false
+
+    let prev_t_rem: u64 = 0
+    let prev_t_rst = ""
+    let has_prev_t = false
+
+    let i: u64 = 0
+    while i < hist_rows.len() {
+        let r = hist_rows[i]
+        if r.has_gemini_weekly_rem && r.gemini_weekly_reset.len() > 0 {
+            if has_prev_g && r.gemini_weekly_reset == prev_g_rst && r.gemini_weekly_rem_x10000 > prev_g_rem && r.gemini_weekly_rem_x10000 - prev_g_rem > 20 {
+                gem_refills = gem_refills + 1
+            }
+            prev_g_rem = r.gemini_weekly_rem_x10000
+            prev_g_rst = r.gemini_weekly_reset.clone()
+            has_prev_g = true
+        }
+        if r.has_third_party_weekly_rem && r.third_party_weekly_reset.len() > 0 {
+            if has_prev_t && r.third_party_weekly_reset == prev_t_rst && r.third_party_weekly_rem_x10000 > prev_t_rem && r.third_party_weekly_rem_x10000 - prev_t_rem > 20 {
+                tp_refills = tp_refills + 1
+            }
+            prev_t_rem = r.third_party_weekly_rem_x10000
+            prev_t_rst = r.third_party_weekly_reset.clone()
+            has_prev_t = true
+        }
+        i = i + 1
+    }
+
+    let g_5h_sum: u64 = 0
+    let g_wk_sum: u64 = 0
+    let g_5h_cnt: u64 = 0
+    let g_wk_cnt: u64 = 0
+    let j: u64 = 0
+    while j < cap_rows.len() {
+        let cr = cap_rows[j]
+        if cr.pool == "gemini" {
+            if cr.cap_5h_x10000 > 0 { g_5h_sum = g_5h_sum + cr.cap_5h_x10000; g_5h_cnt = g_5h_cnt + 1 }
+            if cr.cap_weekly_x10000 > 0 { g_wk_sum = g_wk_sum + cr.cap_weekly_x10000; g_wk_cnt = g_wk_cnt + 1 }
+        }
+        j = j + 1
+    }
+
+    ResetSummary {
+        snapshots: hist_rows.len(),
+        gemini_refills: gem_refills,
+        third_party_refills: tp_refills,
+        gemini_5h_avg_cap_x10000: if g_5h_cnt > 0 { (g_5h_sum + g_5h_cnt / 2) / g_5h_cnt } else { 0 },
+        gemini_wk_avg_cap_x10000: if g_wk_cnt > 0 { (g_wk_sum + g_wk_cnt / 2) / g_wk_cnt } else { 0 },
+    }
+}
+
+fn month_short(mm: str) -> str {
+    if mm == "01" { "Jan" }
+    else if mm == "02" { "Feb" }
+    else if mm == "03" { "Mar" }
+    else if mm == "04" { "Apr" }
+    else if mm == "05" { "May" }
+    else if mm == "06" { "Jun" }
+    else if mm == "07" { "Jul" }
+    else if mm == "08" { "Aug" }
+    else if mm == "09" { "Sep" }
+    else if mm == "10" { "Oct" }
+    else if mm == "11" { "Nov" }
+    else if mm == "12" { "Dec" }
+    else { mm.clone() }
+}
+
+fn strip_leading_zero(dd: str) -> str {
+    if dd.len() == 2 && dd.byte(0) == 48 {
+        dd[1..2].clone()
+    } else {
+        dd.clone()
+    }
+}
+
+pub fn compute_chart_windows(rows: Vec<DailyRow>) -> ChartWindows {
+    let total = rows.len()
+    if total == 0 {
+        return ChartWindows {
+            range_label: "",
+            total_7d_x10000: 0,
+            total_14d_x10000: 0,
+            avg_14d_x10000: 0,
+            total_30d_x10000: 0,
+        }
+    }
+    let s7 = if total > 7 { total - 7 } else { 0 }
+    let s14 = if total > 14 { total - 14 } else { 0 }
+    let s30 = if total > 30 { total - 30 } else { 0 }
+
+    let sum7: u64 = 0
+    let sum14: u64 = 0
+    let sum30: u64 = 0
+    let i: u64 = s30
+    while i < total {
+        let c = rows[i].cost_x10000
+        sum30 = sum30 + c
+        if i >= s14 { sum14 = sum14 + c }
+        if i >= s7 { sum7 = sum7 + c }
+        i = i + 1
+    }
+    let count14 = total - s14
+    let avg14 = if count14 > 0 { (sum14 + count14 / 2) / count14 } else { 0 }
+
+    let first = rows[s14].day.clone()
+    let last = rows[total - 1].day.clone()
+    let range_lbl = if first.len() >= 10 && last.len() >= 10 {
+        let fm = first[5..7].clone()
+        let fd = strip_leading_zero(first[8..10].clone())
+        let lm = last[5..7].clone()
+        let ld = strip_leading_zero(last[8..10].clone())
+        if fm == lm {
+            "${month_short(fm)} ${fd}–${ld}"
+        } else {
+            "${month_short(fm)} ${fd}–${month_short(lm)} ${ld}"
+        }
+    } else {
+        "Last 14d"
+    }
+
+    ChartWindows {
+        range_label: range_lbl,
+        total_7d_x10000: sum7,
+        total_14d_x10000: sum14,
+        avg_14d_x10000: avg14,
+        total_30d_x10000: sum30,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Private plans.csv period validator (NEVER prints or exposes paid_inr)
+// ---------------------------------------------------------------------------
+
+fn is_digit_b(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+fn valid_iso_date(data: [u8], start: u64, end: u64) -> bool {
+    let len = end - start
+    if len < 10 { return false }
+    if len > 10 && ((data[start + 10] != 32 && data[start + 10] != 84) || len < 12 || !is_digit_b(data[start + 11])) {
+        return false
+    }
+    let ok_fmt = is_digit_b(data[start]) && is_digit_b(data[start + 1])
+        && is_digit_b(data[start + 2]) && is_digit_b(data[start + 3])
+        && data[start + 4] == 45
+        && is_digit_b(data[start + 5]) && is_digit_b(data[start + 6])
+        && data[start + 7] == 45
+        && is_digit_b(data[start + 8]) && is_digit_b(data[start + 9])
+    if !ok_fmt { return false }
+    let year = (data[start] - 48).to_u64() * 1000
+        + (data[start + 1] - 48).to_u64() * 100
+        + (data[start + 2] - 48).to_u64() * 10
+        + (data[start + 3] - 48).to_u64()
+    let month = (data[start + 5] - 48).to_u64() * 10 + (data[start + 6] - 48).to_u64()
+    let day = (data[start + 8] - 48).to_u64() * 10 + (data[start + 9] - 48).to_u64()
+    if year < 1 || month < 1 || month > 12 || day < 1 { return false }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+    let max_day: u64 = if month == 2 {
+        if is_leap { 29 } else { 28 }
+    } else if month == 4 || month == 6 || month == 9 || month == 11 {
+        30
+    } else {
+        31
+    }
+    day <= max_day
+}
+
+fn eq_ci_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
+    let lbs = std.bytes.of_str(lit)
+    let ln = lbs.len()
+    if end - start != ln { return false }
+    let i: u64 = 0
+    while i < ln {
+        let b = data[start + i]
+        let lb = if b >= 65 && b <= 90 { b + 32 } else { b }
+        if lb != lbs[i] { return false }
+        i = i + 1
+    }
+    true
+}
+
+fn day_key_compact(data: [u8], start: u64, end: u64) -> u64 {
+    let key: u64 = 0
+    let i = start
+    let digits: u64 = 0
+    while i < end && digits < 8 {
+        let b = data[i]
+        if is_digit_b(b) {
+            key = key * 10 + (b - 48).to_u64()
+            digits = digits + 1
+        }
+        i = i + 1
+    }
+    key
+}
+
+pub fn validate_plans_csv(data: [u8]) -> PlanSummary {
+    let n = data.len()
+    let pos = csv_skip_blank_rows(data, csv_skip_header(data))
+
+    let cycles: u64 = 0
+    let invalid_rows: u64 = 0
+
+    while pos < n {
+        let col: u64 = 0
+        let start_ok = false
+        let end_ok = false
+        let start_day: u64 = 0
+        let end_day: u64 = 0
+        let flag_ok = true
+        let row_done = false
+
+        while !row_done {
+            let f = csv_next_field(data, pos)
+            let s0 = f.start
+            let e0 = f.end
+            while s0 < e0 && (data[s0] == 32 || data[s0] == 9 || data[s0] == 13 || data[s0] == 34) { s0 = s0 + 1 }
+            while e0 > s0 && (data[e0 - 1] == 32 || data[e0 - 1] == 9 || data[e0 - 1] == 13 || data[e0 - 1] == 34) { e0 = e0 - 1 }
+            if e0 > s0 {
+                if col == 0 {
+                    start_ok = valid_iso_date(data, s0, e0)
+                    if start_ok { start_day = day_key_compact(data, s0, e0) }
+                } else if col == 1 {
+                    end_ok = valid_iso_date(data, s0, e0)
+                    if end_ok { end_day = day_key_compact(data, s0, e0) }
+                } else if col == 3 {
+                    if eq_ci_ascii(data, s0, e0, "yes") || eq_ci_ascii(data, s0, e0, "no") {
+                        flag_ok = true
+                    } else {
+                        flag_ok = false
+                    }
+                }
+            }
+            pos = f.next
+            if f.row_end { row_done = true } else { col = col + 1 }
+        }
+
+        if start_ok && end_ok && end_day >= start_day && flag_ok {
+            cycles = cycles + 1
+        } else {
+            invalid_rows = invalid_rows + 1
+        }
+        pos = csv_skip_blank_rows(data, pos)
+    }
+
+    PlanSummary {
+        cycles,
+        valid: invalid_rows == 0,
+        invalid_rows,
+    }
+}

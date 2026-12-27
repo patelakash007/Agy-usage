@@ -579,18 +579,8 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
     export_ok(out, dropped_columns, dropped_rows)
 }
 
-// Backward-compatible CSV sanitizer: infers the allowlist schema from header columns.
-pub fn sanitize_public_csv(text: str) -> str {
-    let kind = infer_public_csv_kind(text)
-    if kind.len() == 0 {
-        return ""
-    }
-    let res = sanitize_public_csv_strict(kind, text)
-    if res.ok { res.content } else { "" }
-}
-
 // ---------------------------------------------------------------------------
-// Public FINDINGS.md sanitizers (strict + backward-compatible)
+// Public FINDINGS.md sanitizer (strict, fail closed)
 // ---------------------------------------------------------------------------
 
 pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
@@ -628,11 +618,6 @@ pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
         return export_err("empty_quick_status", "No publishable lines remain before <!-- end quick status -->.")
     }
     export_ok(out, 0, dropped_rows)
-}
-
-pub fn sanitize_public_findings(text: str) -> str {
-    let res = sanitize_public_findings_strict(text)
-    if res.ok { res.content } else { "" }
 }
 
 // ---------------------------------------------------------------------------
@@ -704,10 +689,6 @@ test "csv projector strips unknown private columns, handles quoted commas, and m
     assert !res.content.contains("email_hash")
     assert !res.content.contains("secret")
 
-    // Backward-compatible sanitize_public_csv infers schema and drops private columns too.
-    let compat = sanitize_public_csv(raw)
-    assert compat == "day,calls,cost\n2026-12-26,10,1.25\n2026-12-27,20,2.50\n"
-
     // Quoted commas inside allowlisted columns are preserved.
     let h_raw = "timestamp_local,billing_note,gemini_models\n2026-12-27 10:00:00,private,\"Gemini 4 Neon, Gemini 4 Carbon\"\n2026-12-27 11:00:00,private,\"Paid-Inr 500\""
     let h_res = sanitize_public_csv_strict("history", h_raw)
@@ -743,7 +724,6 @@ test "sanitize_public_findings_strict validates marker and returns structured er
     let missing_res = sanitize_public_findings_strict("# Usage\nNo marker here\n")
     assert !missing_res.ok
     assert missing_res.error_code == "missing_marker"
-    assert sanitize_public_findings("# Usage\nNo marker here\n") == ""
 
     let empty_head = sanitize_public_findings_strict("<!-- end quick status -->\nprivate tail")
     assert !empty_head.ok
@@ -758,4 +738,17 @@ test "sanitize_public_findings_strict validates marker and returns structured er
     assert ok_res.content.contains("Calls: 42")
     assert !ok_res.content.contains("₹")
     assert !ok_res.content.contains("Private notes")
+}
+
+// ---------------------------------------------------------------------------
+// FINDINGS.md quick-status marker check (fail closed when missing)
+// ---------------------------------------------------------------------------
+
+pub fn has_quick_status_marker(text: str) -> bool {
+    let marker = "<!-- end quick status -->"
+    let pos_opt = (try text.find(marker)).ok()
+    match pos_opt {
+        .Some(_) => true,
+        .None => false,
+    }
 }

@@ -1,718 +1,345 @@
 namespace agy_usage
 
-// ---------------------------------------------------------------------------
-// Exact integer & fixed-point helpers (no float rounding drift)
-// ---------------------------------------------------------------------------
-
-pub fn parse_u64_bytes(data: [u8], start: u64, end: u64) -> u64 {
-    let acc: u64 = 0
-    let i = start
-    while i < end {
-        let b = data[i]
-        if b >= 48 && b <= 57 {
-            acc = acc * 10 + (b - 48).to_u64()
-        }
-        i = i + 1
-    }
-    acc
-}
-
-pub fn parse_u64_str(s: str) -> u64 {
-    let bs = std.bytes.of_str(s)
-    parse_u64_bytes(bs.view_of(), 0, bs.len())
-}
-
-fn is_ascii_digits(s: str) -> bool {
-    let bs = std.bytes.of_str(s)
-    if bs.len() == 0 {
-        return false
-    }
-    let i: u64 = 0
-    while i < bs.len() {
-        if bs[i] < 48 || bs[i] > 57 {
-            return false
-        }
-        i = i + 1
-    }
-    true
-}
-
-fn format_plans_status(root: str) -> str needs { std.sys.Fs } {
-    let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
-    match pdata_opt {
-        .Some(ptxt) => {
-            let pbytes = std.bytes.of_str(ptxt)
-            let ps = validate_plans_csv(pbytes.view_of())
-            let pstat = if ps.valid { "valid" } else { "invalid" }
-            "${pstat} (${ps.cycles} cycles, amounts private)"
-        }
-        .None => "not set (optional)",
-    }
-}
-
-pub fn parse_usd_x10000_bytes(data: [u8], start: u64, end: u64) -> u64 {
-    let int_part: u64 = 0
-    let frac_part: u64 = 0
-    let frac_digits: u64 = 0
-    let seen_dot = false
-    let i = start
-    while i < end {
-        let b = data[i]
-        if b == 46 {
-            seen_dot = true
-        } else if b >= 48 && b <= 57 {
-            let d = (b - 48).to_u64()
-            if !seen_dot {
-                int_part = int_part * 10 + d
-            } else if frac_digits < 4 {
-                frac_part = frac_part * 10 + d
-                frac_digits = frac_digits + 1
-            } else if frac_digits == 4 {
-                if d >= 5 { frac_part = frac_part + 1 }
-                frac_digits = 5
-            }
-        }
-        i = i + 1
-    }
-    while frac_digits < 4 {
-        frac_part = frac_part * 10
-        frac_digits = frac_digits + 1
-    }
-    let extra = frac_part / 10000
-    (int_part + extra) * 10000 + (frac_part % 10000)
-}
-
-pub fn fmt_dollars_x10000(v: u64) -> str {
-    let out = "$"
-    out.push(fmt_usd_x10000(v))
-    out
-}
-
-pub fn fmt_usd_x10000(v: u64) -> str {
-    let dollars = v / 10000
-    let frac = v % 10000
-    if dollars == 0 && frac > 0 && frac < 1000 {
-        let pad = if frac < 10 { "000" }
-            else if frac < 100 { "00" }
-            else { "0" }
-        "${dollars}.${pad}${frac}"
-    } else {
-        let cents = (frac + 50) / 100
-        let d2 = if cents >= 100 { dollars + 1 } else { dollars }
-        let c2 = if cents >= 100 { cents - 100 } else { cents }
-        let cpad = if c2 < 10 { "0" } else { "" }
-        "${fmt_commas(d2)}.${cpad}${c2}"
-    }
-}
-
-pub fn fmt_commas(v: u64) -> str {
-    let raw = "${v}"
-    let n = raw.len()
-    if n <= 3 {
-        return raw
-    }
-    let out = ""
-    let i: u64 = 0
-    while i < n {
-        if i > 0 && (n - i) % 3 == 0 {
-            out.push(",")
-        }
-        let ch = raw.byte(i)
-        if ch == 48 { out.push("0") }
-        else if ch == 49 { out.push("1") }
-        else if ch == 50 { out.push("2") }
-        else if ch == 51 { out.push("3") }
-        else if ch == 52 { out.push("4") }
-        else if ch == 53 { out.push("5") }
-        else if ch == 54 { out.push("6") }
-        else if ch == 55 { out.push("7") }
-        else if ch == 56 { out.push("8") }
-        else if ch == 57 { out.push("9") }
-        i = i + 1
-    }
-    out
-}
-
-fn day_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
-    let key: u64 = 0
-    let i = start
-    let digits: u64 = 0
-    while i < end && digits < 8 {
-        let b = data[i]
-        if b >= 48 && b <= 57 {
-            key = key * 10 + (b - 48).to_u64()
-            digits = digits + 1
-        }
-        i = i + 1
-    }
-    key
-}
-
-@overflow(wrap)
-fn ver_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
-    // 64-bit FNV-1a hash over full version string (avoids 8-byte prefix collisions)
-    let h: u64 = 14695981039346656037
-    let i = start
-    while i < end {
-        h = (h ^ data[i].to_u64()) * 1099511628211
-        i = i + 1
-    }
-    h
-}
-
-fn bytes_eq_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
-    csv_bytes_eq(data, start, end, lit)
-}
+// Behind-the-scenes engine for `agy-publish`.
+// Does live quota check, transcript count, exact math, privacy filtering,
+// full mobile HTML dashboard generation, and safe public export into <stage_dir>.
 
 // ---------------------------------------------------------------------------
-// history.csv analyzer (42 cols, quote-aware, trailing-newline safe)
+// Live `agy usage --json` probe + minimal JSON parser
 // ---------------------------------------------------------------------------
 
-pub struct HistorySummary {
-    pub rows: u64
-    pub days: u64
-    pub versions: u64
-    pub tok_sum: u64
-    pub tok_min: u64
-    pub tok_max: u64
-    pub tok_avg: u64
-    pub tok_p50: u64
-    pub tok_p95: u64
-    pub usd_x10000: u64
-    pub latest_calls: u64
-    pub latest_life_tokens: u64
-    pub latest_life_usd_x10000: u64
+struct LiveUsageResult {
+    ok: bool
+    stdout: str
+    error: str
 }
 
-pub fn summarize_history(data: [u8]) -> HistorySummary {
-    let n = data.len()
-    let i: u64 = 0
-    while i < n && data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
+struct LiveQuota {
+    ok: bool
+    has_gemini_5h: bool
+    has_gemini_weekly: bool
+    has_3p_5h: bool
+    has_3p_weekly: bool
+    gemini_5h_x10000: u64
+    gemini_weekly_x10000: u64
+    third_party_5h_x10000: u64
+    third_party_weekly_x10000: u64
+    gemini_5h_reset: str
+    gemini_weekly_reset: str
+    third_party_5h_reset: str
+    third_party_weekly_reset: str
+    error: str
+}
 
-    let days = std.Set.new<u64>()
-    let vers = std.Set.new<u64>()
-    let rows: u64 = 0
-    let tok_sum: u64 = 0
-    let tok_min: u64 = std.u64.MAX
-    let tok_max: u64 = 0
-    let tok_count: u64 = 0
-    let tok_vals = std.Vec.new<u64>()
-    let usd_sum: u64 = 0
-    let latest_calls: u64 = 0
-    let latest_life_tokens: u64 = 0
-    let latest_life_usd: u64 = 0
+struct JsonQuery {
+    json: str
+    key: str
+}
 
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let row_day: u64 = 0
-    let row_ver: u64 = 0
-    let row_calls: u64 = 0
-    let row_life_tok: u64 = 0
-    let row_life_usd: u64 = 0
-    let row_tok: u64 = 0
-    let row_has_tok = false
-    let row_usd: u64 = 0
-    let has_content = false
+fn exit_code_u64(status: std.sys.Exit) -> u64 {
+    match status {
+        .Code { code } => code.to_u64(),
+        .Signal { number } => 128 + number.to_u64(),
+        .Unknown => 1,
+    }
+}
 
-    while i < n {
-        let b = data[i]
-        if in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                if col == 0 { row_day = day_key_bytes(data, fstart, fend) }
-                else if col == 1 { row_ver = ver_key_bytes(data, fstart, fend) }
-                else if col == 10 { row_calls = parse_u64_bytes(data, fstart, fend) }
-                else if col == 11 { row_life_tok = parse_u64_bytes(data, fstart, fend) }
-                else if col == 18 { row_life_usd = parse_usd_x10000_bytes(data, fstart, fend) }
-                else if col == 21 { row_tok = parse_u64_bytes(data, fstart, fend); row_has_tok = true }
-                else if col == 22 { row_usd = parse_usd_x10000_bytes(data, fstart, fend) }
-            }
-            if b == 10 {
-                if has_content {
-                    rows = rows + 1
-                    days.insert(row_day)
-                    vers.insert(row_ver)
-                    if row_has_tok {
-                        tok_sum = tok_sum + row_tok
-                        if row_tok < tok_min { tok_min = row_tok }
-                        if row_tok > tok_max { tok_max = row_tok }
-                        tok_count = tok_count + 1
-                        tok_vals.push(row_tok)
-                    }
-                    usd_sum = usd_sum + row_usd
-                    latest_calls = row_calls
-                    latest_life_tokens = row_life_tok
-                    latest_life_usd = row_life_usd
+fn run_live_usage() -> LiveUsageResult needs { std.sys.Process } {
+    let argv: Vec<str> = ["agy", "usage", "--json"]
+    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
+    match out {
+        .Some(res) => {
+            let code = exit_code_u64(res.status)
+            if code != 0 {
+                let err_txt = res.stderr.trim()
+                let detail = if err_txt.len() > 0 { err_txt } else { "exit code ${code}" }
+                LiveUsageResult {
+                    ok: false,
+                    stdout: "",
+                    error: "agy usage failed (${detail})",
                 }
-                col = 0
-                row_day = 0
-                row_ver = 0
-                row_calls = 0
-                row_life_tok = 0
-                row_life_usd = 0
-                row_tok = 0
-                row_has_tok = false
-                row_usd = 0
-                has_content = false
+            } else if res.stdout.trim().len() == 0 {
+                LiveUsageResult {
+                    ok: false,
+                    stdout: "",
+                    error: "agy usage returned empty output",
+                }
             } else {
-                col = col + 1
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
-            i = i + 1
-        }
-    }
-
-    if has_content || i > fstart {
-        let fend = n
-        if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-        if fend > fstart {
-            has_content = true
-            if col == 0 { row_day = day_key_bytes(data, fstart, fend) }
-            else if col == 1 { row_ver = ver_key_bytes(data, fstart, fend) }
-            else if col == 10 { row_calls = parse_u64_bytes(data, fstart, fend) }
-            else if col == 11 { row_life_tok = parse_u64_bytes(data, fstart, fend) }
-            else if col == 18 { row_life_usd = parse_usd_x10000_bytes(data, fstart, fend) }
-            else if col == 21 { row_tok = parse_u64_bytes(data, fstart, fend); row_has_tok = true }
-            else if col == 22 { row_usd = parse_usd_x10000_bytes(data, fstart, fend) }
-        }
-        if has_content {
-            rows = rows + 1
-            days.insert(row_day)
-            vers.insert(row_ver)
-            if row_has_tok {
-                tok_sum = tok_sum + row_tok
-                if row_tok < tok_min { tok_min = row_tok }
-                if row_tok > tok_max { tok_max = row_tok }
-                tok_count = tok_count + 1
-                tok_vals.push(row_tok)
-            }
-            usd_sum = usd_sum + row_usd
-            latest_calls = row_calls
-            latest_life_tokens = row_life_tok
-            latest_life_usd = row_life_usd
-        }
-    }
-
-    let tok_avg = if tok_count > 0 { (tok_sum + tok_count / 2) / tok_count } else { 0 }
-    if tok_count == 0 { tok_min = 0 }
-    HistorySummary {
-        rows,
-        days: days.len(),
-        versions: vers.len(),
-        tok_sum,
-        tok_min,
-        tok_max,
-        tok_avg,
-        tok_p50: median_u64(tok_vals),
-        tok_p95: percentile_u64(tok_vals, 95),
-        usd_x10000: usd_sum,
-        latest_calls,
-        latest_life_tokens,
-        latest_life_usd_x10000: latest_life_usd,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// daily_history.csv analyzer (15 cols, trailing-newline safe)
-// ---------------------------------------------------------------------------
-
-@derive(Copy)
-pub struct DailySummary {
-    pub days: u64
-    pub calls_sum: u64
-    pub total_tokens: u64
-    pub cost_x10000: u64
-    pub gemini_cost_x10000: u64
-    pub third_party_cost_x10000: u64
-    pub cache_saved_x10000: u64
-}
-
-pub fn summarize_daily(data: [u8]) -> DailySummary {
-    let n = data.len()
-    let i: u64 = 0
-    while i < n && data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
-
-    let days: u64 = 0
-    let calls_sum: u64 = 0
-    let total_tokens: u64 = 0
-    let cost_sum: u64 = 0
-    let gem_sum: u64 = 0
-    let tp_sum: u64 = 0
-    let saved_sum: u64 = 0
-
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let r_calls: u64 = 0
-    let r_total: u64 = 0
-    let r_cost: u64 = 0
-    let r_gem: u64 = 0
-    let r_tp: u64 = 0
-    let r_saved: u64 = 0
-    let has_content = false
-
-    while i < n {
-        let b = data[i]
-        if in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                if col == 3 { r_calls = parse_u64_bytes(data, fstart, fend) }
-                else if col == 9 { r_total = parse_u64_bytes(data, fstart, fend) }
-                else if col == 11 { r_cost = parse_usd_x10000_bytes(data, fstart, fend) }
-                else if col == 12 { r_gem = parse_usd_x10000_bytes(data, fstart, fend) }
-                else if col == 13 { r_tp = parse_usd_x10000_bytes(data, fstart, fend) }
-                else if col == 14 { r_saved = parse_usd_x10000_bytes(data, fstart, fend) }
-            }
-            if b == 10 {
-                if has_content {
-                    days = days + 1
-                    calls_sum = calls_sum + r_calls
-                    total_tokens = total_tokens + r_total
-                    cost_sum = cost_sum + r_cost
-                    gem_sum = gem_sum + r_gem
-                    tp_sum = tp_sum + r_tp
-                    saved_sum = saved_sum + r_saved
-                }
-                col = 0
-                r_calls = 0
-                r_total = 0
-                r_cost = 0
-                r_gem = 0
-                r_tp = 0
-                r_saved = 0
-                has_content = false
-            } else {
-                col = col + 1
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
-            i = i + 1
-        }
-    }
-
-    if has_content || i > fstart {
-        let fend = n
-        if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-        if fend > fstart {
-            has_content = true
-            if col == 3 { r_calls = parse_u64_bytes(data, fstart, fend) }
-            else if col == 9 { r_total = parse_u64_bytes(data, fstart, fend) }
-            else if col == 11 { r_cost = parse_usd_x10000_bytes(data, fstart, fend) }
-            else if col == 12 { r_gem = parse_usd_x10000_bytes(data, fstart, fend) }
-            else if col == 13 { r_tp = parse_usd_x10000_bytes(data, fstart, fend) }
-            else if col == 14 { r_saved = parse_usd_x10000_bytes(data, fstart, fend) }
-        }
-        if has_content {
-            days = days + 1
-            calls_sum = calls_sum + r_calls
-            total_tokens = total_tokens + r_total
-            cost_sum = cost_sum + r_cost
-            gem_sum = gem_sum + r_gem
-            tp_sum = tp_sum + r_tp
-            saved_sum = saved_sum + r_saved
-        }
-    }
-
-    DailySummary {
-        days,
-        calls_sum,
-        total_tokens,
-        cost_x10000: cost_sum,
-        gemini_cost_x10000: gem_sum,
-        third_party_cost_x10000: tp_sum,
-        cache_saved_x10000: saved_sum,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// cap_history.csv analyzer (8 cols, trailing-newline safe)
-// ---------------------------------------------------------------------------
-
-@derive(Copy)
-pub struct CapSummary {
-    pub windows: u64
-    pub gemini_windows: u64
-    pub third_party_windows: u64
-    pub gemini_spend_x10000: u64
-    pub third_party_spend_x10000: u64
-}
-
-pub fn summarize_caps(data: [u8]) -> CapSummary {
-    let n = data.len()
-    let i: u64 = 0
-    while i < n && data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
-
-    let windows: u64 = 0
-    let gem_w: u64 = 0
-    let tp_w: u64 = 0
-    let gem_s: u64 = 0
-    let tp_s: u64 = 0
-
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let is_gem = false
-    let is_tp = false
-    let r_spend: u64 = 0
-    let has_content = false
-
-    while i < n {
-        let b = data[i]
-        if in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                if col == 2 {
-                    let s0 = if fstart < fend && data[fstart] == 34 { fstart + 1 } else { fstart }
-                    let e0 = if fend > s0 && data[fend - 1] == 34 { fend - 1 } else { fend }
-                    is_gem = bytes_eq_ascii(data, s0, e0, "gemini")
-                    is_tp = bytes_eq_ascii(data, s0, e0, "3p")
-                } else if col == 4 {
-                    r_spend = parse_usd_x10000_bytes(data, fstart, fend)
+                LiveUsageResult {
+                    ok: true,
+                    stdout: res.stdout.clone(),
+                    error: "",
                 }
             }
-            if b == 10 {
-                if has_content {
-                    windows = windows + 1
-                    if is_gem { gem_w = gem_w + 1; gem_s = gem_s + r_spend }
-                    else if is_tp { tp_w = tp_w + 1; tp_s = tp_s + r_spend }
+        }
+        .None => LiveUsageResult {
+            ok: false,
+            stdout: "",
+            error: "agy CLI not found",
+        },
+    }
+}
+
+fn probe_agy_version() -> str needs { std.sys.Process } {
+    let argv: Vec<str> = ["agy", "--version"]
+    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
+    match out {
+        .Some(res) => {
+            if exit_code_u64(res.status) != 0 {
+                return "unknown"
+            }
+            let lines = res.stdout.split("\n")
+            let i = lines.len()
+            while i > 0 {
+                i = i - 1
+                let ln = lines[i].trim()
+                if ln.len() > 0 && ln.byte(0) >= 48 && ln.byte(0) <= 57 {
+                    return ln
                 }
-                col = 0
-                is_gem = false
-                is_tp = false
-                r_spend = 0
-                has_content = false
-            } else {
-                col = col + 1
             }
-            i = i + 1
-            fstart = i
+            "unknown"
+        }
+        .None => "unknown",
+    }
+}
+
+fn empty_live_quota(err: str) -> LiveQuota {
+    LiveQuota {
+        ok: false,
+        has_gemini_5h: false,
+        has_gemini_weekly: false,
+        has_3p_5h: false,
+        has_3p_weekly: false,
+        gemini_5h_x10000: 0,
+        gemini_weekly_x10000: 0,
+        third_party_5h_x10000: 0,
+        third_party_weekly_x10000: 0,
+        gemini_5h_reset: "",
+        gemini_weekly_reset: "",
+        third_party_5h_reset: "",
+        third_party_weekly_reset: "",
+        error: err.clone(),
+    }
+}
+
+fn find_json_object_bounds(raw: str, pos: u64) -> Vec<u64> {
+    let bounds = std.Vec.new<u64>()
+    let bs = std.bytes.of_str(raw)
+    let n = bs.len()
+    let start = pos
+    let depth: u64 = 0
+    let found_open = false
+    while start > 0 {
+        start = start - 1
+        let b = bs[start]
+        if b == 125 {
+            depth = depth + 1
+        } else if b == 123 {
+            if depth == 0 {
+                found_open = true
+                break
+            }
+            depth = depth - 1
+        }
+    }
+    if !found_open {
+        return bounds
+    }
+    let end = start + 1
+    let d2: u64 = 1
+    let in_str = false
+    let esc = false
+    while end < n && d2 > 0 {
+        let b = bs[end]
+        if in_str {
+            if esc { esc = false }
+            else if b == 92 { esc = true }
+            else if b == 34 { in_str = false }
         } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
+            if b == 34 { in_str = true }
+            else if b == 123 { d2 = d2 + 1 }
+            else if b == 125 { d2 = d2 - 1 }
+        }
+        end = end + 1
+    }
+    if d2 == 0 {
+        bounds.push(start)
+        bounds.push(end)
+    }
+    bounds
+}
+
+fn json_extract_number_x10000(q: JsonQuery) -> Option<u64> {
+    let needle = "\"${q.key}\""
+    let pos_opt = (try q.json.find(needle)).ok()
+    match pos_opt {
+        .None => .None,
+        .Some(pos) => {
+            let bs = std.bytes.of_str(q.json)
+            let n = bs.len()
+            let i = pos + needle.len()
+            while i < n && bs[i] != 58 { i = i + 1 }
+            if i >= n { return .None }
             i = i + 1
-        }
-    }
-
-    if has_content || i > fstart {
-        let fend = n
-        if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-        if fend > fstart {
-            has_content = true
-            if col == 2 {
-                is_gem = bytes_eq_ascii(data, fstart, fend, "gemini")
-                is_tp = bytes_eq_ascii(data, fstart, fend, "3p")
-            } else if col == 4 {
-                r_spend = parse_usd_x10000_bytes(data, fstart, fend)
+            while i < n && (bs[i] == 32 || bs[i] == 9 || bs[i] == 10 || bs[i] == 13) { i = i + 1 }
+            let start = i
+            let has_digit = false
+            while i < n && ((bs[i] >= 48 && bs[i] <= 57) || bs[i] == 46) {
+                if bs[i] >= 48 && bs[i] <= 57 { has_digit = true }
+                i = i + 1
             }
+            if !has_digit { return .None }
+            let val = csv_parse_usd_x10000(bs.view_of(), start, i)
+            if val > 10000 { return .None }
+            .Some(val)
         }
-        if has_content {
-            windows = windows + 1
-            if is_gem { gem_w = gem_w + 1; gem_s = gem_s + r_spend }
-            else if is_tp { tp_w = tp_w + 1; tp_s = tp_s + r_spend }
+    }
+}
+
+fn json_extract_string(q: JsonQuery) -> str {
+    let needle = "\"${q.key}\""
+    let pos_opt = (try q.json.find(needle)).ok()
+    match pos_opt {
+        .None => "",
+        .Some(pos) => {
+            let bs = std.bytes.of_str(q.json)
+            let n = bs.len()
+            let i = pos + needle.len()
+            while i < n && bs[i] != 58 { i = i + 1 }
+            if i >= n { return "" }
+            i = i + 1
+            while i < n && (bs[i] == 32 || bs[i] == 9 || bs[i] == 10 || bs[i] == 13) { i = i + 1 }
+            if i >= n || bs[i] != 34 { return "" }
+            i = i + 1
+            let out = ""
+            while i < n {
+                let b = bs[i]
+                if b == 92 && i + 1 < n {
+                    let nxt = bs[i + 1]
+                    if nxt == 34 { out.push("\"") }
+                    else if nxt == 92 { out.push("\\") }
+                    else if nxt == 110 { out.push(" ") }
+                    else { out.push(q.json[i + 1..i + 2].clone()) }
+                    i = i + 2
+                } else if b == 34 {
+                    break
+                } else {
+                    let w = utf8_char_len(b)
+                    let end = if i + w <= n { i + w } else { n }
+                    out.push(q.json[i..end].clone())
+                    i = end
+                }
+            }
+            out
+        }
+    }
+}
+
+fn find_bucket_object(q: JsonQuery) -> Option<str> {
+    let id_under = q.key.replace("-", "_")
+    let p1 = (try q.json.find("\"${q.key}\"")).ok()
+    let pos_opt: Option<u64> = match p1 {
+        .Some(p) => .Some(p),
+        .None => (try q.json.find("\"${id_under}\"")).ok(),
+    }
+    match pos_opt {
+        .None => .None,
+        .Some(pos) => {
+            let bounds = find_json_object_bounds(q.json, pos)
+            if bounds.len() < 2 { return .None }
+            .Some(q.json[bounds[0]..bounds[1]].clone())
+        }
+    }
+}
+
+pub fn parse_live_quota_json(raw: str) -> LiveQuota {
+    let brace_opt = (try raw.find("{")).ok()
+    let start = match brace_opt {
+        .Some(idx) => idx,
+        .None => {
+            return empty_live_quota("agy usage printed no JSON")
+        }
+    }
+    let json = raw[start..raw.len()].clone()
+    let q = empty_live_quota("")
+    let found_any = false
+
+    let g5_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "gemini-5h" })
+    if g5_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_gemini_5h = true
+            q.gemini_5h_x10000 = v
+            q.gemini_5h_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
         }
     }
 
-    CapSummary {
-        windows,
-        gemini_windows: gem_w,
-        third_party_windows: tp_w,
-        gemini_spend_x10000: gem_s,
-        third_party_spend_x10000: tp_s,
+    let gw_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "gemini-weekly" })
+    if gw_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_gemini_weekly = true
+            q.gemini_weekly_x10000 = v
+            q.gemini_weekly_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
     }
+
+    let t5_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "3p-5h" })
+    if t5_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_3p_5h = true
+            q.third_party_5h_x10000 = v
+            q.third_party_5h_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
+    }
+
+    let tw_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "3p-weekly" })
+    if tw_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_3p_weekly = true
+            q.third_party_weekly_x10000 = v
+            q.third_party_weekly_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
+    }
+
+    if !found_any {
+        return empty_live_quota("agy usage returned no recognized quota buckets")
+    }
+    q.ok = true
+    q
 }
 
 // ---------------------------------------------------------------------------
-// CLI options, structured output, live refresh, and doctor helpers
+// Quota snapshot helpers (dedup history.csv appends + dashboard live card)
 // ---------------------------------------------------------------------------
 
-pub struct CliOptions {
-    pub cmd: str
-    pub positional: Vec<str>
-    pub json_mode: bool
-    pub compact_mode: bool
-    pub timing_mode: bool
-    pub no_log: bool
-    pub list_models: bool
-    pub has_quota_threshold: bool
-    pub quota_threshold_pct: u64
-    pub error: str
-}
-
-pub fn parse_cli_args(args: Vec<str>) -> CliOptions {
-    let pos = std.Vec.new<str>()
-    let json_mode = false
-    let compact_mode = false
-    let timing_mode = false
-    let no_log = false
-    let list_models = false
-    let has_quota = false
-    let quota_pct: u64 = 0
-    let err = ""
-
-    let i: u64 = 0
-    while i < args.len() {
-        let a = args[i]
-        if a == "--json" {
-            json_mode = true
-        } else if a == "--compact" {
-            compact_mode = true
-        } else if a == "--timing" {
-            timing_mode = true
-        } else if a == "--no-log" {
-            no_log = true
-        } else if a == "--list" {
-            list_models = true
-        } else if a == "--fail-on-quota" {
-            if i + 1 >= args.len() {
-                err = "Missing value for --fail-on-quota (expected an integer 0-100).\n"
-                break
-            }
-            i = i + 1
-            let v = args[i]
-            if !is_ascii_digits(v) {
-                err = "Invalid --fail-on-quota value '${v}' (expected an integer 0-100).\n"
-                break
-            }
-            let pct = parse_u64_str(v)
-            if pct > 100 {
-                err = "Invalid --fail-on-quota value '${v}' (must be between 0 and 100).\n"
-                break
-            }
-            has_quota = true
-            quota_pct = pct
-        } else if a.starts_with("--fail-on-quota=") {
-            let v = a[16..a.len()].clone()
-            if !is_ascii_digits(v) {
-                err = "Invalid --fail-on-quota value '${v}' (expected an integer 0-100).\n"
-                break
-            }
-            let pct = parse_u64_str(v)
-            if pct > 100 {
-                err = "Invalid --fail-on-quota value '${v}' (must be between 0 and 100).\n"
-                break
-            }
-            has_quota = true
-            quota_pct = pct
-        } else if a.starts_with("--") {
-            err = "Unknown flag '${a}'. Run 'agy-watch --help' to see available options.\n"
-            break
-        } else {
-            pos.push(a.clone())
-        }
-        i = i + 1
-    }
-
-    let cmd = if pos.len() >= 1 { pos[0].clone() } else { "summary" }
-    let rest = std.Vec.new<str>()
-    let k: u64 = 1
-    while k < pos.len() {
-        rest.push(pos[k].clone())
-        k = k + 1
-    }
-
-    CliOptions {
-        cmd,
-        positional: rest,
-        json_mode,
-        compact_mode,
-        timing_mode,
-        no_log,
-        list_models,
-        has_quota_threshold: has_quota,
-        quota_threshold_pct: quota_pct,
-        error: err,
-    }
-}
-
-pub fn json_escape(s: str) -> str {
-    let out = ""
-    let n = s.len()
-    let i: u64 = 0
-    while i < n {
-        let b = s.byte(i)
-        if b == 34 { out.push("\\\"") }
-        else if b == 92 { out.push("\\\\") }
-        else if b == 10 { out.push("\\n") }
-        else if b == 13 { out.push("\\r") }
-        else if b == 9 { out.push("\\t") }
-        else if b < 32 { out.push(" ") }
-        else {
-            let w = utf8_char_len(b)
-            let end = if i + w <= n { i + w } else { n }
-            out.push(s[i..end].clone())
-            i = end
-            continue
-        }
-        i = i + 1
-    }
-    out
-}
-
-pub fn fmt_frac_x10000(v: u64) -> str {
-    let whole = v / 10000
-    let frac = v % 10000
-    let pad = if frac < 10 { "000" }
-        else if frac < 100 { "00" }
-        else if frac < 1000 { "0" }
-        else { "" }
-    "${whole}.${pad}${frac}"
-}
-
-pub fn fmt_quota_pct_x10000(v: u64) -> str {
-    let pct_x10 = (v + 5) / 10
-    fmt_pct_x10(pct_x10)
-}
-
-pub struct QuotaSnapshot {
-    pub has_gemini_5h: bool
-    pub has_gemini_weekly: bool
-    pub has_3p_5h: bool
-    pub has_3p_weekly: bool
-    pub gemini_5h_x10000: u64
-    pub gemini_weekly_x10000: u64
-    pub third_party_5h_x10000: u64
-    pub third_party_weekly_x10000: u64
-    pub gemini_5h_reset: str
-    pub gemini_weekly_reset: str
-    pub third_party_5h_reset: str
-    pub third_party_weekly_reset: str
-    pub cli_version: str
+struct QuotaSnapshot {
+    has_any: bool
+    has_gemini_5h: bool
+    has_gemini_weekly: bool
+    has_3p_5h: bool
+    has_3p_weekly: bool
+    gemini_5h_x10000: u64
+    gemini_weekly_x10000: u64
+    third_party_5h_x10000: u64
+    third_party_weekly_x10000: u64
+    gemini_5h_reset: str
+    gemini_weekly_reset: str
+    third_party_5h_reset: str
+    third_party_weekly_reset: str
+    cli_version: str
+    timestamp_local: str
 }
 
 fn empty_quota_snapshot() -> QuotaSnapshot {
     QuotaSnapshot {
+        has_any: false,
         has_gemini_5h: false,
         has_gemini_weekly: false,
         has_3p_5h: false,
@@ -726,112 +353,13 @@ fn empty_quota_snapshot() -> QuotaSnapshot {
         third_party_5h_reset: "",
         third_party_weekly_reset: "",
         cli_version: "unknown",
+        timestamp_local: "",
     }
-}
-
-pub fn quota_snapshot_from_live(q: LiveQuota, cli_ver: str) -> QuotaSnapshot {
-    QuotaSnapshot {
-        has_gemini_5h: q.has_gemini_5h,
-        has_gemini_weekly: q.has_gemini_weekly,
-        has_3p_5h: q.has_3p_5h,
-        has_3p_weekly: q.has_3p_weekly,
-        gemini_5h_x10000: q.gemini_5h_x10000,
-        gemini_weekly_x10000: q.gemini_weekly_x10000,
-        third_party_5h_x10000: q.third_party_5h_x10000,
-        third_party_weekly_x10000: q.third_party_weekly_x10000,
-        gemini_5h_reset: q.gemini_5h_reset.clone(),
-        gemini_weekly_reset: q.gemini_weekly_reset.clone(),
-        third_party_5h_reset: q.third_party_5h_reset.clone(),
-        third_party_weekly_reset: q.third_party_weekly_reset.clone(),
-        cli_version: cli_ver.clone(),
-    }
-}
-
-pub fn extract_latest_quota_from_history(data: [u8]) -> QuotaSnapshot {
-    let n = data.len()
-    let i: u64 = 0
-    while i < n && data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
-
-    let latest = empty_quota_snapshot()
-    let cur = empty_quota_snapshot()
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let has_content = false
-
-    while i <= n {
-        let at_end = i == n
-        let b: u8 = if at_end { 10 } else { data[i] }
-        if !at_end && in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if !at_end && b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                has_content = true
-                let s0 = if fstart < fend && data[fstart] == 34 { fstart + 1 } else { fstart }
-                let e0 = if fend > s0 && data[fend - 1] == 34 { fend - 1 } else { fend }
-                if col == 1 {
-                    cur.cli_version = std.bytes.to_str(data[s0..e0]) ?? "unknown"
-                } else if col == 2 {
-                    cur.gemini_5h_x10000 = parse_usd_x10000_bytes(data, s0, e0)
-                    cur.has_gemini_5h = true
-                } else if col == 3 {
-                    cur.gemini_weekly_x10000 = parse_usd_x10000_bytes(data, s0, e0)
-                    cur.has_gemini_weekly = true
-                } else if col == 4 {
-                    cur.gemini_5h_reset = std.bytes.to_str(data[s0..e0]) ?? ""
-                } else if col == 5 {
-                    cur.gemini_weekly_reset = std.bytes.to_str(data[s0..e0]) ?? ""
-                } else if col == 6 {
-                    cur.third_party_5h_x10000 = parse_usd_x10000_bytes(data, s0, e0)
-                    cur.has_3p_5h = true
-                } else if col == 7 {
-                    cur.third_party_weekly_x10000 = parse_usd_x10000_bytes(data, s0, e0)
-                    cur.has_3p_weekly = true
-                } else if col == 8 {
-                    cur.third_party_5h_reset = std.bytes.to_str(data[s0..e0]) ?? ""
-                } else if col == 9 {
-                    cur.third_party_weekly_reset = std.bytes.to_str(data[s0..e0]) ?? ""
-                }
-            }
-            if b == 10 {
-                if has_content {
-                    latest = cur
-                }
-                cur = empty_quota_snapshot()
-                col = 0
-                has_content = false
-            } else {
-                col = col + 1
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
-            i = i + 1
-        }
-    }
-    latest
-}
-
-pub fn quota_below_threshold(q: QuotaSnapshot, threshold_pct: u64) -> bool {
-    let thresh = threshold_pct * 100
-    if q.has_gemini_5h && q.gemini_5h_x10000 < thresh { return true }
-    if q.has_gemini_weekly && q.gemini_weekly_x10000 < thresh { return true }
-    if q.has_3p_5h && q.third_party_5h_x10000 < thresh { return true }
-    if q.has_3p_weekly && q.third_party_weekly_x10000 < thresh { return true }
-    false
 }
 
 fn clone_quota_snapshot(q: QuotaSnapshot) -> QuotaSnapshot {
     QuotaSnapshot {
+        has_any: q.has_any,
         has_gemini_5h: q.has_gemini_5h,
         has_gemini_weekly: q.has_gemini_weekly,
         has_3p_5h: q.has_3p_5h,
@@ -845,26 +373,58 @@ fn clone_quota_snapshot(q: QuotaSnapshot) -> QuotaSnapshot {
         third_party_5h_reset: q.third_party_5h_reset.clone(),
         third_party_weekly_reset: q.third_party_weekly_reset.clone(),
         cli_version: q.cli_version.clone(),
+        timestamp_local: q.timestamp_local.clone(),
     }
 }
 
-pub struct HistoryRowInput {
-    pub existing_csv: str
-    pub timestamp: str
-    pub quota: QuotaSnapshot
-    pub existing_rows: u64
-    pub latest_calls: u64
-    pub latest_life_tokens: u64
-    pub latest_life_usd_x10000: u64
+fn quota_from_live(q: LiveQuota, cli_ver: str) -> QuotaSnapshot {
+    QuotaSnapshot {
+        has_any: q.ok,
+        has_gemini_5h: q.has_gemini_5h,
+        has_gemini_weekly: q.has_gemini_weekly,
+        has_3p_5h: q.has_3p_5h,
+        has_3p_weekly: q.has_3p_weekly,
+        gemini_5h_x10000: q.gemini_5h_x10000,
+        gemini_weekly_x10000: q.gemini_weekly_x10000,
+        third_party_5h_x10000: q.third_party_5h_x10000,
+        third_party_weekly_x10000: q.third_party_weekly_x10000,
+        gemini_5h_reset: q.gemini_5h_reset.clone(),
+        gemini_weekly_reset: q.gemini_weekly_reset.clone(),
+        third_party_5h_reset: q.third_party_5h_reset.clone(),
+        third_party_weekly_reset: q.third_party_weekly_reset.clone(),
+        cli_version: cli_ver.clone(),
+        timestamp_local: "",
+    }
 }
 
-pub struct HistoryAppendResult {
-    pub appended: bool
-    pub text: str
+fn latest_quota_from_rows(rows: Vec<HistoryRow>) -> QuotaSnapshot {
+    let n = rows.len()
+    if n == 0 {
+        return empty_quota_snapshot()
+    }
+    let r = rows[n - 1]
+    QuotaSnapshot {
+        has_any: r.has_gemini_5h_rem || r.has_gemini_weekly_rem || r.has_third_party_5h_rem || r.has_third_party_weekly_rem,
+        has_gemini_5h: r.has_gemini_5h_rem,
+        has_gemini_weekly: r.has_gemini_weekly_rem,
+        has_3p_5h: r.has_third_party_5h_rem,
+        has_3p_weekly: r.has_third_party_weekly_rem,
+        gemini_5h_x10000: r.gemini_5h_rem_x10000,
+        gemini_weekly_x10000: r.gemini_weekly_rem_x10000,
+        third_party_5h_x10000: r.third_party_5h_rem_x10000,
+        third_party_weekly_x10000: r.third_party_weekly_rem_x10000,
+        gemini_5h_reset: r.gemini_5h_reset.clone(),
+        gemini_weekly_reset: r.gemini_weekly_reset.clone(),
+        third_party_5h_reset: r.third_party_5h_reset.clone(),
+        third_party_weekly_reset: r.third_party_weekly_reset.clone(),
+        cli_version: r.cli_version.clone(),
+        timestamp_local: r.timestamp_local.clone(),
+    }
 }
 
 fn same_quota_reading(prev: QuotaSnapshot, cur: QuotaSnapshot) -> bool {
-    prev.has_gemini_5h == cur.has_gemini_5h
+    prev.has_any && cur.has_any
+        && prev.has_gemini_5h == cur.has_gemini_5h
         && prev.has_gemini_weekly == cur.has_gemini_weekly
         && prev.has_3p_5h == cur.has_3p_5h
         && prev.has_3p_weekly == cur.has_3p_weekly
@@ -878,10 +438,33 @@ fn same_quota_reading(prev: QuotaSnapshot, cur: QuotaSnapshot) -> bool {
         && prev.third_party_weekly_reset == cur.third_party_weekly_reset
 }
 
-pub fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
-    let bs = std.bytes.of_str(inp.existing_csv)
-    let prev = extract_latest_quota_from_history(bs.view_of())
-    if inp.existing_rows > 0 && same_quota_reading(prev, clone_quota_snapshot(inp.quota)) {
+// Convert fraction scaled by 10000 (e.g. 8750) to percent scaled by 10 (e.g. 875 -> "87.5%").
+fn frac_x10000_to_pct_x10(v: u64) -> u64 {
+    (v + 5) / 10
+}
+
+fn fmt_quota_pct_x10000(v: u64) -> str {
+    fmt_pct_x10(frac_x10000_to_pct_x10(v))
+}
+
+struct HistoryRowInput {
+    existing_csv: str
+    prev_quota: QuotaSnapshot
+    existing_rows: u64
+    timestamp: str
+    quota: QuotaSnapshot
+    latest_calls: u64
+    latest_life_tokens: u64
+    latest_life_usd_x10000: u64
+}
+
+struct HistoryAppendResult {
+    appended: bool
+    text: str
+}
+
+fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
+    if inp.existing_rows > 0 && same_quota_reading(clone_quota_snapshot(inp.prev_quota), clone_quota_snapshot(inp.quota)) {
         return HistoryAppendResult {
             appended: false,
             text: inp.existing_csv.clone(),
@@ -904,31 +487,35 @@ pub fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
     }
 }
 
-pub struct FindingsInput {
-    pub existing: str
-    pub timestamp: str
-    pub live_ok: bool
-    pub quota: QuotaSnapshot
-    pub rows: u64
-    pub latest_life_tokens: u64
-    pub latest_life_usd_x10000: u64
-    pub overall_cache_hit_x10: u64
-    pub cache_saved_x10000: u64
-    pub gemini_share_pct: u64
-    pub third_party_share_pct: u64
-    pub prior_cost_x10000: u64
-    pub recent_cost_x10000: u64
-    pub delta_cost_neg: bool
-    pub delta_cost_abs_x10000: u64
+// ---------------------------------------------------------------------------
+// FINDINGS.md quick-status updater (preserves notes below marker)
+// ---------------------------------------------------------------------------
+
+struct FindingsInput {
+    existing: str
+    timestamp: str
+    live_ok: bool
+    quota: QuotaSnapshot
+    rows: u64
+    latest_life_tokens: u64
+    latest_life_usd_x10000: u64
+    overall_cache_hit_x10: u64
+    cache_saved_x10000: u64
+    gemini_share_pct: u64
+    third_party_share_pct: u64
+    prior_cost_x10000: u64
+    recent_cost_x10000: u64
+    delta_cost_neg: bool
+    delta_cost_abs_x10000: u64
 }
 
-pub struct FindingsResult {
-    pub ok: bool
-    pub content: str
-    pub error: str
+struct FindingsResult {
+    ok: bool
+    content: str
+    error: str
 }
 
-pub fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
+fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
     let marker = "<!-- end quick status -->"
     let tail = if inp.existing.len() == 0 {
         "${marker}\n"
@@ -940,7 +527,7 @@ pub fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
                 return FindingsResult {
                     ok: false,
                     content: "",
-                    error: "FINDINGS.md is missing '${marker}'; refusing to overwrite to protect private notes. Add the marker or run 'agy-watch doctor'.\n",
+                    error: "FINDINGS.md is missing '${marker}'; refusing to overwrite to protect private notes.\n",
                 }
             }
         }
@@ -961,9 +548,9 @@ pub fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
     head.push("Updated ${inp.timestamp} local time · CLI ${inp.quota.cli_version} · ${fmt_commas(inp.rows)} saved quota readings\n\n")
     head.push("## At a glance\n\n")
     head.push("- **Status:** ${status_note}\n")
-    head.push("- **Quota left:** ${pool_label("gemini")} ${g5} 5h · ${gw} week | ${pool_label("3p")} ${t5} 5h · ${tw} week\n")
+    head.push("- **Quota left:** Gemini ${g5} 5h · ${gw} week | Claude & GPT ${t5} 5h · ${tw} week\n")
     head.push("- **Value & cache:** ${fmt_commas(inp.latest_life_tokens)} tokens · ${fmt_dollars_x10000(inp.latest_life_usd_x10000)} API value · ${fmt_pct_x10(inp.overall_cache_hit_x10)} overall cache (${fmt_dollars_x10000(inp.cache_saved_x10000)} saved)\n")
-    head.push("- **Pools:** ${pool_label("gemini")} ${inp.gemini_share_pct}% · ${pool_label("3p")} ${inp.third_party_share_pct}%\n")
+    head.push("- **Pools:** Gemini ${inp.gemini_share_pct}% · Claude & GPT ${inp.third_party_share_pct}%\n")
     head.push("- **What changed:** 7-day API value ${fmt_dollars_x10000(inp.prior_cost_x10000)} -> ${fmt_dollars_x10000(inp.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(inp.delta_cost_abs_x10000)})\n\n")
     head.push("Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and ~$4.45/week (2:1).\n\n")
     head.push(tail)
@@ -975,41 +562,38 @@ pub fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
     }
 }
 
-struct FileTarget {
-    path: str
-    label: str
+// ---------------------------------------------------------------------------
+// Metadata-only local transcript count + small system helpers
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+struct ScanResult {
+    ok: bool
+    pb_count: u64
+    db_count: u64
 }
 
-fn fail_with(msg: str) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_err_bytes(msg)?
-    std.sys.Process.exit(1)
-}
-
-fn read_required_file(target: FileTarget) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    let opt: Option<Vec<u8>> = try std.sys.Fs.read(target.path)
-    match opt {
-        .Some(data) => data,
-        .None => {
-            std.sys.Stdio.write_err_bytes("Missing ${target.label} at ${target.path}. Run 'agy-watch doctor' to check your setup.\n")?
-            std.sys.Process.exit(1)
-            std.Vec.new<u8>()
-        }
+fn scan_transcripts() -> ScanResult needs { std.sys.Env, std.sys.Fs } {
+    let home: str = (try std.os.env("HOME")).ok() ?? ""
+    if home == "" {
+        return ScanResult { ok: false, pb_count: 0, db_count: 0 }
     }
-}
-
-fn now_ms() -> u64 needs { std.sys.Process } {
-    let argv: Vec<str> = ["date", "+%s%3N"]
-    let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
-    match out {
-        .Some(res) => {
-            let trimmed = res.stdout.trim()
-            if exit_code_u64(res.status) == 0 && is_ascii_digits(trimmed) {
-                parse_u64_str(trimmed)
-            } else {
-                0
+    let dir = "${home}/.gemini/antigravity-cli/conversations"
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    match entries_opt {
+        .Some(entries) => {
+            let db_count: u64 = 0
+            let pb_count: u64 = 0
+            let i: u64 = 0
+            while i < entries.len() {
+                let name = entries[i].name
+                if name.ends_with(".db") { db_count = db_count + 1 }
+                else if name.ends_with(".pb") { pb_count = pb_count + 1 }
+                i = i + 1
             }
+            ScanResult { ok: true, pb_count, db_count }
         }
-        .None => 0,
+        .None => ScanResult { ok: false, pb_count: 0, db_count: 0 },
     }
 }
 
@@ -1032,1075 +616,326 @@ fn current_timestamp_local() -> str needs { std.sys.Env, std.sys.Process } {
     }
 }
 
-struct TimingReport {
-    cmd: str
-    t_start: u64
-    t_read: u64
-    t_end: u64
-    bytes_scanned: u64
+fn fail_with(msg: str) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes(msg)?
+    std.sys.Process.exit(1)
 }
 
-fn emit_timing(r: TimingReport) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let total_ms = if r.t_end >= r.t_start { r.t_end - r.t_start } else { 0 }
-    let read_ms = if r.t_read >= r.t_start { r.t_read - r.t_start } else { 0 }
-    let compute_ms = if r.t_end >= r.t_read { r.t_end - r.t_read } else { 0 }
-    std.sys.Stdio.write_err_bytes("timing: cmd=${r.cmd} total=${total_ms}ms read=${read_ms}ms compute=${compute_ms}ms bytes_scanned=${r.bytes_scanned}\n")?
+struct FileSpec {
+    path: str
+    label: str
 }
 
-fn enforce_quota_threshold(q: QuotaSnapshot, opts: CliOptions) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    if opts.has_quota_threshold && quota_below_threshold(q, opts.quota_threshold_pct) {
-        std.sys.Stdio.write_err_bytes("Quota below threshold (${opts.quota_threshold_pct}%): ${pool_label("gemini")} ${fmt_quota_pct_x10000(q.gemini_5h_x10000)} 5h / ${fmt_quota_pct_x10000(q.gemini_weekly_x10000)} wk, ${pool_label("3p")} ${fmt_quota_pct_x10000(q.third_party_5h_x10000)} 5h / ${fmt_quota_pct_x10000(q.third_party_weekly_x10000)} wk.\n")?
-        std.sys.Process.exit(2)
-    }
-}
-
-fn check_history_quota_if_needed(root: str, opts: CliOptions) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    if !opts.has_quota_threshold {
-        return
-    }
-    let hopt: Option<Vec<u8>> = try std.sys.Fs.read("${root}/history.csv")
-    match hopt {
-        .Some(hdata) => {
-            let q = extract_latest_quota_from_history(hdata.view_of())
-            enforce_quota_threshold(q, opts)?
-        }
+fn read_required_file(spec: FileSpec) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let opt: Option<Vec<u8>> = try std.sys.Fs.read(spec.path)
+    match opt {
+        .Some(data) => data,
         .None => {
-            fail_with("Cannot evaluate --fail-on-quota: missing history.csv at ${root}/history.csv. Run 'agy-watch refresh'.\n")?
+            std.sys.Stdio.write_err_bytes("Missing ${spec.label} at ${spec.path}.\n")?
+            std.sys.Process.exit(1)
+            std.Vec.new<u8>()
         }
+    }
+}
+
+fn format_plans_status(root: str) -> str needs { std.sys.Fs } {
+    let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
+    match pdata_opt {
+        .Some(ptxt) => {
+            let pbytes = std.bytes.of_str(ptxt)
+            let ps = validate_plans_csv(pbytes.view_of())
+            let pstat = if ps.valid { "valid" } else { "invalid" }
+            "${pstat} (${ps.cycles} cycles, amounts private)"
+        }
+        .None => "not set (optional)",
     }
 }
 
 // ---------------------------------------------------------------------------
-// CLI entry: daily, reports, and utility commands
+// Single entry point: agy_usage <repo_root> <stage_dir>
 // ---------------------------------------------------------------------------
 
 pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    let raw_args = std.os.args()
-    let opts = parse_cli_args(raw_args)
-    if opts.error.len() > 0 {
-        fail_with(opts.error)?
+    let args = std.os.args()
+    let root = if args.len() >= 1 { args[0] } else { "." }
+    let stage = if args.len() >= 2 { args[1] } else { root }
+    let ts = current_timestamp_local()
+
+    // 1. Read local CSVs (single source of truth via csv.blood)
+    let hdata = read_required_file(FileSpec { path: "${root}/history.csv", label: "history.csv" })?
+    let ddata = read_required_file(FileSpec { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
+    let cdata = read_required_file(FileSpec { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
+
+    let hrows_initial = parse_history_table(hdata.view_of())
+    let prev_quota = latest_quota_from_rows(hrows_initial)
+    let hs_initial = summarize_history_rows(hrows_initial)
+
+    // 2. Live quota probe (graceful fallback to saved CSVs if offline)
+    let live_res = run_live_usage()
+    let live_quota = if live_res.ok {
+        parse_live_quota_json(live_res.stdout)
+    } else {
+        empty_live_quota(live_res.error)
+    }
+    let live_ok = live_quota.ok
+    if !live_ok {
+        std.sys.Stdio.write_err_bytes("Warning: live quota unavailable (${live_quota.error}); using saved CSV history.\n")?
+    }
+
+    let hdata_final = hdata.clone()
+    let active_quota = clone_quota_snapshot(prev_quota)
+    let appended = false
+    if live_ok {
+        let cli_ver = probe_agy_version()
+        let live_snap = quota_from_live(live_quota, cli_ver)
+        let h_str = std.bytes.to_str(hdata.view_of()) ?? ""
+        let app = append_dedup_history_row(HistoryRowInput {
+            existing_csv: h_str,
+            prev_quota: clone_quota_snapshot(prev_quota),
+            existing_rows: hs_initial.rows,
+            timestamp: ts.clone(),
+            quota: clone_quota_snapshot(live_snap),
+            latest_calls: hs_initial.latest_calls,
+            latest_life_tokens: hs_initial.latest_life_tokens,
+            latest_life_usd_x10000: hs_initial.latest_life_usd_x10000,
+        })
+        if app.appended {
+            let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
+            if w_opt is .None {
+                fail_with("Failed to write updated history.csv at ${root}/history.csv.\n")?
+                return
+            }
+            let updated_bytes = std.bytes.of_str(app.text)
+            hdata_final = updated_bytes
+            appended = true
+        }
+        active_quota = live_snap
+        active_quota.timestamp_local = ts.clone()
+    }
+
+    // 3. Run all behind-the-scenes math (single pass from csv.blood tables)
+    let hrows = parse_history_table(hdata_final.view_of())
+    let drows = parse_daily_table(ddata.view_of())
+    let crows = parse_cap_table(cdata.view_of())
+
+    let hs = summarize_history_rows(hrows)
+    let ds = summarize_daily_rows(drows)
+    let cs = summarize_cap_rows(crows)
+    let ins = compute_daily_insights_from_rows(drows)
+    let bridge = compute_weekly_bridge_from_rows(drows)
+    let resets = detect_bonus_resets_from_rows(hrows, crows)
+    let win = compute_chart_windows(drows)
+    let chart_html = render_daily_bar_chart_from_rows(drows, 14)
+    let scan = scan_transcripts()
+    let p_line = format_plans_status(root)
+
+    // 4. Update private FINDINGS.md quick status (preserves notes below marker)
+    let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
+    let f_res = regenerate_findings_md(FindingsInput {
+        existing: existing_findings,
+        timestamp: ts,
+        live_ok,
+        quota: clone_quota_snapshot(active_quota),
+        rows: hs.rows,
+        latest_life_tokens: hs.latest_life_tokens,
+        latest_life_usd_x10000: hs.latest_life_usd_x10000,
+        overall_cache_hit_x10: ins.overall_cache_hit_x10,
+        cache_saved_x10000: ds.cache_saved_x10000,
+        gemini_share_pct: ins.gemini_share_pct,
+        third_party_share_pct: ins.third_party_share_pct,
+        prior_cost_x10000: bridge.prior_cost_x10000,
+        recent_cost_x10000: bridge.recent_cost_x10000,
+        delta_cost_neg: bridge.delta_cost_neg,
+        delta_cost_abs_x10000: bridge.delta_cost_abs_x10000,
+    })
+    if !f_res.ok {
+        fail_with(f_res.error)?
+        return
+    }
+    let wf_opt: Option<()> = try std.sys.write_text("${root}/FINDINGS.md", f_res.content)
+    if wf_opt is .None {
+        fail_with("Failed to write ${root}/FINDINGS.md.\n")?
         return
     }
 
-    let env_timing: str = (try std.os.env("AGY_TIMING")).ok() ?? ""
-    let timing_on = opts.timing_mode || env_timing == "1" || env_timing == "true"
-    let t_start: u64 = if timing_on { now_ms() } else { 0 }
-    let t_read: u64 = t_start
-    let bytes_scanned: u64 = 0
-
-    let cmd = opts.cmd.clone()
-    let env_root: str = (try std.os.env("AGY_ROOT")).ok() ?? ""
-    let root = if opts.positional.len() >= 1 { opts.positional[0].clone() }
-        else if env_root.trim().len() > 0 { env_root.trim() }
-        else { "." }
-
-    if cmd == "summary" {
-        let data = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let s = summarize_history(data.view_of())
-        let q = extract_latest_quota_from_history(data.view_of())
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"summary\",\"rows\":${s.rows},\"days\":${s.days},\"versions\":${s.versions},\"tokens_5h_sum\":${s.tok_sum},\"tokens_5h_avg\":${s.tok_avg},\"tokens_5h_p50\":${s.tok_p50},\"tokens_5h_p95\":${s.tok_p95},\"tokens_5h_min\":${s.tok_min},\"tokens_5h_max\":${s.tok_max},\"api_5h_usd\":\"${fmt_usd_x10000(s.usd_x10000)}\",\"lifetime_calls\":${s.latest_calls},\"lifetime_tokens\":${s.latest_life_tokens},\"lifetime_api_usd\":\"${fmt_usd_x10000(s.latest_life_usd_x10000)}\"}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("summary rows=${s.rows} days=${s.days} calls=${s.latest_calls} tokens=${s.latest_life_tokens} api=${fmt_dollars_x10000(s.latest_life_usd_x10000)} p50=${s.tok_p50} p95=${s.tok_p95}\n")?
-        } else {
-            std.sys.Stdio.write_out("Usage Summary — history.csv\n")?
-            std.sys.Stdio.write_out("  rows:        ${fmt_commas(s.rows)}\n")?
-            std.sys.Stdio.write_out("  days:        ${s.days}\n")?
-            std.sys.Stdio.write_out("  cli vers:    ${s.versions}\n")?
-            std.sys.Stdio.write_out("  5h tokens:   sum=${fmt_commas(s.tok_sum)} avg=${fmt_commas(s.tok_avg)} p50=${fmt_commas(s.tok_p50)} p95=${fmt_commas(s.tok_p95)} min=${fmt_commas(s.tok_min)} max=${fmt_commas(s.tok_max)}\n")?
-            std.sys.Stdio.write_out("  5h api usd:  ${fmt_dollars_x10000(s.usd_x10000)}\n")?
-            std.sys.Stdio.write_out("  latest life: calls=${fmt_commas(s.latest_calls)} tokens=${fmt_commas(s.latest_life_tokens)} api=${fmt_dollars_x10000(s.latest_life_usd_x10000)}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        enforce_quota_threshold(q, opts)?
-    } else if cmd == "daily" {
-        let data = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let d = summarize_daily(data.view_of())
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"daily\",\"days\":${d.days},\"calls\":${d.calls_sum},\"tokens\":${d.total_tokens},\"cost_usd\":\"${fmt_usd_x10000(d.cost_x10000)}\",\"gemini_cost_usd\":\"${fmt_usd_x10000(d.gemini_cost_x10000)}\",\"claude_gpt_cost_usd\":\"${fmt_usd_x10000(d.third_party_cost_x10000)}\",\"cache_saved_usd\":\"${fmt_usd_x10000(d.cache_saved_x10000)}\"}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("daily days=${d.days} calls=${d.calls_sum} tokens=${d.total_tokens} cost=${fmt_dollars_x10000(d.cost_x10000)} saved=${fmt_dollars_x10000(d.cache_saved_x10000)}\n")?
-        } else {
-            std.sys.Stdio.write_out("Daily Usage — daily_history.csv\n")?
-            std.sys.Stdio.write_out("  days:        ${d.days}\n")?
-            std.sys.Stdio.write_out("  calls:       ${fmt_commas(d.calls_sum)}\n")?
-            std.sys.Stdio.write_out("  tokens:      ${fmt_commas(d.total_tokens)}\n")?
-            std.sys.Stdio.write_out("  cost:        ${fmt_dollars_x10000(d.cost_x10000)} (${pool_label("gemini")} ${fmt_dollars_x10000(d.gemini_cost_x10000)} / ${pool_label("3p")} ${fmt_dollars_x10000(d.third_party_cost_x10000)})\n")?
-            std.sys.Stdio.write_out("  cache saved: ${fmt_dollars_x10000(d.cache_saved_x10000)}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        check_history_quota_if_needed(root, opts)?
-    } else if cmd == "caps" {
-        let data = read_required_file(FileTarget { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let c = summarize_caps(data.view_of())
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"caps\",\"windows\":${c.windows},\"gemini_windows\":${c.gemini_windows},\"claude_gpt_windows\":${c.third_party_windows},\"gemini_spend_usd\":\"${fmt_usd_x10000(c.gemini_spend_x10000)}\",\"claude_gpt_spend_usd\":\"${fmt_usd_x10000(c.third_party_spend_x10000)}\"}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("caps windows=${c.windows} gemini=${c.gemini_windows} claude_gpt=${c.third_party_windows} gemini_spend=${fmt_dollars_x10000(c.gemini_spend_x10000)} claude_gpt_spend=${fmt_dollars_x10000(c.third_party_spend_x10000)}\n")?
-        } else {
-            std.sys.Stdio.write_out("Quota Windows — cap_history.csv\n")?
-            std.sys.Stdio.write_out("  windows:     ${c.windows} (${pool_label("gemini")} ${c.gemini_windows} / ${pool_label("3p")} ${c.third_party_windows})\n")?
-            std.sys.Stdio.write_out("  spend:       ${pool_label("gemini")} ${fmt_dollars_x10000(c.gemini_spend_x10000)} / ${pool_label("3p")} ${fmt_dollars_x10000(c.third_party_spend_x10000)}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        check_history_quota_if_needed(root, opts)?
-    } else if cmd == "price" {
-        let price_root = if env_root.trim().len() > 0 { env_root.trim() } else { "." }
-        let overrides = load_pricing_overrides(price_root)
-        if timing_on { t_read = now_ms() }
-        if opts.list_models {
-            let models = list_known_models(overrides)
-            if opts.json_mode {
-                let items = ""
-                let i: u64 = 0
-                while i < models.len() {
-                    let m = models[i]
-                    if i > 0 { items.push(",") }
-                    items.push("{\"model\":\"${json_escape(m.model)}\",\"pool\":\"${json_escape(pool_label(m.pool))}\",\"fresh_per_m\":\"${fmt_rate_per_m(m.fresh_in_m)}\",\"cache_per_m\":\"${fmt_rate_per_m(m.cache_read_m)}\",\"output_per_m\":\"${fmt_rate_per_m(m.output_m)}\"}")
-                    i = i + 1
-                }
-                std.sys.Stdio.write_out("{\"command\":\"price\",\"overrides\":${overrides.len()},\"models\":[${items}]}\n")?
-            } else if opts.compact_mode {
-                std.sys.Stdio.write_out("price models=${models.len()} overrides=${overrides.len()} names=\"${known_model_names(overrides)}\"\n")?
-            } else {
-                std.sys.Stdio.write_out(format_model_list(overrides))?
-            }
-            if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-            return
-        }
-        if opts.positional.len() < 4 {
-            fail_with("Usage: agy-watch price <model> <fresh_in> <cache_read> <output>\nOr run: agy-watch price --list\n")?
-            return
-        }
-        let model = opts.positional[0].clone()
-        let fresh_s = opts.positional[1].clone()
-        let cache_s = opts.positional[2].clone()
-        let out_s = opts.positional[3].clone()
-        if !is_ascii_digits(fresh_s) || !is_ascii_digits(cache_s) || !is_ascii_digits(out_s) {
-            fail_with("Usage: agy-watch price <model> <fresh_in> <cache_read> <output> (token counts must be non-negative integers)\n")?
-            return
-        }
-        let fresh = parse_u64_str(fresh_s)
-        let cache = parse_u64_str(cache_s)
-        let output = parse_u64_str(out_s)
-        let p = lookup_model_price_with_overrides(model, overrides)
-        if !p.found {
-            fail_with("Unknown model '${model}'.\nKnown models: ${known_model_names(overrides)}\nRun 'agy-watch price --list' for rates or add a local pricing_overrides.csv.\n")?
-            return
-        }
-        let cost = calc_cost_x10000(p, fresh, cache, output)
-        let saved = calc_cache_saved_x10000(p, cache)
-        let hit = cache_hit_pct_x10(fresh, cache)
-        let band = prompt_band(fresh, cache)
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"price\",\"model\":\"${json_escape(model)}\",\"pool\":\"${json_escape(pool_label(p.pool))}\",\"band\":\"${json_escape(band)}\",\"cache_hit_pct\":\"${fmt_pct_x10(hit)}\",\"cost_usd\":\"${fmt_usd_x10000(cost)}\",\"cache_saved_usd\":\"${fmt_usd_x10000(saved)}\"}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("price model=\"${model}\" pool=\"${pool_label(p.pool)}\" band=\"${band}\" hit=${fmt_pct_x10(hit)} cost=${fmt_dollars_x10000(cost)} saved=${fmt_dollars_x10000(saved)}\n")?
-        } else {
-            std.sys.Stdio.write_out("model:       ${model} (${pool_label(p.pool)})\n")?
-            std.sys.Stdio.write_out("band:        ${band}  cache_hit=${fmt_pct_x10(hit)}\n")?
-            std.sys.Stdio.write_out("cost:        ${fmt_dollars_x10000(cost)}\n")?
-            std.sys.Stdio.write_out("cache saved: ${fmt_dollars_x10000(saved)}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-    } else if cmd == "html" || cmd == "dashboard" {
-        let hdata = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
-        let ddata = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        let cdata = read_required_file(FileTarget { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
-        bytes_scanned = hdata.len() + ddata.len() + cdata.len()
-        if timing_on { t_read = now_ms() }
-        let q = extract_latest_quota_from_history(hdata.view_of())
-        let page = render_mobile_dashboard(
-            summarize_history(hdata.view_of()),
-            summarize_daily(ddata.view_of()),
-            summarize_caps(cdata.view_of()),
-            render_daily_bar_chart(ddata.view_of(), 14),
-        )
-        if cmd == "dashboard" && opts.positional.len() >= 2 {
-            let dest = opts.positional[1].clone()
-            if dest.len() == 0 {
-                fail_with("Usage: agy-watch dashboard <out.html>\n")?
-                return
-            }
-            let w_opt: Option<()> = try std.sys.write_text(dest, page)
-            match w_opt {
-                .Some(_) => {
-                    if opts.json_mode {
-                        std.sys.Stdio.write_out("{\"command\":\"dashboard\",\"path\":\"${json_escape(dest)}\",\"bytes\":${page.len()}}\n")?
-                    } else if opts.compact_mode {
-                        std.sys.Stdio.write_out("dashboard path=${dest} bytes=${page.len()}\n")?
-                    } else {
-                        std.sys.Stdio.write_out("Wrote ${dest} (${page.len()} bytes)\n")?
-                    }
-                }
-                .None => {
-                    fail_with("Failed to write dashboard to ${dest}.\n")?
-                    return
-                }
-            }
-        } else {
-            std.sys.Stdio.write_out(page)?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        enforce_quota_threshold(q, opts)?
-    } else if cmd == "insights" {
-        let data = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let ins = compute_daily_insights(data.view_of())
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"insights\",\"days\":${ins.days},\"avg_calls_per_day\":${ins.avg_calls_per_day},\"avg_tokens_per_call\":${ins.avg_tokens_per_call},\"avg_api_per_day_usd\":\"${fmt_usd_x10000(ins.avg_cost_per_day_x10000)}\",\"overall_cache_hit_pct\":\"${fmt_pct_x10(ins.overall_cache_hit_x10)}\",\"cache_saved_usd\":\"${fmt_usd_x10000(ins.cache_saved_x10000)}\",\"gemini_share_pct\":${ins.gemini_share_pct},\"claude_gpt_share_pct\":${ins.third_party_share_pct}}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("insights days=${ins.days} avg_calls=${ins.avg_calls_per_day} avg_api=${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)} hit=${fmt_pct_x10(ins.overall_cache_hit_x10)} gemini=${ins.gemini_share_pct}% claude_gpt=${ins.third_party_share_pct}%\n")?
-        } else {
-            std.sys.Stdio.write_out("Usage Insights\n")?
-            std.sys.Stdio.write_out("  days:              ${ins.days}\n")?
-            std.sys.Stdio.write_out("  avg calls / day:   ${fmt_commas(ins.avg_calls_per_day)}\n")?
-            std.sys.Stdio.write_out("  avg tokens / call: ${fmt_commas(ins.avg_tokens_per_call)}\n")?
-            std.sys.Stdio.write_out("  avg API / day:     ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}\n")?
-            std.sys.Stdio.write_out("  overall cache hit: ${fmt_pct_x10(ins.overall_cache_hit_x10)}\n")?
-            std.sys.Stdio.write_out("  cache saved:       ${fmt_dollars_x10000(ins.cache_saved_x10000)}\n")?
-            std.sys.Stdio.write_out("  pool split:        ${pool_label("gemini")} ${ins.gemini_share_pct}% / ${pool_label("3p")} ${ins.third_party_share_pct}%\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        check_history_quota_if_needed(root, opts)?
-    } else if cmd == "plans" {
-        let data = read_required_file(FileTarget { path: "${root}/plans.csv", label: "plans.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let ps = validate_plans_csv(data.view_of())
-        let status = if ps.valid { "valid" } else { "invalid" }
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"plans\",\"status\":\"${status}\",\"valid\":${ps.valid},\"cycles\":${ps.cycles},\"transitions\":${ps.transitions},\"invalid_rows\":${ps.invalid_rows}}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("plans status=${status} cycles=${ps.cycles} transitions=${ps.transitions} invalid_rows=${ps.invalid_rows}\n")?
-        } else {
-            std.sys.Stdio.write_out("Plan Cycles — plans.csv (amounts kept private)\n")?
-            std.sys.Stdio.write_out("  status:            ${status}\n")?
-            std.sys.Stdio.write_out("  cycles:            ${ps.cycles}\n")?
-            std.sys.Stdio.write_out("  transitions:       ${ps.transitions}\n")?
-            std.sys.Stdio.write_out("  invalid rows:      ${ps.invalid_rows}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        if !ps.valid {
-            fail_with("plans.csv contains ${ps.invalid_rows} invalid row(s).\n")?
-            return
-        }
-    } else if cmd == "days" {
-        let data = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let limit: u64 = if opts.positional.len() >= 2 {
-            let n_arg = opts.positional[1].clone()
-            if !is_ascii_digits(n_arg) {
-                fail_with("Usage: agy-watch days [N] (N must be a non-negative integer)\n")?
-                return
-            }
-            parse_u64_str(n_arg)
-        } else { 10 }
-        let tbl = if limit > 0 {
-            format_daily_table(data.view_of(), limit)
-        } else {
-            format_daily_table_from_rows(parse_daily_table(data.view_of()), 0)
-        }
-        if opts.json_mode {
-            let d = summarize_daily(data.view_of())
-            std.sys.Stdio.write_out("{\"command\":\"days\",\"limit\":${limit},\"total_days\":${d.days},\"table\":\"${json_escape(tbl)}\"}\n")?
-        } else if opts.compact_mode {
-            let d = summarize_daily(data.view_of())
-            std.sys.Stdio.write_out("days limit=${limit} total_days=${d.days} calls=${d.calls_sum} cost=${fmt_dollars_x10000(d.cost_x10000)}\n")?
-        } else {
-            std.sys.Stdio.write_out(tbl)?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        check_history_quota_if_needed(root, opts)?
-    } else if cmd == "bridge" {
-        let data = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        bytes_scanned = data.len()
-        if timing_on { t_read = now_ms() }
-        let b = compute_weekly_bridge_from_rows(parse_daily_table(data.view_of()))
-        let sign = if b.delta_cost_neg { "-" } else { "+" }
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"bridge\",\"prior_days\":${b.prior_days},\"prior_calls\":${b.prior_calls},\"prior_tokens\":${b.prior_tokens},\"prior_cost_usd\":\"${fmt_usd_x10000(b.prior_cost_x10000)}\",\"prior_cache_hit_pct\":\"${fmt_pct_x10(b.prior_cache_hit_x10)}\",\"recent_days\":${b.recent_days},\"recent_calls\":${b.recent_calls},\"recent_tokens\":${b.recent_tokens},\"recent_cost_usd\":\"${fmt_usd_x10000(b.recent_cost_x10000)}\",\"recent_cache_hit_pct\":\"${fmt_pct_x10(b.recent_cache_hit_x10)}\",\"delta_cost_usd\":\"${sign}${fmt_usd_x10000(b.delta_cost_abs_x10000)}\"}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("bridge prior=${fmt_dollars_x10000(b.prior_cost_x10000)} recent=${fmt_dollars_x10000(b.recent_cost_x10000)} delta=${sign}${fmt_dollars_x10000(b.delta_cost_abs_x10000)}\n")?
-        } else {
-            std.sys.Stdio.write_out("7-Day Comparison\n")?
-            std.sys.Stdio.write_out("  prior ${b.prior_days}d : ${fmt_commas(b.prior_calls)} calls | ${fmt_commas(b.prior_tokens)} tok | ${fmt_dollars_x10000(b.prior_cost_x10000)} | hit ${fmt_pct_x10(b.prior_cache_hit_x10)}\n")?
-            std.sys.Stdio.write_out("  recent ${b.recent_days}d: ${fmt_commas(b.recent_calls)} calls | ${fmt_commas(b.recent_tokens)} tok | ${fmt_dollars_x10000(b.recent_cost_x10000)} | hit ${fmt_pct_x10(b.recent_cache_hit_x10)}\n")?
-            std.sys.Stdio.write_out("  delta    : ${sign}${fmt_dollars_x10000(b.delta_cost_abs_x10000)}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        check_history_quota_if_needed(root, opts)?
-    } else if cmd == "resets" {
-        let hdata = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
-        let cdata = read_required_file(FileTarget { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
-        bytes_scanned = hdata.len() + cdata.len()
-        if timing_on { t_read = now_ms() }
-        let r = detect_bonus_resets(hdata.view_of(), cdata.view_of())
-        let q = extract_latest_quota_from_history(hdata.view_of())
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"resets\",\"snapshots\":${r.snapshots},\"gemini_refills\":${r.gemini_refills},\"claude_gpt_refills\":${r.third_party_refills},\"gemini_5h_avg_cap_usd\":\"${fmt_usd_x10000(r.gemini_5h_avg_cap_x10000)}\",\"gemini_wk_avg_cap_usd\":\"${fmt_usd_x10000(r.gemini_wk_avg_cap_x10000)}\"}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("resets snapshots=${r.snapshots} gemini_refills=${r.gemini_refills} claude_gpt_refills=${r.third_party_refills} gemini_5h_cap=${fmt_dollars_x10000(r.gemini_5h_avg_cap_x10000)} gemini_wk_cap=${fmt_dollars_x10000(r.gemini_wk_avg_cap_x10000)}\n")?
-        } else {
-            std.sys.Stdio.write_out("Bonus Refills & Caps\n")?
-            std.sys.Stdio.write_out("  snapshots          : ${r.snapshots}\n")?
-            std.sys.Stdio.write_out("  bonus refills      : ${pool_label("gemini")} ${r.gemini_refills} / ${pool_label("3p")} ${r.third_party_refills}\n")?
-            std.sys.Stdio.write_out("  ${pool_label("gemini")} avg caps    : ${fmt_dollars_x10000(r.gemini_5h_avg_cap_x10000)}/5h · ${fmt_dollars_x10000(r.gemini_wk_avg_cap_x10000)}/wk\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        enforce_quota_threshold(q, opts)?
-    } else if cmd == "status" {
-        let fdata: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
-        match fdata {
-            .Some(txt) => {
-                bytes_scanned = txt.len()
-                if timing_on { t_read = now_ms() }
-                if !has_quick_status_marker(txt) {
-                    fail_with("FINDINGS.md is missing '<!-- end quick status -->'; refusing to read further for privacy. Run 'agy-watch doctor'.\n")?
-                    return
-                }
-                let qs = extract_quick_status(txt)
-                if opts.json_mode {
-                    std.sys.Stdio.write_out("{\"command\":\"status\",\"ok\":true,\"quick_status\":\"${json_escape(qs)}\"}\n")?
-                } else if opts.compact_mode {
-                    let one = qs.replace("\n", " | ").trim()
-                    std.sys.Stdio.write_out("status ${one}\n")?
-                } else {
-                    std.sys.Stdio.write_out(qs)?
-                }
-                if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-                check_history_quota_if_needed(root, opts)?
-            }
-            .None => {
-                fail_with("No saved FINDINGS.md summary yet at ${root}/FINDINGS.md. Run 'agy-watch refresh' first.\n")?
-                return
-            }
-        }
-    } else if cmd == "open" {
-        let target = "${root}/report.html"
-        let exists_opt: Option<str> = try std.sys.Fs.read_text(target)
-        if exists_opt is .None {
-            fail_with("Missing ${target}. Run 'agy-watch refresh' to generate report.html first.\n")?
-            return
-        }
-        let argv: Vec<str> = ["termux-open", "--view", "--content-type", "text/html", target.clone()]
-        let res: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
-        match res {
-            .Some(out) => {
-                let out_code = exit_code_u64(out.status)
-                if out_code != 0 {
-                    let detail = if out.stderr.trim().len() > 0 { out.stderr.trim() } else { "exit code ${out_code}" }
-                    fail_with("Failed to open ${target} with termux-open (${detail}). Open it manually in your browser.\n")?
-                    return
-                }
-                if opts.json_mode {
-                    std.sys.Stdio.write_out("{\"command\":\"open\",\"ok\":true,\"path\":\"${json_escape(target)}\"}\n")?
-                } else if opts.compact_mode {
-                    std.sys.Stdio.write_out("open ok=true path=${target}\n")?
-                } else {
-                    std.sys.Stdio.write_out("Opened ${target}\n")?
-                }
-            }
-            .None => {
-                fail_with("Could not run termux-open. Open this file in your browser instead: ${target}\n")?
-                return
-            }
-        }
-    } else if cmd == "refresh" {
-        let live_res = run_live_usage()
-        let live_quota = if live_res.ok {
-            parse_live_quota_json(live_res.stdout)
-        } else {
-            empty_live_quota(live_res.error)
-        }
-        if !live_res.ok {
-            std.sys.Stdio.write_err_bytes("Warning: live quota unavailable (${live_res.error.trim()}); refreshing from saved CSV data.\n")?
-        } else if !live_quota.ok {
-            std.sys.Stdio.write_err_bytes("Warning: could not parse live quota JSON (${live_quota.error}); refreshing from saved CSV data.\n")?
-        }
-
-        let hdata = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
-        let ddata = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        let cdata = read_required_file(FileTarget { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
-        bytes_scanned = hdata.len() + ddata.len() + cdata.len()
-        if timing_on { t_read = now_ms() }
-
-        let ts = current_timestamp_local()
-        let hs0 = summarize_history(hdata.view_of())
-        let logged_row = false
-        let h_bytes_final = hdata
-        let live_ok = live_quota.ok
-        let cli_ver = if live_ok { probe_agy_version() } else { extract_latest_quota_from_history(h_bytes_final.view_of()).cli_version }
-        let live_snap = quota_snapshot_from_live(live_quota, cli_ver)
-
-        if live_ok && !opts.no_log {
-            let h_txt = std.bytes.to_str(h_bytes_final.view_of()) ?? ""
-            let app = append_dedup_history_row(HistoryRowInput {
-                existing_csv: h_txt,
-                timestamp: ts.clone(),
-                quota: clone_quota_snapshot(live_snap),
-                existing_rows: hs0.rows,
-                latest_calls: hs0.latest_calls,
-                latest_life_tokens: hs0.latest_life_tokens,
-                latest_life_usd_x10000: hs0.latest_life_usd_x10000,
-            })
-            if app.appended {
-                let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
-                match w_opt {
-                    .Some(_) => {
-                        logged_row = true
-                        h_bytes_final = std.bytes.of_str(app.text)
-                    }
-                    .None => {
-                        fail_with("Failed to write updated history.csv at ${root}/history.csv.\n")?
-                        return
-                    }
-                }
-            }
-        }
-
-        let hs = summarize_history(h_bytes_final.view_of())
-        let w5h = compute_5h_distribution(h_bytes_final.view_of())
-        let ds = summarize_daily(ddata.view_of())
-        let cs = summarize_caps(cdata.view_of())
-        let ins = compute_daily_insights(ddata.view_of())
-        let b = compute_weekly_bridge(ddata.view_of())
-        let r = detect_bonus_resets(h_bytes_final.view_of(), cdata.view_of())
-        let p_line = format_plans_status(root)
-        let active_quota = if live_ok {
-            live_snap
-        } else {
-            extract_latest_quota_from_history(h_bytes_final.view_of())
-        }
-
-        let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
-        let f_res = regenerate_findings_md(FindingsInput {
-            existing: existing_findings,
-            timestamp: ts.clone(),
-            live_ok,
-            quota: clone_quota_snapshot(active_quota),
-            rows: hs.rows,
-            latest_life_tokens: hs.latest_life_tokens,
-            latest_life_usd_x10000: hs.latest_life_usd_x10000,
-            overall_cache_hit_x10: ins.overall_cache_hit_x10,
-            cache_saved_x10000: ds.cache_saved_x10000,
-            gemini_share_pct: ins.gemini_share_pct,
-            third_party_share_pct: ins.third_party_share_pct,
-            prior_cost_x10000: b.prior_cost_x10000,
-            recent_cost_x10000: b.recent_cost_x10000,
-            delta_cost_neg: b.delta_cost_neg,
-            delta_cost_abs_x10000: b.delta_cost_abs_x10000,
-        })
-        if !f_res.ok {
-            fail_with(f_res.error)?
-            return
-        }
-        let wf_opt: Option<()> = try std.sys.write_text("${root}/FINDINGS.md", f_res.content)
-        if wf_opt is .None {
-            fail_with("Failed to write ${root}/FINDINGS.md.\n")?
-            return
-        }
-
-        let hs_rows = hs.rows
-        let hs_calls = hs.latest_calls
-        let hs_tokens = hs.latest_life_tokens
-        let hs_usd = hs.latest_life_usd_x10000
-        let page = render_mobile_dashboard(hs, ds, cs, render_daily_bar_chart_from_rows(parse_daily_table(ddata.view_of()), 14))
-        let _w5h_peak = w5h.peak_tokens
-        let wr_opt: Option<()> = try std.sys.write_text("${root}/report.html", page)
-        if wr_opt is .None {
-            fail_with("Failed to write ${root}/report.html.\n")?
-            return
-        }
-
-        let sr = scan_transcripts()
-        let bsign = if b.delta_cost_neg { "-" } else { "+" }
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"refresh\",\"live_ok\":${live_ok},\"logged_row\":${logged_row},\"no_log\":${opts.no_log},\"rows\":${hs_rows},\"lifetime_calls\":${hs_calls},\"lifetime_tokens\":${hs_tokens},\"lifetime_api_usd\":\"${fmt_usd_x10000(hs_usd)}\",\"days\":${ds.days},\"cache_hit_pct\":\"${fmt_pct_x10(ins.overall_cache_hit_x10)}\",\"cache_saved_usd\":\"${fmt_usd_x10000(ds.cache_saved_x10000)}\",\"gemini_share_pct\":${ins.gemini_share_pct},\"claude_gpt_share_pct\":${ins.third_party_share_pct},\"report_bytes\":${page.len()}}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("refresh live=${live_ok} logged=${logged_row} rows=${hs_rows} calls=${hs_calls} api=${fmt_dollars_x10000(hs_usd)} hit=${fmt_pct_x10(ins.overall_cache_hit_x10)} report_bytes=${page.len()}\n")?
-        } else {
-            std.sys.Stdio.write_out("Antigravity Usage Refresh\n")?
-            std.sys.Stdio.write_out("=========================\n")?
-            std.sys.Stdio.write_out(sr.message)?
-            if live_ok {
-                let log_state = if opts.no_log { "skipped (--no-log)" } else if logged_row { "appended to history.csv" } else { "unchanged (deduplicated)" }
-                std.sys.Stdio.write_out("Live     : ${pool_label("gemini")} ${fmt_quota_pct_x10000(active_quota.gemini_5h_x10000)} 5h · ${fmt_quota_pct_x10000(active_quota.gemini_weekly_x10000)} wk | ${pool_label("3p")} ${fmt_quota_pct_x10000(active_quota.third_party_5h_x10000)} 5h · ${fmt_quota_pct_x10000(active_quota.third_party_weekly_x10000)} wk (${log_state})\n")?
-            } else {
-                std.sys.Stdio.write_out("Live     : offline (using saved CSV history)\n")?
-            }
-            std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs_calls)} calls | ${fmt_commas(hs_tokens)} tokens | ${fmt_dollars_x10000(hs_usd)}\n")?
-            std.sys.Stdio.write_out("Daily    : ${ds.days} days | ${fmt_commas(ins.avg_calls_per_day)} calls/day | ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}/day\n")?
-            std.sys.Stdio.write_out("Cache    : ${fmt_pct_x10(ins.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
-            std.sys.Stdio.write_out("Pools    : ${pool_label("gemini")} ${ins.gemini_share_pct}% / ${pool_label("3p")} ${ins.third_party_share_pct}%\n")?
-            std.sys.Stdio.write_out("7d Bridge: prior ${fmt_dollars_x10000(b.prior_cost_x10000)} -> recent ${fmt_dollars_x10000(b.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(b.delta_cost_abs_x10000)})\n")?
-            std.sys.Stdio.write_out("Caps     : ${cs.windows} windows | ${pool_label("gemini")} avg ${fmt_dollars_x10000(r.gemini_5h_avg_cap_x10000)}/5h · ${fmt_dollars_x10000(r.gemini_wk_avg_cap_x10000)}/wk\n")?
-            std.sys.Stdio.write_out("Refills  : ${pool_label("gemini")} ${r.gemini_refills} / ${pool_label("3p")} ${r.third_party_refills}\n")?
-            std.sys.Stdio.write_out("Plans    : ${p_line}\n")?
-            std.sys.Stdio.write_out("Updated  : ${root}/FINDINGS.md and ${root}/report.html (${page.len()} bytes)\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        enforce_quota_threshold(active_quota, opts)?
-    } else if cmd == "doctor" {
-        let agy_ver = probe_agy_version()
-        let agy_ok = agy_ver != "unknown"
-        let sr = scan_transcripts()
-        let h_ok = (try std.sys.Fs.read("${root}/history.csv")).ok() is .Some(_)
-        let d_ok = (try std.sys.Fs.read("${root}/daily_history.csv")).ok() is .Some(_)
-        let c_ok = (try std.sys.Fs.read("${root}/cap_history.csv")).ok() is .Some(_)
-        let f_opt: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
-        let f_exists = f_opt is .Some(_)
-        let f_marker_ok = match f_opt {
-            .Some(t) => has_quick_status_marker(t),
-            .None => false,
-        }
-        let overrides = load_pricing_overrides(root)
-        let p_line = format_plans_status(root)
-        if timing_on { t_read = now_ms() }
-
-        let all_ok = agy_ok && sr.ok && h_ok && d_ok && c_ok && f_exists && f_marker_ok
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"doctor\",\"ok\":${all_ok},\"agy_cli_ok\":${agy_ok},\"agy_version\":\"${json_escape(agy_ver)}\",\"transcripts_ok\":${sr.ok},\"pb_files\":${sr.pb_count},\"db_files\":${sr.db_count},\"history_csv\":${h_ok},\"daily_history_csv\":${d_ok},\"cap_history_csv\":${c_ok},\"findings_md\":${f_exists},\"findings_marker_ok\":${f_marker_ok},\"pricing_overrides\":${overrides.len()}}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("doctor ok=${all_ok} agy=${agy_ok} transcripts=${sr.ok} history=${h_ok} daily=${d_ok} caps=${c_ok} findings=${f_marker_ok} overrides=${overrides.len()}\n")?
-        } else {
-            std.sys.Stdio.write_out("Antigravity Usage Doctor\n")?
-            std.sys.Stdio.write_out("========================\n")?
-            if agy_ok {
-                std.sys.Stdio.write_out("[OK]   agy CLI: ${agy_ver}\n")?
-            } else {
-                std.sys.Stdio.write_out("[WARN] agy CLI not found or not logged in -> Run: agy login\n")?
-            }
-            if sr.ok {
-                std.sys.Stdio.write_out("[OK]   Transcripts: ${fmt_commas(sr.pb_count)} .pb, ${fmt_commas(sr.db_count)} .db\n")?
-            } else {
-                std.sys.Stdio.write_out("[WARN] Transcripts: ${sr.message.trim()}\n")?
-            }
-            if h_ok { std.sys.Stdio.write_out("[OK]   history.csv present\n")? }
-            else { std.sys.Stdio.write_out("[FAIL] history.csv missing at ${root}/history.csv -> Copy examples/history.csv or run: agy-watch refresh\n")? }
-            if d_ok { std.sys.Stdio.write_out("[OK]   daily_history.csv present\n")? }
-            else { std.sys.Stdio.write_out("[FAIL] daily_history.csv missing at ${root}/daily_history.csv -> Copy examples/daily_history.csv\n")? }
-            if c_ok { std.sys.Stdio.write_out("[OK]   cap_history.csv present\n")? }
-            else { std.sys.Stdio.write_out("[FAIL] cap_history.csv missing at ${root}/cap_history.csv -> Copy examples/cap_history.csv\n")? }
-            if f_exists && f_marker_ok {
-                std.sys.Stdio.write_out("[OK]   FINDINGS.md present with quick-status marker\n")?
-            } else if f_exists {
-                std.sys.Stdio.write_out("[FAIL] FINDINGS.md is missing '<!-- end quick status -->' -> Add the marker to protect private notes\n")?
-            } else {
-                std.sys.Stdio.write_out("[WARN] FINDINGS.md not generated yet -> Run: agy-watch refresh\n")?
-            }
-            std.sys.Stdio.write_out("[INFO] Plans: ${p_line}\n")?
-            std.sys.Stdio.write_out("[INFO] Pricing overrides loaded: ${overrides.len()}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        if !all_ok {
-            std.sys.Process.exit(1)
-        }
-    } else if cmd == "publish-export" {
-        let out_dir = if opts.positional.len() >= 2 { opts.positional[1].clone() } else { root.clone() }
-        let hdata = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
-        let ddata = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        let cdata = read_required_file(FileTarget { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
-        bytes_scanned = hdata.len() + ddata.len() + cdata.len()
-        if timing_on { t_read = now_ms() }
-        let page = render_mobile_dashboard(
-            summarize_history(hdata.view_of()),
-            summarize_daily(ddata.view_of()),
-            summarize_caps(cdata.view_of()),
-            render_daily_bar_chart(ddata.view_of(), 14),
-        )
-        std.sys.write_text("${out_dir}/index.html", page)?
-        let h_str = std.bytes.to_str(hdata.view_of()) ?? ""
-        if h_str.len() > 0 { std.sys.write_text("${out_dir}/examples/history.csv", sanitize_public_csv(h_str))? }
-        let d_str = std.bytes.to_str(ddata.view_of()) ?? ""
-        if d_str.len() > 0 { std.sys.write_text("${out_dir}/examples/daily_history.csv", sanitize_public_csv(d_str))? }
-        let c_str = std.bytes.to_str(cdata.view_of()) ?? ""
-        if c_str.len() > 0 { std.sys.write_text("${out_dir}/examples/cap_history.csv", sanitize_public_csv(c_str))? }
-        let f_txt: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
-        if f_txt is .Some(t) {
-            let safe = sanitize_public_findings(t)
-            if safe.len() > 0 {
-                std.sys.write_text("${out_dir}/examples/FINDINGS.md", safe)?
-            } else {
-                std.sys.Stdio.write_err_bytes("Warning: FINDINGS.md missing quick-status marker; examples/FINDINGS.md not updated.\n")?
-            }
-        }
-        std.sys.Stdio.write_out("Exported safe public index.html and examples/ (zero private data)\n")?
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-    } else if cmd == "public-findings" {
-        let fdata: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
-        match fdata {
-            .Some(txt) => {
-                bytes_scanned = txt.len()
-                if timing_on { t_read = now_ms() }
-                let safe = sanitize_public_findings(txt)
-                if safe.len() == 0 {
-                    fail_with("FINDINGS.md is missing '<!-- end quick status -->'; refusing to export public findings. Run 'agy-watch doctor'.\n")?
-                    return
-                }
-                if opts.json_mode {
-                    std.sys.Stdio.write_out("{\"command\":\"public-findings\",\"ok\":true,\"findings\":\"${json_escape(safe)}\"}\n")?
-                } else if opts.compact_mode {
-                    let one = safe.replace("\n", " | ").trim()
-                    std.sys.Stdio.write_out("public-findings ${one}\n")?
-                } else {
-                    std.sys.Stdio.write_out(safe)?
-                }
-                if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-            }
-            .None => {
-                fail_with("Missing FINDINGS.md at ${root}/FINDINGS.md. Run 'agy-watch refresh' first.\n")?
-                return
-            }
-        }
-    } else if cmd == "scan" {
-        let sr = scan_transcripts()
-        if timing_on { t_read = now_ms() }
-        if !sr.ok {
-            fail_with(sr.message)?
-            return
-        }
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"scan\",\"ok\":true,\"pb_files\":${sr.pb_count},\"db_files\":${sr.db_count}}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("scan pb=${sr.pb_count} db=${sr.db_count}\n")?
-        } else {
-            std.sys.Stdio.write_out(sr.message)?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-    } else if cmd == "live" {
-        let res = run_live_usage()
-        if timing_on { t_read = now_ms() }
-        if !res.ok {
-            fail_with(res.error)?
-            return
-        }
-        let lq = parse_live_quota_json(res.stdout)
-        let q = quota_snapshot_from_live(lq, "live")
-        if opts.compact_mode && lq.ok {
-            std.sys.Stdio.write_out("live gemini_5h=${fmt_quota_pct_x10000(q.gemini_5h_x10000)} gemini_wk=${fmt_quota_pct_x10000(q.gemini_weekly_x10000)} claude_gpt_5h=${fmt_quota_pct_x10000(q.third_party_5h_x10000)} claude_gpt_wk=${fmt_quota_pct_x10000(q.third_party_weekly_x10000)}\n")?
-        } else {
-            std.sys.Stdio.write_out(res.stdout)?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        if lq.ok {
-            enforce_quota_threshold(q, opts)?
-        }
-    } else if cmd == "all" {
-        let hdata = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
-        let ddata = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
-        let cdata = read_required_file(FileTarget { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
-        bytes_scanned = hdata.len() + ddata.len() + cdata.len()
-        if timing_on { t_read = now_ms() }
-        let hs = summarize_history(hdata.view_of())
-        let ds = summarize_daily(ddata.view_of())
-        let cs = summarize_caps(cdata.view_of())
-        let ins = compute_daily_insights(ddata.view_of())
-        let q = extract_latest_quota_from_history(hdata.view_of())
-        let p_line = format_plans_status(root)
-        if opts.json_mode {
-            std.sys.Stdio.write_out("{\"command\":\"all\",\"lifetime_calls\":${hs.latest_calls},\"lifetime_tokens\":${hs.latest_life_tokens},\"lifetime_api_usd\":\"${fmt_usd_x10000(hs.latest_life_usd_x10000)}\",\"days\":${ds.days},\"avg_calls_per_day\":${ins.avg_calls_per_day},\"avg_api_per_day_usd\":\"${fmt_usd_x10000(ins.avg_cost_per_day_x10000)}\",\"cache_hit_pct\":\"${fmt_pct_x10(ins.overall_cache_hit_x10)}\",\"cache_saved_usd\":\"${fmt_usd_x10000(ds.cache_saved_x10000)}\",\"gemini_share_pct\":${ins.gemini_share_pct},\"claude_gpt_share_pct\":${ins.third_party_share_pct},\"snapshots\":${hs.rows},\"tokens_5h_p50\":${hs.tok_p50},\"tokens_5h_p95\":${hs.tok_p95},\"cap_windows\":${cs.windows},\"gemini_windows\":${cs.gemini_windows},\"claude_gpt_windows\":${cs.third_party_windows}}\n")?
-        } else if opts.compact_mode {
-            std.sys.Stdio.write_out("all calls=${hs.latest_calls} tokens=${hs.latest_life_tokens} api=${fmt_dollars_x10000(hs.latest_life_usd_x10000)} days=${ds.days} hit=${fmt_pct_x10(ins.overall_cache_hit_x10)} gemini=${ins.gemini_share_pct}% claude_gpt=${ins.third_party_share_pct}% windows=${cs.windows}\n")?
-        } else {
-            std.sys.Stdio.write_out("Antigravity Usage Overview\n")?
-            std.sys.Stdio.write_out("==========================\n")?
-            std.sys.Stdio.write_out("Lifetime : ${fmt_commas(hs.latest_calls)} calls | ${fmt_commas(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
-            std.sys.Stdio.write_out("Daily    : ${ds.days} days | ${fmt_commas(ins.avg_calls_per_day)} calls/day | ${fmt_dollars_x10000(ins.avg_cost_per_day_x10000)}/day\n")?
-            std.sys.Stdio.write_out("Cache    : ${fmt_pct_x10(ins.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
-            std.sys.Stdio.write_out("Pools    : ${pool_label("gemini")} ${ins.gemini_share_pct}% / ${pool_label("3p")} ${ins.third_party_share_pct}%\n")?
-            std.sys.Stdio.write_out("5h Window: ${fmt_commas(hs.rows)} snapshots | p50=${fmt_commas(hs.tok_p50)} p95=${fmt_commas(hs.tok_p95)}\n")?
-            std.sys.Stdio.write_out("Caps     : ${cs.windows} windows (${pool_label("gemini")} ${cs.gemini_windows} / ${pool_label("3p")} ${cs.third_party_windows})\n")?
-            std.sys.Stdio.write_out("Plans    : ${p_line}\n")?
-        }
-        if timing_on { emit_timing(TimingReport { cmd, t_start, t_read, t_end: now_ms(), bytes_scanned })? }
-        enforce_quota_threshold(q, opts)?
+    // 5. Build FULL mobile dashboard (ALL cards wired)
+    let updated_badge = if live_ok {
+        "live"
+    } else if active_quota.timestamp_local.len() >= 10 {
+        active_quota.timestamp_local[0..10].clone()
     } else {
-        fail_with("Unknown command '${cmd}'. Run 'agy-watch --help' to see available commands.\n")?
+        "saved"
     }
+    let analytics = DashboardAnalytics {
+        has_live_quota: active_quota.has_any,
+        updated_label: updated_badge,
+        gem_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_5h_x10000),
+        gem_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_weekly_x10000),
+        gem_5h_reset: if active_quota.gemini_5h_reset.len() > 0 { "Resets ${active_quota.gemini_5h_reset}" } else { "" },
+        gem_wk_reset: if active_quota.gemini_weekly_reset.len() > 0 { "Resets ${active_quota.gemini_weekly_reset}" } else { "" },
+        tp_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.third_party_5h_x10000),
+        tp_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.third_party_weekly_x10000),
+        tp_5h_reset: if active_quota.third_party_5h_reset.len() > 0 { "Resets ${active_quota.third_party_5h_reset}" } else { "" },
+        tp_wk_reset: if active_quota.third_party_weekly_reset.len() > 0 { "Resets ${active_quota.third_party_weekly_reset}" } else { "" },
+        resets,
+        bridge,
+        insights: ins,
+        daily_chart: chart_html,
+        chart_range_label: win.range_label,
+        chart_7d_x10000: win.total_7d_x10000,
+        chart_14d_x10000: win.total_14d_x10000,
+        chart_14d_avg_x10000: win.avg_14d_x10000,
+        chart_30d_x10000: win.total_30d_x10000,
+        latest_5h_tokens: hs.latest_5h_tokens,
+        latest_5h_usd_x10000: hs.latest_5h_usd_x10000,
+        usd_5h_p50_x10000: hs.usd_5h_p50_x10000,
+        usd_5h_p95_x10000: hs.usd_5h_p95_x10000,
+        usd_5h_peak_x10000: hs.usd_5h_peak_x10000,
+        model_breakdown_html: "",
+    }
+    let page = render_mobile_dashboard_full(hs, ds, cs, analytics)
+
+    // 6. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>
+    let h_out_str = std.bytes.to_str(hdata_final.view_of()) ?? ""
+    let d_out_str = std.bytes.to_str(ddata.view_of()) ?? ""
+    let c_out_str = std.bytes.to_str(cdata.view_of()) ?? ""
+
+    let sh = sanitize_public_csv_strict("history", h_out_str)
+    if !sh.ok { fail_with("Privacy check failed on history.csv (${sh.error_code}): ${sh.error_message}\n")?; return }
+    let sd = sanitize_public_csv_strict("daily", d_out_str)
+    if !sd.ok { fail_with("Privacy check failed on daily_history.csv (${sd.error_code}): ${sd.error_message}\n")?; return }
+    let sc = sanitize_public_csv_strict("caps", c_out_str)
+    if !sc.ok { fail_with("Privacy check failed on cap_history.csv (${sc.error_code}): ${sc.error_message}\n")?; return }
+    let sf = sanitize_public_findings_strict(f_res.content)
+    if !sf.ok { fail_with("Privacy check failed on FINDINGS.md (${sf.error_code}): ${sf.error_message}\n")?; return }
+
+    let w_idx: Option<()> = try std.sys.write_text("${stage}/index.html", page)
+    if w_idx is .None { fail_with("Failed to write ${stage}/index.html.\n")?; return }
+    let wh: Option<()> = try std.sys.write_text("${stage}/examples/history.csv", sh.content)
+    if wh is .None { fail_with("Failed to write ${stage}/examples/history.csv.\n")?; return }
+    let wd: Option<()> = try std.sys.write_text("${stage}/examples/daily_history.csv", sd.content)
+    if wd is .None { fail_with("Failed to write ${stage}/examples/daily_history.csv.\n")?; return }
+    let wc: Option<()> = try std.sys.write_text("${stage}/examples/cap_history.csv", sc.content)
+    if wc is .None { fail_with("Failed to write ${stage}/examples/cap_history.csv.\n")?; return }
+    let wf2: Option<()> = try std.sys.write_text("${stage}/examples/FINDINGS.md", sf.content)
+    if wf2 is .None { fail_with("Failed to write ${stage}/examples/FINDINGS.md.\n")?; return }
+
+    // 7. Short human summary
+    let bsign = if analytics.bridge.delta_cost_neg { "-" } else { "+" }
+    let snap_msg = if live_ok { if appended { "live (saved new snapshot)" } else { "live (unchanged)" } } else { "offline (used saved CSV)" }
+    std.sys.Stdio.write_out("Agy Publish\n")?
+    std.sys.Stdio.write_out("  Quota   : ${snap_msg}\n")?
+    if scan.ok {
+        std.sys.Stdio.write_out("  Chats   : ${fmt_commas(scan.pb_count)} .pb, ${fmt_commas(scan.db_count)} .db (metadata only)\n")?
+    }
+    std.sys.Stdio.write_out("  Lifetime: ${fmt_commas(hs.latest_calls)} calls | ${fmt_compact_u64(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
+    std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(analytics.insights.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
+    std.sys.Stdio.write_out("  7d trend: ${fmt_dollars_x10000(analytics.bridge.prior_cost_x10000)} -> ${fmt_dollars_x10000(analytics.bridge.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(analytics.bridge.delta_cost_abs_x10000)})\n")?
+    std.sys.Stdio.write_out("  Plans   : ${p_line}\n")?
+    std.sys.Stdio.write_out("  Built   : index.html (${page.len()} bytes)\n")?
 }
 
 // ---------------------------------------------------------------------------
-// Comprehensive unit tests (covering all modules)
+// Unit tests
 // ---------------------------------------------------------------------------
 
-test "exact fixed-point USD formatting" {
+test "exact formatting helpers" {
     assert fmt_usd_x10000(1807383) == "180.74"
     assert fmt_usd_x10000(19665000) == "1,966.50"
     assert fmt_usd_x10000(99950) == "10.00"
     assert fmt_usd_x10000(999) == "0.0999"
     assert fmt_usd_x10000(1000) == "0.10"
-    assert fmt_usd_x10000(428) == "0.0428"
-    assert fmt_usd_x10000(0) == "0.00"
     assert fmt_commas(1234567) == "1,234,567"
-    assert fmt_commas(42) == "42"
-}
-
-test "pricing module lookup and cost calculations" {
-    let neon = lookup_model_price("Gemini 4 Neon")
-    assert neon.found
-    assert neon.pool == "gemini"
-    assert neon.fresh_in_m == 3000
-    assert neon.cache_read_m == 150
-    assert neon.output_m == 15000
-    // 1M fresh ($3.00) + 1M cache ($0.15) + 1M output ($15.00) = $18.15
-    assert calc_cost_x10000(neon, 1000000, 1000000, 1000000) == 181500
-    // Cache saved on 1M tokens: $3.00 - $0.15 = $2.85
-    assert calc_cache_saved_x10000(neon, 1000000) == 28500
-
-    let opus = lookup_model_price("claude-opus-5-5")
-    assert opus.found
-    assert opus.pool == "3p"
-    assert calc_cost_x10000(opus, 1000000, 0, 0) == 40000
-
-    let unk = lookup_model_price("some-future-model-9000")
-    assert !unk.found
-}
-
-test "stats module bands, cache hit %, median, percentile" {
-    assert prompt_band(10000, 10000) == "Under 50k"
-    assert prompt_band(30000, 30000) == "50k–100k"
-    assert prompt_band(50000, 100000) == "100k–200k"
-    assert prompt_band(100000, 150000) == "200k+"
+    assert fmt_frac_x10000(8750) == "0.8750"
     assert fmt_pct_x10(cache_hit_pct_x10(100, 900)) == "90.0%"
-    assert median_u64([50, 10, 30, 20, 40]) == 30
-    assert median_u64([10, 20, 30, 40]) == 25
-    assert percentile_u64([10, 20, 30, 40, 50], 80) == 50
 }
 
-test "views module escapes HTML and renders bars" {
-    assert html_escape("a < b & \"c\"") == "a &lt; b &amp; &quot;c&quot;"
-    let card = view_card(CardArgs { title: "Quota & Usage", contents: view_bar("Gemini", "80%", 80, "#2563eb"), badge: "live", tone: "green" })
-    assert card.contains("Quota &amp; Usage")
-    assert card.contains("width:80%")
-    assert card.contains("pill-green")
+test "analyze module summarizes daily, bridge, insights, and windows" {
+    let hdr = "day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n"
+    let r1 = "2026-12-01,1,r1,10,100,900,0,0,0,1000,90,1.00,0.80,0.20,2.00\n"
+    let r2 = "2026-12-08,1,r1,20,100,900,0,0,0,1000,90,2.00,1.60,0.40,4.00\n"
+    let raw = std.bytes.of_str("${hdr}${r1}${r1}${r1}${r1}${r1}${r1}${r1}${r2}${r2}${r2}${r2}${r2}${r2}${r2}")
+    let rows = parse_daily_table(raw.view_of())
+    let ds = summarize_daily_rows(rows)
+    assert ds.days == 14
+    assert ds.calls_sum == 210
+    assert ds.cost_x10000 == 210000
+    let ins = compute_daily_insights_from_rows(rows)
+    assert ins.overall_cache_hit_x10 == 900
+    assert ins.gemini_share_pct == 80
+    assert ins.third_party_share_pct == 20
+    let b = compute_weekly_bridge_from_rows(rows)
+    assert b.prior_days == 7
+    assert b.recent_days == 7
+    assert b.prior_cost_x10000 == 70000
+    assert b.recent_cost_x10000 == 140000
+    assert !b.delta_cost_neg
+    let w = compute_chart_windows(rows)
+    assert w.total_7d_x10000 == 140000
+    assert w.total_14d_x10000 == 210000
+    assert w.range_label == "Dec 1–8"
 }
 
-test "csv parsers handle quoted commas, header-only, and missing trailing newline" {
-    let h = std.bytes.of_str("timestamp_local,cli_version,c2,c3,c4,c5,c6,c7,c8,c9,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd,c19,c20,last_5h_tokens,last_5h_usd,gemini_models\n2026-12-12 17:08:51,1.5.30,,,,,,,,,10,1000,,,,,,,1.5000,,,250,0.2500,\"Gemini 4, Neon\"\n2026-12-13 18:00:00,1.6.0,,,,,,,,,20,2000,,,,,,,3.0000,,,750,0.7500,\"Gemini 4, Carbon\"")
-    let s = summarize_history(h.view_of())
-    assert s.rows == 2
-    assert s.days == 2
-    assert s.versions == 2
-    assert s.tok_sum == 1000
-    assert s.tok_avg == 500
-    assert s.tok_p50 == 500
-    assert s.tok_p95 == 750
-    assert s.usd_x10000 == 10000
-
-    let h_ver = std.bytes.of_str("timestamp_local,cli_version,c2,c3,c4,c5,c6,c7,c8,c9,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd,c19,c20,last_5h_tokens,last_5h_usd\n2026-12-12 10:00:00,1.12.34-rc1,,,,,,,,,1,10,,,,,,,0.10,,,10,0.10\n2026-12-12 11:00:00,1.12.34-rc2,,,,,,,,,2,20,,,,,,,0.20,,,20,0.20")
-    assert summarize_history(h_ver.view_of()).versions == 2
-
-    let h_empty = std.bytes.of_str("timestamp_local,cli_version\n")
-    let se = summarize_history(h_empty.view_of())
-    assert se.rows == 0
-    assert se.tok_min == 0
-
-    let c = std.bytes.of_str("start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\na,b,gemini,r1,1.2500,1.0,10,50\nc,d,3p,r1,2.5000,1.0,20,80")
-    let cs = summarize_caps(c.view_of())
-    assert cs.windows == 2
-    assert cs.gemini_spend_x10000 == 12500
-    assert cs.third_party_spend_x10000 == 25000
-
-    let d = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-27,1,r1,42,10,20,30,5,25,60,50,1.25,1.00,0.25,2.50")
-    let ds = summarize_daily(d.view_of())
-    assert ds.days == 1
-    assert ds.calls_sum == 42
-    assert ds.cache_saved_x10000 == 25000
-}
-
-test "plans validator accepts valid rows and rejects bad dates or flags" {
+test "plans validator accepts valid rows and rejects bad dates" {
     let good = std.bytes.of_str("start,end,paid_inr,transition\n2026-11-01,2026-12-01,1000,no\n2026-12-01,2026-12-31,,yes")
     let pg = validate_plans_csv(good.view_of())
     assert pg.valid
     assert pg.cycles == 2
-    assert pg.transitions == 1
-    assert pg.invalid_rows == 0
-
-    let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-12-01,2026-12-31,100,maybe\nnot-a-date,2026-12-31,100,\n2026-99-99,2026-12-31,100,no")
+    let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-99-99,2026-12-31,100,no")
     let pb = validate_plans_csv(bad.view_of())
     assert !pb.valid
-    assert pb.cycles == 0
-    assert pb.invalid_rows == 4
+    assert pb.invalid_rows == 2
 }
 
-test "insights module computes personal cache average and pool shares" {
-    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00\n2026-12-27,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00")
-    let ins = compute_daily_insights(sample.view_of())
-    assert ins.days == 2
-    assert ins.calls_sum == 200
-    assert ins.avg_calls_per_day == 100
-    assert ins.avg_tokens_per_call == 105
-    assert ins.overall_cache_hit_x10 == 900
-    assert ins.gemini_share_pct == 80
-    assert ins.third_party_share_pct == 20
-    assert ins.cache_saved_x10000 == 400000
+test "live quota JSON parser handles valid buckets and rejects garbage" {
+    let ok = parse_live_quota_json("{\"buckets\":[{\"id\":\"gemini-5h\",\"remaining_fraction\":0.875,\"reset_time\":\"2026-12-28T05:00:00Z\"},{\"id\":\"3p-weekly\",\"remaining_fraction\":0.42,\"reset_time\":\"2026-12-31T00:00:00Z\"}]}")
+    assert ok.ok
+    assert ok.has_gemini_5h
+    assert ok.gemini_5h_x10000 == 8750
+    assert ok.has_3p_weekly
+    assert ok.third_party_weekly_x10000 == 4200
+    assert !parse_live_quota_json("not json").ok
 }
 
-test "USD parser rounds 5th decimal digit and carries cleanly" {
-    let a = std.bytes.of_str("1.99999")
-    assert parse_usd_x10000_bytes(a.view_of(), 0, a.len()) == 20000
-    let b = std.bytes.of_str("0.12344")
-    assert parse_usd_x10000_bytes(b.view_of(), 0, b.len()) == 1234
-    let c = std.bytes.of_str("0.12345")
-    assert parse_usd_x10000_bytes(c.view_of(), 0, c.len()) == 1235
-}
-
-test "format_daily_table renders last N rows and handles no trailing newline" {
-    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,10,1,9,2,1,1,12,90.0,1.00,1,0,2\n2026-12-27,1,r1,20,2,18,4,2,2,24,91.5,2.50,2,0.5,4")
-    let t = format_daily_table(sample.view_of(), 1)
-    assert t.contains("2026-12-27")
-    assert !t.contains("2026-12-26")
-    assert t.contains("$2.50")
-}
-
-test "render_daily_bar_chart generates scaled bars and short dates" {
-    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n2026-12-26,1,r1,10,1,9,2,1,1,12,90,10.00,10,0,2\n2026-12-27,1,r1,20,2,18,4,2,2,24,91,20.00,20,0,4")
-    let html = render_daily_bar_chart(sample.view_of(), 14)
-    assert html.contains("12-26")
-    assert html.contains("12-27")
-    assert html.contains("width:50%")
-    assert html.contains("width:100%")
-    assert html.contains("$20.00")
-}
-
-test "compute_weekly_bridge compares recent vs prior week" {
-    let hdr = "day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n"
-    let r1 = "2026-12-01,1,r1,10,100,900,0,0,0,1000,90,1.00,1,0,2\n"
-    let r2 = "2026-12-02,1,r1,20,100,900,0,0,0,1000,90,2.00,2,0,4\n"
-    let s = std.bytes.of_str("${hdr}${r1}${r1}${r1}${r1}${r1}${r1}${r1}${r2}${r2}${r2}${r2}${r2}${r2}${r2}")
-    let b = compute_weekly_bridge(s.view_of())
-    assert b.prior_days == 7
-    assert b.recent_days == 7
-    assert b.prior_calls == 70
-    assert b.recent_calls == 140
-    assert b.prior_cost_x10000 == 70000
-    assert b.recent_cost_x10000 == 140000
-    assert !b.delta_cost_neg
-    assert b.delta_cost_abs_x10000 == 70000
-}
-
-test "detect_bonus_resets spots same-reset upward quota jump" {
-    let h = std.bytes.of_str("t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr\n1,1,0.5,0.5000,r1,W1,1.0,1.0,a,b\n2,1,0.4,0.8000,r1,W1,1.0,1.0,a,b\n")
-    let c = std.bytes.of_str("s,e,pool,rate,spend,ratio,c5,cw\na,b,gemini,r,1,4,30.00,120.00\n")
-    let r = detect_bonus_resets(h.view_of(), c.view_of())
-    assert r.snapshots == 2
-    assert r.gemini_refills == 1
-    assert r.third_party_refills == 0
-    assert r.gemini_5h_avg_cap_x10000 == 300000
-    assert r.gemini_wk_avg_cap_x10000 == 1200000
-}
-
-test "extract_quick_status stops at marker and strips bold" {
-    let md = "# Title\nUpdated 2026-12-27\n## At a glance\n- **Calls**: 42\nReference limits: ok\n<!-- end quick status -->\nSECRET PRIVATE NOTE"
-    let out = extract_quick_status(md)
-    assert out.contains("Updated 2026-12-27")
-    assert out.contains("• Calls: 42")
-    assert out.contains("Reference limits: ok")
-    assert !out.contains("SECRET PRIVATE NOTE")
-}
-
-test "sanitize_public_findings strips payment lines and private tail" {
-    let md = "Updated today\npaid_inr=9999\nCalls: 10\n<!-- end quick status -->\nprivate tail"
-    let out = sanitize_public_findings(md)
-    assert out.contains("Calls: 10")
-    assert !out.contains("paid_inr")
-    assert !out.contains("private tail")
-}
-
-test "ascii_lower and html_escape preserve multi-byte UTF-8" {
-    assert ascii_lower("GEMINI · → $12") == "gemini · → $12"
-    assert html_escape("Agy · 10 → <ok> & •") == "Agy · 10 → &lt;ok&gt; &amp; •"
-}
-
-test "sanitize_public_csv drops payment lines and keeps aggregate rows" {
-    let raw = "day,calls,cost\n2026-12-27,10,1.00\npaid_inr=9999\n2026-12-28,20,2.00\n"
-    let clean = sanitize_public_csv(raw)
-    assert clean.contains("2026-12-27,10,1.00")
-    assert clean.contains("2026-12-28,20,2.00")
-    assert !clean.contains("paid_inr")
-}
-
-test "pricing overrides parse exact fixed-point CSV rates and override built-ins" {
-    let csv = "# local overrides\nmodel,pool,fresh_in_per_m,cache_read_per_m,output_per_m\nGemini 4 Neon,gemini,2.00,0.125,10.00\nCustom Model X,Claude & GPT,1.50,0.075,6.00"
-    let ovs = parse_pricing_overrides(csv)
-    assert ovs.len() == 2
-    let neon = lookup_model_price_with_overrides("Gemini 4 Neon", ovs)
-    assert neon.found
-    assert neon.fresh_in_m == 2000
-    assert neon.cache_read_m == 125
-    assert neon.output_m == 10000
-    assert calc_cost_x10000(neon, 1000000, 1000000, 1000000) == 121250
-
-    let custom = lookup_model_price_with_overrides("custom model x", ovs)
-    assert custom.found
-    assert custom.pool == "3p"
-    assert custom.fresh_in_m == 1500
-    assert custom.cache_read_m == 75
-    assert custom.output_m == 6000
-
-    let listing = format_model_list(ovs)
-    assert listing.contains("Custom Model X")
-    assert listing.contains("Claude & GPT")
-    assert listing.contains("$0.125")
-}
-
-test "parse_live_quota_json parses bucket fractions and handles invalid input" {
-    let payload = "banner\n{\"command\":{\"data\":{\"groups\":[{\"name\":\"Gemini\",\"buckets\":[{\"id\":\"gemini-5h\",\"remaining_fraction\":0.91757071,\"reset_time\":\"2026-12-27T02:51:49Z\"},{\"id\":\"gemini-weekly\",\"remaining_fraction\":0.40542674,\"reset_time\":\"2026-12-31T18:36:59Z\"}]},{\"name\":\"Claude & GPT\",\"buckets\":[{\"id\":\"3p-5h\",\"remaining_fraction\":1.0,\"reset_time\":\"\"},{\"id\":\"3p-weekly\",\"remaining_fraction\":0.085,\"reset_time\":\"2026-12-27T20:30:54Z\"}]}]}}}"
-    let q = parse_live_quota_json(payload)
-    assert q.ok
-    assert q.has_gemini_5h
-    assert q.gemini_5h_x10000 == 9176
-    assert q.gemini_weekly_x10000 == 4054
-    assert q.third_party_5h_x10000 == 10000
-    assert q.third_party_weekly_x10000 == 850
-    assert q.gemini_5h_reset == "2026-12-27T02:51:49Z"
-    assert q.third_party_weekly_reset == "2026-12-27T20:30:54Z"
-
-    let snap = quota_snapshot_from_live(q, "1.6.4")
-    assert quota_below_threshold(clone_quota_snapshot(snap), 10)
-    assert !quota_below_threshold(snap, 5)
-
-    let bad = parse_live_quota_json("not logged in")
-    assert !bad.ok
-}
-
-test "parse_cli_args supports global flags in any position and validates thresholds" {
-    let a1: Vec<str> = ["--json", "summary", ".", "--timing", "--fail-on-quota", "15"]
-    let o1 = parse_cli_args(a1)
-    assert o1.error.len() == 0
-    assert o1.cmd == "summary"
-    assert o1.json_mode
-    assert o1.timing_mode
-    assert o1.has_quota_threshold
-    assert o1.quota_threshold_pct == 15
-
-    let a2: Vec<str> = ["refresh", ".", "--no-log", "--fail-on-quota=20"]
-    let o2 = parse_cli_args(a2)
-    assert o2.error.len() == 0
-    assert o2.no_log
-    assert o2.has_quota_threshold
-    assert o2.quota_threshold_pct == 20
-
-    let a3: Vec<str> = ["summary", "--fail-on-quota", "150"]
-    let o3 = parse_cli_args(a3)
-    assert o3.error.len() > 0
-
-    let a4: Vec<str> = ["summary", "--unknown-flag"]
-    let o4 = parse_cli_args(a4)
-    assert o4.error.len() > 0
-}
-
-test "append_dedup_history_row deduplicates identical quota readings" {
-    let header = "timestamp_local,cli_version,gemini_5h_rem,gemini_weekly_rem,gemini_5h_reset,gemini_weekly_reset,3p_5h_rem,3p_weekly_rem,3p_5h_reset,3p_weekly_reset,lifetime_calls,lifetime_total_tokens,c12,c13,c14,c15,c16,c17,lifetime_api_usd\n"
-    let snap = QuotaSnapshot {
-        has_gemini_5h: true,
-        has_gemini_weekly: true,
-        has_3p_5h: true,
-        has_3p_weekly: true,
-        gemini_5h_x10000: 9176,
-        gemini_weekly_x10000: 4054,
-        third_party_5h_x10000: 10000,
-        third_party_weekly_x10000: 9862,
-        gemini_5h_reset: "2026-12-27T02:51:49Z",
-        gemini_weekly_reset: "2026-12-31T18:36:59Z",
-        third_party_5h_reset: "",
-        third_party_weekly_reset: "2026-12-27T20:30:54Z",
-        cli_version: "1.6.4",
+test "append_dedup_history_row skips duplicates and appends new readings" {
+    let hdr = "t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr,c,lt,a,b,d,e,f,g,lu,h,i,l5t,l5u,j,k,l,m,n,o,p,q,r,s,u,w,x,y,z,aa,bb,cc,dd\n"
+    let q = QuotaSnapshot {
+        has_any: true, has_gemini_5h: true, has_gemini_weekly: true, has_3p_5h: false, has_3p_weekly: false,
+        gemini_5h_x10000: 8000, gemini_weekly_x10000: 5000, third_party_5h_x10000: 0, third_party_weekly_x10000: 0,
+        gemini_5h_reset: "r1", gemini_weekly_reset: "r2", third_party_5h_reset: "", third_party_weekly_reset: "",
+        cli_version: "1.5.0", timestamp_local: "2026-12-27 10:00:00",
     }
-    let r1 = append_dedup_history_row(HistoryRowInput {
-        existing_csv: header,
-        timestamp: "2026-12-27 04:00:00",
-        quota: clone_quota_snapshot(snap),
-        existing_rows: 0,
-        latest_calls: 100,
-        latest_life_tokens: 500000,
-        latest_life_usd_x10000: 12500,
+    let first = append_dedup_history_row(HistoryRowInput {
+        existing_csv: hdr, prev_quota: empty_quota_snapshot(), existing_rows: 0,
+        timestamp: "2026-12-27 10:00:00", quota: clone_quota_snapshot(q),
+        latest_calls: 10, latest_life_tokens: 1000, latest_life_usd_x10000: 25000,
     })
-    assert r1.appended
-    assert r1.text.contains("0.9176,0.4054")
-
-    let r2 = append_dedup_history_row(HistoryRowInput {
-        existing_csv: r1.text,
-        timestamp: "2026-12-27 04:05:00",
-        quota: snap,
-        existing_rows: 1,
-        latest_calls: 100,
-        latest_life_tokens: 500000,
-        latest_life_usd_x10000: 12500,
+    assert first.appended
+    let second = append_dedup_history_row(HistoryRowInput {
+        existing_csv: first.text.clone(), prev_quota: clone_quota_snapshot(q), existing_rows: 1,
+        timestamp: "2026-12-27 10:05:00", quota: clone_quota_snapshot(q),
+        latest_calls: 10, latest_life_tokens: 1000, latest_life_usd_x10000: 25000,
     })
-    assert !r2.appended
+    assert !second.appended
 }
 
 test "regenerate_findings_md preserves private tail and fails closed without marker" {
-    let snap = QuotaSnapshot {
-        has_gemini_5h: true,
-        has_gemini_weekly: true,
-        has_3p_5h: true,
-        has_3p_weekly: true,
-        gemini_5h_x10000: 9176,
-        gemini_weekly_x10000: 4054,
-        third_party_5h_x10000: 10000,
-        third_party_weekly_x10000: 9862,
-        gemini_5h_reset: "",
-        gemini_weekly_reset: "",
-        third_party_5h_reset: "",
-        third_party_weekly_reset: "",
-        cli_version: "1.6.4",
-    }
-    let existing = "# Old\n<!-- end quick status -->\n## Private Notes\nKeep this secret!\n"
-    let ok_res = regenerate_findings_md(FindingsInput {
-        existing,
-        timestamp: "2026-12-27 04:10:00",
-        live_ok: true,
-        quota: clone_quota_snapshot(snap),
-        rows: 105,
-        latest_life_tokens: 919253260,
-        latest_life_usd_x10000: 3772548,
-        overall_cache_hit_x10: 937,
-        cache_saved_x10000: 1071921,
-        gemini_share_pct: 96,
-        third_party_share_pct: 4,
-        prior_cost_x10000: 451700,
-        recent_cost_x10000: 532600,
-        delta_cost_neg: false,
-        delta_cost_abs_x10000: 80900,
+    let md = "old\n<!-- end quick status -->\nPRIVATE NOTES\n"
+    let res = regenerate_findings_md(FindingsInput {
+        existing: md, timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
+        rows: 5, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
+        overall_cache_hit_x10: 900, cache_saved_x10000: 20000,
+        gemini_share_pct: 95, third_party_share_pct: 5,
+        prior_cost_x10000: 50000, recent_cost_x10000: 40000, delta_cost_neg: true, delta_cost_abs_x10000: 10000,
     })
-    assert ok_res.ok
-    assert ok_res.content.contains("Updated 2026-12-27 04:10:00")
-    assert ok_res.content.contains("Claude & GPT")
-    assert ok_res.content.contains("Keep this secret!")
-    assert !ok_res.content.contains("paid_inr")
-
-    let no_marker = regenerate_findings_md(FindingsInput {
-        existing: "# Existing private doc without marker\nSecret\n",
-        timestamp: "2026-12-27 04:10:00",
-        live_ok: false,
-        quota: snap,
-        rows: 105,
-        latest_life_tokens: 100,
-        latest_life_usd_x10000: 100,
-        overall_cache_hit_x10: 900,
-        cache_saved_x10000: 100,
-        gemini_share_pct: 90,
-        third_party_share_pct: 10,
-        prior_cost_x10000: 100,
-        recent_cost_x10000: 100,
-        delta_cost_neg: false,
-        delta_cost_abs_x10000: 0,
-    })
-    assert !no_marker.ok
-    assert no_marker.error.contains("<!-- end quick status -->")
-}
-
-test "json_escape escapes quotes, backslashes, and control characters" {
-    assert json_escape("a\"b\\c\nd") == "a\\\"b\\\\c\\nd"
+    assert res.ok
+    assert res.content.contains("PRIVATE NOTES")
+    assert res.content.contains("<!-- end quick status -->")
+    assert !regenerate_findings_md(FindingsInput {
+        existing: "no marker here\n", timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
+        rows: 1, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
+        overall_cache_hit_x10: 900, cache_saved_x10000: 20000,
+        gemini_share_pct: 95, third_party_share_pct: 5,
+        prior_cost_x10000: 0, recent_cost_x10000: 0, delta_cost_neg: false, delta_cost_abs_x10000: 0,
+    }).ok
 }

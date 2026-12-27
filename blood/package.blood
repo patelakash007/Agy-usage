@@ -1,22 +1,12 @@
 Package {
     name: "agy_usage"
-    version: "1.0.0"
+    version: "2.0.0"
     entry: "agy_usage.main"
     batches: [
-        Batch { name: "pricing", marks: [.Early], include: ["pricing.blood"] }
         Batch { name: "csv", marks: [.Early], include: ["csv.blood"] }
-        Batch { name: "stats", marks: [.Early], include: ["stats.blood"] }
-        Batch { name: "plans", marks: [.Early], include: ["plans.blood"] }
-        Batch { name: "insights", marks: [.Early], include: ["insights.blood"] }
-        Batch { name: "views", include: ["views.blood"] }
-        Batch { name: "live", include: ["live.blood"] }
-        Batch { name: "history_table", include: ["history_table.blood"] }
-        Batch { name: "charts", include: ["charts.blood"] }
-        Batch { name: "bridge", include: ["bridge.blood"] }
-        Batch { name: "resets", include: ["resets.blood"] }
-        Batch { name: "scan", include: ["scan.blood"] }
-        Batch { name: "public_export", include: ["public_export.blood"] }
-        Batch { name: "status", include: ["status.blood"] }
+        Batch { name: "privacy", marks: [.Early], include: ["privacy.blood"] }
+        Batch { name: "analyze", marks: [.Early], include: ["analyze.blood"] }
+        Batch { name: "dashboard", include: ["dashboard.blood"] }
         Batch { name: "main", include: ["main.blood"] }
     ]
 }

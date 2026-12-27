@@ -28,11 +28,17 @@ pub struct DailyRow {
 pub struct HistoryRow {
     pub timestamp_local: str
     pub cli_version: str
+    pub gemini_5h_rem_x10000: u64
+    pub has_gemini_5h_rem: bool
     pub gemini_weekly_rem_x10000: u64
     pub has_gemini_weekly_rem: bool
+    pub gemini_5h_reset: str
     pub gemini_weekly_reset: str
+    pub third_party_5h_rem_x10000: u64
+    pub has_third_party_5h_rem: bool
     pub third_party_weekly_rem_x10000: u64
     pub has_third_party_weekly_rem: bool
+    pub third_party_5h_reset: str
     pub third_party_weekly_reset: str
     pub lifetime_calls: u64
     pub lifetime_total_tokens: u64
@@ -157,23 +163,7 @@ pub fn csv_field_str(data: [u8], start: u64, end: u64) -> str {
     std.bytes.to_str(data[start..end]) ?? ""
 }
 
-pub fn csv_bytes_eq(data: [u8], start: u64, end: u64, lit: str) -> bool {
-    let lbs = std.bytes.of_str(lit)
-    let ln = lbs.len()
-    if end - start != ln {
-        return false
-    }
-    let i: u64 = 0
-    while i < ln {
-        if data[start + i] != lbs[i] {
-            return false
-        }
-        i = i + 1
-    }
-    true
-}
-
-// Exact integer parser over an unquoted byte span (distinct name from main.blood).
+// Exact integer parser over an unquoted byte span.
 pub fn csv_parse_u64(data: [u8], start: u64, end: u64) -> u64 {
     let acc: u64 = 0
     let i = start
@@ -292,11 +282,17 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
         let col: u64 = 0
         let r_ts = ""
         let r_ver = ""
+        let r_g5_rem: u64 = 0
+        let r_g5_has = false
         let r_g_rem: u64 = 0
         let r_g_has = false
+        let r_g5_rst = ""
         let r_g_rst = ""
+        let r_t5_rem: u64 = 0
+        let r_t5_has = false
         let r_t_rem: u64 = 0
         let r_t_has = false
+        let r_t5_rst = ""
         let r_t_rst = ""
         let r_calls: u64 = 0
         let r_life_tok: u64 = 0
@@ -312,14 +308,22 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
             if f.end > f.start {
                 if col == 0 { r_ts = csv_field_str(data, f.start, f.end) }
                 else if col == 1 { r_ver = csv_field_str(data, f.start, f.end) }
-                else if col == 3 {
+                else if col == 2 {
+                    r_g5_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_g5_has = true
+                } else if col == 3 {
                     r_g_rem = csv_parse_usd_x10000(data, f.start, f.end)
                     r_g_has = true
-                } else if col == 5 { r_g_rst = csv_field_str(data, f.start, f.end) }
-                else if col == 7 {
+                } else if col == 4 { r_g5_rst = csv_field_str(data, f.start, f.end) }
+                else if col == 5 { r_g_rst = csv_field_str(data, f.start, f.end) }
+                else if col == 6 {
+                    r_t5_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_t5_has = true
+                } else if col == 7 {
                     r_t_rem = csv_parse_usd_x10000(data, f.start, f.end)
                     r_t_has = true
-                } else if col == 9 { r_t_rst = csv_field_str(data, f.start, f.end) }
+                } else if col == 8 { r_t5_rst = csv_field_str(data, f.start, f.end) }
+                else if col == 9 { r_t_rst = csv_field_str(data, f.start, f.end) }
                 else if col == 10 { r_calls = csv_parse_u64(data, f.start, f.end) }
                 else if col == 11 { r_life_tok = csv_parse_u64(data, f.start, f.end) }
                 else if col == 18 { r_life_usd = csv_parse_usd_x10000(data, f.start, f.end) }
@@ -342,11 +346,17 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
         rows.push(HistoryRow {
             timestamp_local: r_ts,
             cli_version: r_ver,
+            gemini_5h_rem_x10000: r_g5_rem,
+            has_gemini_5h_rem: r_g5_has,
             gemini_weekly_rem_x10000: r_g_rem,
             has_gemini_weekly_rem: r_g_has,
+            gemini_5h_reset: r_g5_rst,
             gemini_weekly_reset: r_g_rst,
+            third_party_5h_rem_x10000: r_t5_rem,
+            has_third_party_5h_rem: r_t5_has,
             third_party_weekly_rem_x10000: r_t_rem,
             has_third_party_weekly_rem: r_t_has,
+            third_party_5h_reset: r_t5_rst,
             third_party_weekly_reset: r_t_rst,
             lifetime_calls: r_calls,
             lifetime_total_tokens: r_life_tok,
@@ -424,8 +434,8 @@ test "csv scanner skips whitespace lines, strips CRLF, and unquotes final EOF fi
     let p2 = csv_skip_blank_rows(eof_q.view_of(), csv_skip_header(eof_q.view_of()))
     let g0 = csv_next_field(eof_q.view_of(), p2)
     let g1 = csv_next_field(eof_q.view_of(), g0.next)
-    assert csv_bytes_eq(eof_q.view_of(), g0.start, g0.end, "val0")
-    assert csv_bytes_eq(eof_q.view_of(), g1.start, g1.end, "quoted_final")
+    assert csv_field_str(eof_q.view_of(), g0.start, g0.end) == "val0"
+    assert csv_field_str(eof_q.view_of(), g1.start, g1.end) == "quoted_final"
     assert g1.row_end
     assert g1.eof
 }
@@ -466,4 +476,77 @@ test "table parsers parse daily, history, and cap tables cleanly" {
     assert crows[0].spend_usd_x10000 == 12500
     assert crows[0].cap_5h_x10000 == 300000
     assert crows[0].cap_weekly_x10000 == 1200000
+}
+
+// ---------------------------------------------------------------------------
+// Shared exact integer formatting & UTF-8 helpers
+// ---------------------------------------------------------------------------
+
+pub fn utf8_char_len(b: u8) -> u64 {
+    if b < 128 { 1 }
+    else if b >= 240 { 4 }
+    else if b >= 224 { 3 }
+    else if b >= 192 { 2 }
+    else { 1 }
+}
+
+pub fn fmt_commas(v: u64) -> str {
+    let raw = "${v}"
+    let n = raw.len()
+    if n <= 3 {
+        return raw
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        if i > 0 && (n - i) % 3 == 0 {
+            out.push(",")
+        }
+        let ch = raw.byte(i)
+        if ch == 48 { out.push("0") }
+        else if ch == 49 { out.push("1") }
+        else if ch == 50 { out.push("2") }
+        else if ch == 51 { out.push("3") }
+        else if ch == 52 { out.push("4") }
+        else if ch == 53 { out.push("5") }
+        else if ch == 54 { out.push("6") }
+        else if ch == 55 { out.push("7") }
+        else if ch == 56 { out.push("8") }
+        else if ch == 57 { out.push("9") }
+        i = i + 1
+    }
+    out
+}
+
+pub fn fmt_usd_x10000(v: u64) -> str {
+    let dollars = v / 10000
+    let frac = v % 10000
+    if dollars == 0 && frac > 0 && frac < 1000 {
+        let pad = if frac < 10 { "000" }
+            else if frac < 100 { "00" }
+            else { "0" }
+        "${dollars}.${pad}${frac}"
+    } else {
+        let cents = (frac + 50) / 100
+        let d2 = if cents >= 100 { dollars + 1 } else { dollars }
+        let c2 = if cents >= 100 { cents - 100 } else { cents }
+        let cpad = if c2 < 10 { "0" } else { "" }
+        "${fmt_commas(d2)}.${cpad}${c2}"
+    }
+}
+
+pub fn fmt_dollars_x10000(v: u64) -> str {
+    let out = "$"
+    out.push(fmt_usd_x10000(v))
+    out
+}
+
+pub fn fmt_frac_x10000(v: u64) -> str {
+    let whole = v / 10000
+    let frac = v % 10000
+    let pad = if frac < 10 { "000" }
+        else if frac < 100 { "00" }
+        else if frac < 1000 { "0" }
+        else { "" }
+    "${whole}.${pad}${frac}"
 }

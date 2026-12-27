@@ -93,7 +93,7 @@ check_shell_scripts() {
     has_shellcheck=1
   fi
 
-  for rel in agy-watch scripts/check.sh .githooks/pre-commit; do
+  for rel in agy-publish scripts/check.sh .githooks/pre-commit; do
     allow_fallback=0
     if [ "$rel" != "agy-watch" ]; then
       allow_fallback=1
@@ -197,7 +197,6 @@ EOF
 
   for rel in \
     index.html \
-    blood/wasm/index.html \
     examples/history.csv \
     examples/daily_history.csv \
     examples/cap_history.csv \
@@ -330,41 +329,13 @@ check_csv_files() {
 }
 
 # ---------------------------------------------------------------------------
-# 5. WebAssembly and HTML smoke checks
+# 5. HTML dashboard smoke check
 # ---------------------------------------------------------------------------
 check_web_and_wasm() {
-  web_ok=1
-
-  for html_rel in index.html blood/wasm/index.html; do
-    if ! materialize_path "$html_rel" 0 || [ ! -s "$MATERIALIZED_PATH" ]; then
-      fail "HTML file missing or empty: $html_rel"
-      web_ok=0
-    fi
-  done
-
-  wasm_rel="blood/wasm/agy_usage.wasm"
-  if ! materialize_path "$wasm_rel" 0 || [ ! -s "$MATERIALIZED_PATH" ]; then
-    fail "WebAssembly binary missing or empty: $wasm_rel"
-    web_ok=0
+  if ! materialize_path "index.html" 0 || [ ! -s "$MATERIALIZED_PATH" ]; then
+    fail "HTML file missing or empty: index.html"
   else
-    wasm_magic="$(dd if="$MATERIALIZED_PATH" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n\r\t')"
-    if [ "$wasm_magic" != "0061736d" ]; then
-      fail "Invalid WebAssembly magic header in $wasm_rel (got '${wasm_magic:-empty}', expected '0061736d')"
-      web_ok=0
-    fi
-
-    if command -v node >/dev/null 2>&1; then
-      if ! node -e 'const fs = require("fs"); const bytes = fs.readFileSync(process.argv[1]); if (!WebAssembly.validate(bytes)) { process.exit(1); }' "$MATERIALIZED_PATH"; then
-        fail "WebAssembly.validate failed for $wasm_rel"
-        web_ok=0
-      fi
-    else
-      info "node not found on PATH; skipped WebAssembly.validate"
-    fi
-  fi
-
-  if [ "$web_ok" -eq 1 ]; then
-    pass "HTML dashboards and WebAssembly binary smoke checks passed"
+    pass "HTML dashboard smoke check passed"
   fi
 }
 
