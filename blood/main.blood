@@ -161,19 +161,7 @@ fn ver_key_bytes(data: [u8], start: u64, end: u64) -> u64 {
 }
 
 fn bytes_eq_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
-    let lbs = std.bytes.of_str(lit)
-    let ln = lbs.len()
-    if end - start != ln {
-        return false
-    }
-    let i: u64 = 0
-    while i < ln {
-        if data[start + i] != lbs[i] {
-            return false
-        }
-        i = i + 1
-    }
-    true
+    csv_bytes_eq(data, start, end, lit)
 }
 
 // ---------------------------------------------------------------------------
@@ -755,7 +743,7 @@ pub fn quota_snapshot_from_live(q: LiveQuota, cli_ver: str) -> QuotaSnapshot {
         gemini_weekly_reset: q.gemini_weekly_reset.clone(),
         third_party_5h_reset: q.third_party_5h_reset.clone(),
         third_party_weekly_reset: q.third_party_weekly_reset.clone(),
-        cli_version: cli_ver,
+        cli_version: cli_ver.clone(),
     }
 }
 
@@ -896,7 +884,7 @@ pub fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
     if inp.existing_rows > 0 && same_quota_reading(prev, clone_quota_snapshot(inp.quota)) {
         return HistoryAppendResult {
             appended: false,
-            text: inp.existing_csv,
+            text: inp.existing_csv.clone(),
         }
     }
     let g5 = if inp.quota.has_gemini_5h { fmt_frac_x10000(inp.quota.gemini_5h_x10000) } else { "" }
@@ -993,16 +981,16 @@ struct FileTarget {
 }
 
 fn fail_with(msg: str) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_err(msg)?
+    std.sys.Stdio.write_err_bytes(msg)?
     std.sys.Process.exit(1)
 }
 
 fn read_required_file(target: FileTarget) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
-    let opt: Option<Vec<u8>> = try std.sys.Fs.read(target.path.clone())
+    let opt: Option<Vec<u8>> = try std.sys.Fs.read(target.path)
     match opt {
         .Some(data) => data,
         .None => {
-            std.sys.Stdio.write_err("Missing ${target.label} at ${target.path}. Run 'agy-watch doctor' to check your setup.\n")?
+            std.sys.Stdio.write_err_bytes("Missing ${target.label} at ${target.path}. Run 'agy-watch doctor' to check your setup.\n")?
             std.sys.Process.exit(1)
             std.Vec.new<u8>()
         }
@@ -1015,7 +1003,7 @@ fn now_ms() -> u64 needs { std.sys.Process } {
     match out {
         .Some(res) => {
             let trimmed = res.stdout.trim()
-            if res.status == 0 && is_ascii_digits(trimmed) {
+            if exit_code_u64(res.status) == 0 && is_ascii_digits(trimmed) {
                 parse_u64_str(trimmed)
             } else {
                 0
@@ -1034,7 +1022,7 @@ fn current_timestamp_local() -> str needs { std.sys.Env, std.sys.Process } {
     let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
     match out {
         .Some(res) => {
-            if res.status == 0 && res.stdout.trim().len() > 0 {
+            if exit_code_u64(res.status) == 0 && res.stdout.trim().len() > 0 {
                 res.stdout.trim()
             } else {
                 "unknown"
@@ -1056,12 +1044,12 @@ fn emit_timing(r: TimingReport) needs { std.sys.Stdio } fails { std.sys.IoError 
     let total_ms = if r.t_end >= r.t_start { r.t_end - r.t_start } else { 0 }
     let read_ms = if r.t_read >= r.t_start { r.t_read - r.t_start } else { 0 }
     let compute_ms = if r.t_end >= r.t_read { r.t_end - r.t_read } else { 0 }
-    std.sys.Stdio.write_err("timing: cmd=${r.cmd} total=${total_ms}ms read=${read_ms}ms compute=${compute_ms}ms bytes_scanned=${r.bytes_scanned}\n")?
+    std.sys.Stdio.write_err_bytes("timing: cmd=${r.cmd} total=${total_ms}ms read=${read_ms}ms compute=${compute_ms}ms bytes_scanned=${r.bytes_scanned}\n")?
 }
 
 fn enforce_quota_threshold(q: QuotaSnapshot, opts: CliOptions) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     if opts.has_quota_threshold && quota_below_threshold(q, opts.quota_threshold_pct) {
-        std.sys.Stdio.write_err("Quota below threshold (${opts.quota_threshold_pct}%): ${pool_label("gemini")} ${fmt_quota_pct_x10000(q.gemini_5h_x10000)} 5h / ${fmt_quota_pct_x10000(q.gemini_weekly_x10000)} wk, ${pool_label("3p")} ${fmt_quota_pct_x10000(q.third_party_5h_x10000)} 5h / ${fmt_quota_pct_x10000(q.third_party_weekly_x10000)} wk.\n")?
+        std.sys.Stdio.write_err_bytes("Quota below threshold (${opts.quota_threshold_pct}%): ${pool_label("gemini")} ${fmt_quota_pct_x10000(q.gemini_5h_x10000)} 5h / ${fmt_quota_pct_x10000(q.gemini_weekly_x10000)} wk, ${pool_label("3p")} ${fmt_quota_pct_x10000(q.third_party_5h_x10000)} 5h / ${fmt_quota_pct_x10000(q.third_party_weekly_x10000)} wk.\n")?
         std.sys.Process.exit(2)
     }
 }
@@ -1074,7 +1062,7 @@ fn check_history_quota_if_needed(root: str, opts: CliOptions) needs { std.sys.Fs
     match hopt {
         .Some(hdata) => {
             let q = extract_latest_quota_from_history(hdata.view_of())
-            enforce_quota_threshold(q, opts)
+            enforce_quota_threshold(q, opts)?
         }
         .None => {
             fail_with("Cannot evaluate --fail-on-quota: missing history.csv at ${root}/history.csv. Run 'agy-watch refresh'.\n")?
@@ -1090,7 +1078,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
     let raw_args = std.os.args()
     let opts = parse_cli_args(raw_args)
     if opts.error.len() > 0 {
-        fail_with(opts.error.clone())?
+        fail_with(opts.error)?
         return
     }
 
@@ -1167,7 +1155,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let overrides = load_pricing_overrides(price_root)
         if timing_on { t_read = now_ms() }
         if opts.list_models {
-            let models = list_known_models(overrides.clone())
+            let models = list_known_models(overrides)
             if opts.json_mode {
                 let items = ""
                 let i: u64 = 0
@@ -1201,7 +1189,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let fresh = parse_u64_str(fresh_s)
         let cache = parse_u64_str(cache_s)
         let output = parse_u64_str(out_s)
-        let p = lookup_model_price_with_overrides(model.clone(), overrides.clone())
+        let p = lookup_model_price_with_overrides(model, overrides)
         if !p.found {
             fail_with("Unknown model '${model}'.\nKnown models: ${known_model_names(overrides)}\nRun 'agy-watch price --list' for rates or add a local pricing_overrides.csv.\n")?
             return
@@ -1240,7 +1228,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
                 fail_with("Usage: agy-watch dashboard <out.html>\n")?
                 return
             }
-            let w_opt: Option<()> = try std.sys.write_text(dest.clone(), page)
+            let w_opt: Option<()> = try std.sys.write_text(dest, page)
             match w_opt {
                 .Some(_) => {
                     if opts.json_mode {
@@ -1316,7 +1304,11 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             }
             parse_u64_str(n_arg)
         } else { 10 }
-        let tbl = format_daily_table(data.view_of(), limit)
+        let tbl = if limit > 0 {
+            format_daily_table(data.view_of(), limit)
+        } else {
+            format_daily_table_from_rows(parse_daily_table(data.view_of()), 0)
+        }
         if opts.json_mode {
             let d = summarize_daily(data.view_of())
             std.sys.Stdio.write_out("{\"command\":\"days\",\"limit\":${limit},\"total_days\":${d.days},\"table\":\"${json_escape(tbl)}\"}\n")?
@@ -1332,7 +1324,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let data = read_required_file(FileTarget { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
         bytes_scanned = data.len()
         if timing_on { t_read = now_ms() }
-        let b = compute_weekly_bridge(data.view_of())
+        let b = compute_weekly_bridge_from_rows(parse_daily_table(data.view_of()))
         let sign = if b.delta_cost_neg { "-" } else { "+" }
         if opts.json_mode {
             std.sys.Stdio.write_out("{\"command\":\"bridge\",\"prior_days\":${b.prior_days},\"prior_calls\":${b.prior_calls},\"prior_tokens\":${b.prior_tokens},\"prior_cost_usd\":\"${fmt_usd_x10000(b.prior_cost_x10000)}\",\"prior_cache_hit_pct\":\"${fmt_pct_x10(b.prior_cache_hit_x10)}\",\"recent_days\":${b.recent_days},\"recent_calls\":${b.recent_calls},\"recent_tokens\":${b.recent_tokens},\"recent_cost_usd\":\"${fmt_usd_x10000(b.recent_cost_x10000)}\",\"recent_cache_hit_pct\":\"${fmt_pct_x10(b.recent_cache_hit_x10)}\",\"delta_cost_usd\":\"${sign}${fmt_usd_x10000(b.delta_cost_abs_x10000)}\"}\n")?
@@ -1394,7 +1386,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         }
     } else if cmd == "open" {
         let target = "${root}/report.html"
-        let exists_opt: Option<str> = try std.sys.Fs.read_text(target.clone())
+        let exists_opt: Option<str> = try std.sys.Fs.read_text(target)
         if exists_opt is .None {
             fail_with("Missing ${target}. Run 'agy-watch refresh' to generate report.html first.\n")?
             return
@@ -1403,8 +1395,9 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let res: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
         match res {
             .Some(out) => {
-                if out.status != 0 {
-                    let detail = if out.stderr.trim().len() > 0 { out.stderr.trim() } else { "exit code ${out.status}" }
+                let out_code = exit_code_u64(out.status)
+                if out_code != 0 {
+                    let detail = if out.stderr.trim().len() > 0 { out.stderr.trim() } else { "exit code ${out_code}" }
                     fail_with("Failed to open ${target} with termux-open (${detail}). Open it manually in your browser.\n")?
                     return
                 }
@@ -1424,14 +1417,14 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
     } else if cmd == "refresh" {
         let live_res = run_live_usage()
         let live_quota = if live_res.ok {
-            parse_live_quota_json(live_res.stdout.clone())
+            parse_live_quota_json(live_res.stdout)
         } else {
-            empty_live_quota(live_res.error.clone())
+            empty_live_quota(live_res.error)
         }
         if !live_res.ok {
-            std.sys.Stdio.write_err("Warning: live quota unavailable (${live_res.error.trim()}); refreshing from saved CSV data.\n")?
+            std.sys.Stdio.write_err_bytes("Warning: live quota unavailable (${live_res.error.trim()}); refreshing from saved CSV data.\n")?
         } else if !live_quota.ok {
-            std.sys.Stdio.write_err("Warning: could not parse live quota JSON (${live_quota.error}); refreshing from saved CSV data.\n")?
+            std.sys.Stdio.write_err_bytes("Warning: could not parse live quota JSON (${live_quota.error}); refreshing from saved CSV data.\n")?
         }
 
         let hdata = read_required_file(FileTarget { path: "${root}/history.csv", label: "history.csv" })?
@@ -1446,7 +1439,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let h_bytes_final = hdata
         let live_ok = live_quota.ok
         let cli_ver = if live_ok { probe_agy_version() } else { extract_latest_quota_from_history(h_bytes_final.view_of()).cli_version }
-        let live_snap = quota_snapshot_from_live(live_quota, cli_ver.clone())
+        let live_snap = quota_snapshot_from_live(live_quota, cli_ver)
 
         if live_ok && !opts.no_log {
             let h_txt = std.bytes.to_str(h_bytes_final.view_of()) ?? ""
@@ -1460,7 +1453,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
                 latest_life_usd_x10000: hs0.latest_life_usd_x10000,
             })
             if app.appended {
-                let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text.clone())
+                let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
                 match w_opt {
                     .Some(_) => {
                         logged_row = true
@@ -1475,12 +1468,13 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         }
 
         let hs = summarize_history(h_bytes_final.view_of())
+        let w5h = compute_5h_distribution(h_bytes_final.view_of())
         let ds = summarize_daily(ddata.view_of())
         let cs = summarize_caps(cdata.view_of())
         let ins = compute_daily_insights(ddata.view_of())
         let b = compute_weekly_bridge(ddata.view_of())
         let r = detect_bonus_resets(h_bytes_final.view_of(), cdata.view_of())
-        let p_line = format_plans_status(root.clone())
+        let p_line = format_plans_status(root)
         let active_quota = if live_ok {
             live_snap
         } else {
@@ -1506,7 +1500,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             delta_cost_abs_x10000: b.delta_cost_abs_x10000,
         })
         if !f_res.ok {
-            fail_with(f_res.error.clone())?
+            fail_with(f_res.error)?
             return
         }
         let wf_opt: Option<()> = try std.sys.write_text("${root}/FINDINGS.md", f_res.content)
@@ -1519,7 +1513,8 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let hs_calls = hs.latest_calls
         let hs_tokens = hs.latest_life_tokens
         let hs_usd = hs.latest_life_usd_x10000
-        let page = render_mobile_dashboard(hs, ds, cs, render_daily_bar_chart(ddata.view_of(), 14))
+        let page = render_mobile_dashboard(hs, ds, cs, render_daily_bar_chart_from_rows(parse_daily_table(ddata.view_of()), 14))
+        let _w5h_peak = w5h.peak_tokens
         let wr_opt: Option<()> = try std.sys.write_text("${root}/report.html", page)
         if wr_opt is .None {
             fail_with("Failed to write ${root}/report.html.\n")?
@@ -1567,8 +1562,8 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             .Some(t) => has_quick_status_marker(t),
             .None => false,
         }
-        let overrides = load_pricing_overrides(root.clone())
-        let p_line = format_plans_status(root.clone())
+        let overrides = load_pricing_overrides(root)
+        let p_line = format_plans_status(root)
         if timing_on { t_read = now_ms() }
 
         let all_ok = agy_ok && sr.ok && h_ok && d_ok && c_ok && f_exists && f_marker_ok
@@ -1635,7 +1630,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             if safe.len() > 0 {
                 std.sys.write_text("${out_dir}/examples/FINDINGS.md", safe)?
             } else {
-                std.sys.Stdio.write_err("Warning: FINDINGS.md missing quick-status marker; examples/FINDINGS.md not updated.\n")?
+                std.sys.Stdio.write_err_bytes("Warning: FINDINGS.md missing quick-status marker; examples/FINDINGS.md not updated.\n")?
             }
         }
         std.sys.Stdio.write_out("Exported safe public index.html and examples/ (zero private data)\n")?
@@ -1688,7 +1683,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
             fail_with(res.error)?
             return
         }
-        let lq = parse_live_quota_json(res.stdout.clone())
+        let lq = parse_live_quota_json(res.stdout)
         let q = quota_snapshot_from_live(lq, "live")
         if opts.compact_mode && lq.ok {
             std.sys.Stdio.write_out("live gemini_5h=${fmt_quota_pct_x10000(q.gemini_5h_x10000)} gemini_wk=${fmt_quota_pct_x10000(q.gemini_weekly_x10000)} claude_gpt_5h=${fmt_quota_pct_x10000(q.third_party_5h_x10000)} claude_gpt_wk=${fmt_quota_pct_x10000(q.third_party_weekly_x10000)}\n")?
@@ -1710,7 +1705,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let cs = summarize_caps(cdata.view_of())
         let ins = compute_daily_insights(ddata.view_of())
         let q = extract_latest_quota_from_history(hdata.view_of())
-        let p_line = format_plans_status(root.clone())
+        let p_line = format_plans_status(root)
         if opts.json_mode {
             std.sys.Stdio.write_out("{\"command\":\"all\",\"lifetime_calls\":${hs.latest_calls},\"lifetime_tokens\":${hs.latest_life_tokens},\"lifetime_api_usd\":\"${fmt_usd_x10000(hs.latest_life_usd_x10000)}\",\"days\":${ds.days},\"avg_calls_per_day\":${ins.avg_calls_per_day},\"avg_api_per_day_usd\":\"${fmt_usd_x10000(ins.avg_cost_per_day_x10000)}\",\"cache_hit_pct\":\"${fmt_pct_x10(ins.overall_cache_hit_x10)}\",\"cache_saved_usd\":\"${fmt_usd_x10000(ds.cache_saved_x10000)}\",\"gemini_share_pct\":${ins.gemini_share_pct},\"claude_gpt_share_pct\":${ins.third_party_share_pct},\"snapshots\":${hs.rows},\"tokens_5h_p50\":${hs.tok_p50},\"tokens_5h_p95\":${hs.tok_p95},\"cap_windows\":${cs.windows},\"gemini_windows\":${cs.gemini_windows},\"claude_gpt_windows\":${cs.third_party_windows}}\n")?
         } else if opts.compact_mode {
@@ -1938,14 +1933,14 @@ test "pricing overrides parse exact fixed-point CSV rates and override built-ins
     let csv = "# local overrides\nmodel,pool,fresh_in_per_m,cache_read_per_m,output_per_m\nGemini 4 Neon,gemini,2.00,0.125,10.00\nCustom Model X,Claude & GPT,1.50,0.075,6.00"
     let ovs = parse_pricing_overrides(csv)
     assert ovs.len() == 2
-    let neon = lookup_model_price_with_overrides("Gemini 4 Neon", ovs.clone())
+    let neon = lookup_model_price_with_overrides("Gemini 4 Neon", ovs)
     assert neon.found
     assert neon.fresh_in_m == 2000
     assert neon.cache_read_m == 125
     assert neon.output_m == 10000
     assert calc_cost_x10000(neon, 1000000, 1000000, 1000000) == 121250
 
-    let custom = lookup_model_price_with_overrides("custom model x", ovs.clone())
+    let custom = lookup_model_price_with_overrides("custom model x", ovs)
     assert custom.found
     assert custom.pool == "3p"
     assert custom.fresh_in_m == 1500

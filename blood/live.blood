@@ -29,17 +29,26 @@ pub struct LiveQuota {
     pub error: str
 }
 
+pub fn exit_code_u64(status: std.sys.Exit) -> u64 {
+    match status {
+        .Code { code } => code.to_u64(),
+        .Signal { number } => 128 + number.to_u64(),
+        .Unknown => 1,
+    }
+}
+
 pub fn run_live_usage() -> LiveUsageResult needs { std.sys.Process } {
     let argv: Vec<str> = ["agy", "usage", "--json"]
     let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
     match out {
         .Some(res) => {
-            if res.status != 0 {
+            let code = exit_code_u64(res.status)
+            if code != 0 {
                 let err_txt = res.stderr.trim()
-                let detail = if err_txt.len() > 0 { err_txt } else { "exit code ${res.status}" }
+                let detail = if err_txt.len() > 0 { err_txt } else { "exit code ${code}" }
                 LiveUsageResult {
                     ok: false,
-                    exit_code: res.status,
+                    exit_code: code.to_i32(),
                     stdout: res.stdout.clone(),
                     error: "agy usage failed (${detail}). Make sure you are logged in with 'agy login'.\n",
                 }
@@ -73,7 +82,7 @@ pub fn probe_agy_version() -> str needs { std.sys.Process } {
     let out: Option<std.sys.Output> = try std.sys.Process.run(std.sys.argv_command(argv))
     match out {
         .Some(res) => {
-            if res.status != 0 {
+            if exit_code_u64(res.status) != 0 {
                 return "unknown"
             }
             let lines = res.stdout.split("\n")
@@ -108,7 +117,7 @@ pub fn empty_live_quota(err: str) -> LiveQuota {
         third_party_weekly_reset: "",
         gemini_models: "",
         third_party_models: "",
-        error: err,
+        error: err.clone(),
     }
 }
 
@@ -237,14 +246,14 @@ fn json_extract_string(q: JsonQuery) -> str {
 fn find_bucket_object(q: JsonQuery) -> Option<str> {
     let id_under = q.key.replace("-", "_")
     let p1 = (try q.json.find("\"${q.key}\"")).ok()
-    let pos_opt = match p1 {
+    let pos_opt: Option<u64> = match p1 {
         .Some(p) => .Some(p),
         .None => (try q.json.find("\"${id_under}\"")).ok(),
     }
     match pos_opt {
         .None => .None,
         .Some(pos) => {
-            let bounds = find_json_object_bounds(q.json.clone(), pos)
+            let bounds = find_json_object_bounds(q.json, pos)
             if bounds.len() < 2 {
                 return .None
             }

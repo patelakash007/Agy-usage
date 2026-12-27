@@ -139,7 +139,7 @@ fn pct_bar_from_x10(v_x10: u64) -> u64 {
 fn quota_tone_color(v_x10: u64, healthy_color: str) -> str {
     if v_x10 < 200 { "#dc2626" }
     else if v_x10 < 500 { "#d97706" }
-    else { healthy_color }
+    else { healthy_color.clone() }
 }
 
 pub fn view_quota_bar(q: QuotaBarArgs) -> str {
@@ -419,7 +419,7 @@ pub fn render_mobile_dashboard(s: HistorySummary, d: DailySummary, c: CapSummary
             gemini_share_pct: gem_share,
             third_party_share_pct: tp_share,
         },
-        daily_chart,
+        daily_chart: daily_chart.clone(),
         chart_range_label: "",
         chart_7d_x10000: 0,
         chart_14d_x10000: 0,

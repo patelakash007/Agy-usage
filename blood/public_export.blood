@@ -439,7 +439,7 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
         let src_idx = find_header_col(text, h_starts, h_ends, allow[k])
         if src_idx != std.u64.MAX {
             proj_cols.push(src_idx)
-            proj_names.push(allow[k])
+            proj_names.push(allow[k].clone())
         }
         k = k + 1
     }

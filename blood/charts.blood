@@ -24,7 +24,11 @@ pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> s
         let pct = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
         let dlabel = rows[k].day.clone()
         let short_day = if dlabel.len() >= 10 { dlabel[5..10].clone() } else { dlabel }
-        out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#2563eb"))
+        if cost == 0 {
+            out.push(view_zero_bar(short_day))
+        } else {
+            out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#2563eb"))
+        }
         k = k + 1
     }
     out
@@ -102,7 +106,11 @@ pub fn render_daily_bar_chart(data: [u8], max_days: u64) -> str {
         let pct = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
         let dlabel = csv_field_str(data, day_starts[idx], day_ends[idx])
         let short_day = if dlabel.len() >= 10 { dlabel[5..10].clone() } else { dlabel }
-        out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#2563eb"))
+        if cost == 0 {
+            out.push(view_zero_bar(short_day))
+        } else {
+            out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#2563eb"))
+        }
         k = k + 1
     }
     out

@@ -129,7 +129,7 @@ test "5h distribution handles empty, single-row, and multi-row history" {
     assert e.peak_usd_x10000 == 0
 
     let hdr = "t,v,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20,last_5h_tokens,last_5h_usd\n"
-    let single_csv = std.bytes.of_str("${hdr}2026-12-12 17:00:00,1.5.30,,,,,,,,,,,,,,,,,,,5000,1.2500")
+    let single_csv = std.bytes.of_str("${hdr}2026-12-12 17:00:00,1.5.30,,,,,,,,,,,,,,,,,,,,5000,1.2500")
     let s1 = compute_5h_distribution(single_csv.view_of())
     assert s1.count == 1
     assert s1.latest_tokens == 5000
@@ -141,11 +141,11 @@ test "5h distribution handles empty, single-row, and multi-row history" {
     assert s1.p95_usd_x10000 == 12500
     assert s1.peak_usd_x10000 == 12500
 
-    let r1 = "2026-12-12 17:00:00,1.5.30,,,,,,,,,,,,,,,,,,,1000,1.0000\r\n"
+    let r1 = "2026-12-12 17:00:00,1.5.30,,,,,,,,,,,,,,,,,,,,1000,1.0000\r\n"
     let r2 = "   \t\r\n"
-    let r3 = "2026-12-12 18:00:00,1.5.30,,,,,,,,,,,,,,,,,,,5000,5.0000\r\n"
-    let r4 = "2026-12-12 19:00:00,1.5.30,,,,,,,,,,,,,,,,,,,3000,3.0000\r\n"
-    let r5 = "2026-12-12 20:00:00,1.5.30,,,,,,,,,,,,,,,,,,,2000,\"2.0000\""
+    let r3 = "2026-12-12 18:00:00,1.5.30,,,,,,,,,,,,,,,,,,,,5000,5.0000\r\n"
+    let r4 = "2026-12-12 19:00:00,1.5.30,,,,,,,,,,,,,,,,,,,,3000,3.0000\r\n"
+    let r5 = "2026-12-12 20:00:00,1.5.30,,,,,,,,,,,,,,,,,,,,2000,\"2.0000\""
     let multi_csv = std.bytes.of_str("${hdr}${r1}${r2}${r3}${r4}${r5}")
     let rows = parse_history_table(multi_csv.view_of())
     let m_from_rows = compute_5h_distribution_from_rows(rows)

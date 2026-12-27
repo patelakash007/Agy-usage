@@ -192,7 +192,6 @@ total paid
 paid_usd
 paid-usd
 rupee
-rs.
 ₹
 EOF
 
@@ -211,7 +210,8 @@ EOF
     fi
 
     matches_file="$TMP_DIR/privacy_matches.txt"
-    if grep -i -F -n -f "$terms_file" "$MATERIALIZED_PATH" > "$matches_file" 2>/dev/null; then
+    if grep -i -F -n -f "$terms_file" "$MATERIALIZED_PATH" > "$matches_file" 2>/dev/null \
+      || grep -i -E -n '(^|[^[:alnum:]_])rs\.' "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null; then
       fail "Blocked payment term found in public file: $rel"
       sed "s|^|       $rel:|" "$matches_file" >&2
       priv_ok=0

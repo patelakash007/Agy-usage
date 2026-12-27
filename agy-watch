@@ -96,7 +96,8 @@ fi
 
 # Validate global flags and collect pass-through flags + positional args
 export AGY_ROOT="$root"
-export AGY_NOW="$(date '+%Y-%m-%d %H:%M:%S')"
+AGY_NOW="$(date '+%Y-%m-%d %H:%M:%S')"
+export AGY_NOW
 
 case "$cmd" in
   publish)
@@ -159,7 +160,6 @@ case "$cmd" in
     saw_cmd=0
     set -- "$cmd" "$root" "$@"
     # Remove the duplicate cmd token from the forwarded args
-    out_args=""
     # Rebuild argv safely using positional parameters
     shift 2
     # Store original args in a temp loop by rebuilding $@
