@@ -3,6 +3,15 @@ namespace agy_usage
 // Extracts the concise quick-status header from FINDINGS.md.
 // Fails closed if the `<!-- end quick status -->` marker is missing.
 
+pub fn has_quick_status_marker(text: str) -> bool {
+    let marker = "<!-- end quick status -->"
+    let pos_opt = (try text.find(marker)).ok()
+    match pos_opt {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
 pub fn extract_quick_status(text: str) -> str {
     let marker = "<!-- end quick status -->"
     let end_pos = (try text.find(marker)).ok() ?? 0
@@ -11,7 +20,7 @@ pub fn extract_quick_status(text: str) -> str {
     }
     let head = text[0..end_pos].clone()
     let lines = head.split("\n")
-    let out = "Antigravity · Manual only (Blood v1.0.0)\n"
+    let out = "Antigravity Usage · Quick Status\n"
     let in_glance = false
     let i: u64 = 0
     while i < lines.len() {
