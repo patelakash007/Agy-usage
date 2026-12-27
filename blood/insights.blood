@@ -15,61 +15,11 @@ pub struct DailyInsights {
     pub third_party_share_pct: u64
 }
 
-fn ins_parse_u64(data: [u8], start: u64, end: u64) -> u64 {
-    let acc: u64 = 0
-    let i = start
-    while i < end {
-        let b = data[i]
-        if b >= 48 && b <= 57 {
-            acc = acc * 10 + (b - 48).to_u64()
-        }
-        i = i + 1
-    }
-    acc
-}
-
-fn ins_parse_usd(data: [u8], start: u64, end: u64) -> u64 {
-    let int_part: u64 = 0
-    let frac_part: u64 = 0
-    let frac_digits: u64 = 0
-    let seen_dot = false
-    let i = start
-    while i < end {
-        let b = data[i]
-        if b == 46 {
-            seen_dot = true
-        } else if b >= 48 && b <= 57 {
-            let d = (b - 48).to_u64()
-            if !seen_dot {
-                int_part = int_part * 10 + d
-            } else if frac_digits < 4 {
-                frac_part = frac_part * 10 + d
-                frac_digits = frac_digits + 1
-            } else if frac_digits == 4 {
-                if d >= 5 { frac_part = frac_part + 1 }
-                frac_digits = 5
-            }
-        }
-        i = i + 1
-    }
-    while frac_digits < 4 {
-        frac_part = frac_part * 10
-        frac_digits = frac_digits + 1
-    }
-    let extra = frac_part / 10000
-    (int_part + extra) * 10000 + (frac_part % 10000)
-}
-
 // daily_history.csv columns:
 // 0:day 1:recorded 2:rate_id 3:calls 4:fresh_in 5:cache_read 6:out
 // 7:thinking 8:visible 9:total 10:cache_hit_pct 11:cost 12:gemini_cost 13:3p_cost 14:cache_saved
-pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
-    let n = data.len()
-    let i: u64 = 0
-    while i < n && data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
-
-    let days: u64 = 0
+pub fn compute_daily_insights_from_rows(rows: Vec<DailyRow>) -> DailyInsights {
+    let days = rows.len()
     let calls_sum: u64 = 0
     let fresh_sum: u64 = 0
     let cache_sum: u64 = 0
@@ -78,70 +28,16 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
     let gem_sum: u64 = 0
     let saved_sum: u64 = 0
 
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let r_calls: u64 = 0
-    let r_fresh: u64 = 0
-    let r_cache: u64 = 0
-    let r_total: u64 = 0
-    let r_cost: u64 = 0
-    let r_gem: u64 = 0
-    let r_saved: u64 = 0
-    let has_content = false
-
-    while i <= n {
-        let at_end = i == n
-        let b: u8 = if at_end { 10 } else { data[i] }
-        if !at_end && in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if !at_end && b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                has_content = true
-                if col == 3 { r_calls = ins_parse_u64(data, fstart, fend) }
-                else if col == 4 { r_fresh = ins_parse_u64(data, fstart, fend) }
-                else if col == 5 { r_cache = ins_parse_u64(data, fstart, fend) }
-                else if col == 9 { r_total = ins_parse_u64(data, fstart, fend) }
-                else if col == 11 { r_cost = ins_parse_usd(data, fstart, fend) }
-                else if col == 12 { r_gem = ins_parse_usd(data, fstart, fend) }
-                else if col == 14 { r_saved = ins_parse_usd(data, fstart, fend) }
-            }
-            if b == 10 {
-                if has_content {
-                    days = days + 1
-                    calls_sum = calls_sum + r_calls
-                    fresh_sum = fresh_sum + r_fresh
-                    cache_sum = cache_sum + r_cache
-                    total_tokens = total_tokens + r_total
-                    cost_sum = cost_sum + r_cost
-                    gem_sum = gem_sum + r_gem
-                    saved_sum = saved_sum + r_saved
-                }
-                col = 0
-                r_calls = 0
-                r_fresh = 0
-                r_cache = 0
-                r_total = 0
-                r_cost = 0
-                r_gem = 0
-                r_saved = 0
-                has_content = false
-            } else {
-                col = col + 1
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
-            i = i + 1
-        }
+    let i: u64 = 0
+    while i < days {
+        calls_sum = calls_sum + rows[i].calls
+        fresh_sum = fresh_sum + rows[i].fresh_in
+        cache_sum = cache_sum + rows[i].cache_read
+        total_tokens = total_tokens + rows[i].total_tokens
+        cost_sum = cost_sum + rows[i].cost_x10000
+        gem_sum = gem_sum + rows[i].gemini_cost_x10000
+        saved_sum = saved_sum + rows[i].cache_saved_x10000
+        i = i + 1
     }
 
     let overall_cache_hit_x10 = cache_hit_pct_x10(fresh_sum, cache_sum)
@@ -164,4 +60,30 @@ pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
         gemini_share_pct,
         third_party_share_pct,
     }
+}
+
+pub fn compute_daily_insights(data: [u8]) -> DailyInsights {
+    compute_daily_insights_from_rows(parse_daily_table(data))
+}
+
+test "insights ignores whitespace rows and matches from_rows entrypoint" {
+    let empty = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n  \t \r\n")
+    let e = compute_daily_insights(empty.view_of())
+    assert e.days == 0
+    assert e.calls_sum == 0
+    assert e.gemini_share_pct == 0
+
+    let sample = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\r\n   \r\n2026-12-26,1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,20.00\r\n\t \r\n\"2026-12-27\",1,r1,100,1000,9000,500,100,400,10500,90,10.00,8.00,2.00,\"20.00\"\r\n   ")
+    let ins_b = compute_daily_insights(sample.view_of())
+    let ins_r = compute_daily_insights_from_rows(parse_daily_table(sample.view_of()))
+    assert ins_b.days == 2
+    assert ins_b.calls_sum == 200
+    assert ins_b.avg_calls_per_day == 100
+    assert ins_b.avg_tokens_per_call == 105
+    assert ins_b.overall_cache_hit_x10 == 900
+    assert ins_b.gemini_share_pct == 80
+    assert ins_b.third_party_share_pct == 20
+    assert ins_b.cache_saved_x10000 == 400000
+    assert ins_r.days == ins_b.days
+    assert ins_r.cache_saved_x10000 == ins_b.cache_saved_x10000
 }

@@ -4,6 +4,7 @@ Package {
     entry: "agy_usage.main"
     batches: [
         Batch { name: "pricing", marks: [.Early], include: ["pricing.blood"] }
+        Batch { name: "csv", marks: [.Early], include: ["csv.blood"] }
         Batch { name: "stats", marks: [.Early], include: ["stats.blood"] }
         Batch { name: "plans", marks: [.Early], include: ["plans.blood"] }
         Batch { name: "insights", marks: [.Early], include: ["insights.blood"] }

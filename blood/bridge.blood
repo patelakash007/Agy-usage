@@ -18,76 +18,8 @@ pub struct PeriodBridge {
     pub delta_cost_abs_x10000: u64
 }
 
-pub fn compute_weekly_bridge(data: [u8]) -> PeriodBridge {
-    let n = data.len()
-    let i: u64 = 0
-    while i < n && data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
-
-    let calls = std.Vec.new<u64>()
-    let fresh = std.Vec.new<u64>()
-    let cache = std.Vec.new<u64>()
-    let toks = std.Vec.new<u64>()
-    let costs = std.Vec.new<u64>()
-
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let r_calls: u64 = 0
-    let r_fresh: u64 = 0
-    let r_cache: u64 = 0
-    let r_tok: u64 = 0
-    let r_cost: u64 = 0
-    let has_content = false
-
-    while i <= n {
-        let at_end = i == n
-        let b: u8 = if at_end { 10 } else { data[i] }
-        if !at_end && in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if !at_end && b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                has_content = true
-                if col == 3 { r_calls = parse_u64_bytes(data, fstart, fend) }
-                else if col == 4 { r_fresh = parse_u64_bytes(data, fstart, fend) }
-                else if col == 5 { r_cache = parse_u64_bytes(data, fstart, fend) }
-                else if col == 9 { r_tok = parse_u64_bytes(data, fstart, fend) }
-                else if col == 11 { r_cost = parse_usd_x10000_bytes(data, fstart, fend) }
-            }
-            if b == 10 {
-                if has_content {
-                    calls.push(r_calls)
-                    fresh.push(r_fresh)
-                    cache.push(r_cache)
-                    toks.push(r_tok)
-                    costs.push(r_cost)
-                }
-                col = 0
-                r_calls = 0
-                r_fresh = 0
-                r_cache = 0
-                r_tok = 0
-                r_cost = 0
-                has_content = false
-            } else {
-                col = col + 1
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
-            i = i + 1
-        }
-    }
-
-    let total = calls.len()
+pub fn compute_weekly_bridge_from_rows(rows: Vec<DailyRow>) -> PeriodBridge {
+    let total = rows.len()
     let recent_start = if total > 7 { total - 7 } else { 0 }
     let prior_start = if recent_start > 7 { recent_start - 7 } else { 0 }
 
@@ -98,11 +30,11 @@ pub fn compute_weekly_bridge(data: [u8]) -> PeriodBridge {
     let p_cost: u64 = 0
     let k = prior_start
     while k < recent_start {
-        p_calls = p_calls + calls[k]
-        p_fresh = p_fresh + fresh[k]
-        p_cache = p_cache + cache[k]
-        p_toks = p_toks + toks[k]
-        p_cost = p_cost + costs[k]
+        p_calls = p_calls + rows[k].calls
+        p_fresh = p_fresh + rows[k].fresh_in
+        p_cache = p_cache + rows[k].cache_read
+        p_toks = p_toks + rows[k].total_tokens
+        p_cost = p_cost + rows[k].cost_x10000
         k = k + 1
     }
 
@@ -113,11 +45,11 @@ pub fn compute_weekly_bridge(data: [u8]) -> PeriodBridge {
     let r_cost_sum: u64 = 0
     let m = recent_start
     while m < total {
-        r_calls_sum = r_calls_sum + calls[m]
-        r_fresh_sum = r_fresh_sum + fresh[m]
-        r_cache_sum = r_cache_sum + cache[m]
-        r_toks_sum = r_toks_sum + toks[m]
-        r_cost_sum = r_cost_sum + costs[m]
+        r_calls_sum = r_calls_sum + rows[m].calls
+        r_fresh_sum = r_fresh_sum + rows[m].fresh_in
+        r_cache_sum = r_cache_sum + rows[m].cache_read
+        r_toks_sum = r_toks_sum + rows[m].total_tokens
+        r_cost_sum = r_cost_sum + rows[m].cost_x10000
         m = m + 1
     }
 
@@ -138,4 +70,155 @@ pub fn compute_weekly_bridge(data: [u8]) -> PeriodBridge {
         delta_cost_neg: neg,
         delta_cost_abs_x10000: diff,
     }
+}
+
+pub fn compute_weekly_bridge(data: [u8]) -> PeriodBridge {
+    let n = data.len()
+    let pos = csv_skip_blank_rows(data, csv_skip_header(data))
+
+    // 14-slot constant-memory ring buffer (7 prior + 7 recent days).
+    let calls = std.Vec.new<u64>()
+    let fresh = std.Vec.new<u64>()
+    let cache = std.Vec.new<u64>()
+    let toks = std.Vec.new<u64>()
+    let costs = std.Vec.new<u64>()
+    let seen: u64 = 0
+
+    while pos < n {
+        let col: u64 = 0
+        let r_calls: u64 = 0
+        let r_fresh: u64 = 0
+        let r_cache: u64 = 0
+        let r_tok: u64 = 0
+        let r_cost: u64 = 0
+        let row_done = false
+
+        while !row_done {
+            let f = csv_next_field(data, pos)
+            if f.end > f.start {
+                if col == 3 { r_calls = csv_parse_u64(data, f.start, f.end) }
+                else if col == 4 { r_fresh = csv_parse_u64(data, f.start, f.end) }
+                else if col == 5 { r_cache = csv_parse_u64(data, f.start, f.end) }
+                else if col == 9 { r_tok = csv_parse_u64(data, f.start, f.end) }
+                else if col == 11 { r_cost = csv_parse_usd_x10000(data, f.start, f.end) }
+            }
+            pos = f.next
+            if f.row_end {
+                row_done = true
+            } else {
+                col = col + 1
+            }
+        }
+
+        if seen < 14 {
+            calls.push(r_calls)
+            fresh.push(r_fresh)
+            cache.push(r_cache)
+            toks.push(r_tok)
+            costs.push(r_cost)
+        } else {
+            let slot = seen % 14
+            calls[slot] = r_calls
+            fresh[slot] = r_fresh
+            cache[slot] = r_cache
+            toks[slot] = r_tok
+            costs[slot] = r_cost
+        }
+        seen = seen + 1
+        pos = csv_skip_blank_rows(data, pos)
+    }
+
+    let kept = if seen < 14 { seen } else { 14 }
+    let recent_days = if kept > 7 { 7 } else { kept }
+    let prior_days = kept - recent_days
+    let oldest = if seen > 14 { seen % 14 } else { 0 }
+
+    let p_calls: u64 = 0
+    let p_fresh: u64 = 0
+    let p_cache: u64 = 0
+    let p_toks: u64 = 0
+    let p_cost: u64 = 0
+    let k: u64 = 0
+    while k < prior_days {
+        let idx = (oldest + k) % 14
+        p_calls = p_calls + calls[idx]
+        p_fresh = p_fresh + fresh[idx]
+        p_cache = p_cache + cache[idx]
+        p_toks = p_toks + toks[idx]
+        p_cost = p_cost + costs[idx]
+        k = k + 1
+    }
+
+    let r_calls_sum: u64 = 0
+    let r_fresh_sum: u64 = 0
+    let r_cache_sum: u64 = 0
+    let r_toks_sum: u64 = 0
+    let r_cost_sum: u64 = 0
+    let m = prior_days
+    while m < kept {
+        let idx = (oldest + m) % 14
+        r_calls_sum = r_calls_sum + calls[idx]
+        r_fresh_sum = r_fresh_sum + fresh[idx]
+        r_cache_sum = r_cache_sum + cache[idx]
+        r_toks_sum = r_toks_sum + toks[idx]
+        r_cost_sum = r_cost_sum + costs[idx]
+        m = m + 1
+    }
+
+    let neg = r_cost_sum < p_cost
+    let diff = if neg { p_cost - r_cost_sum } else { r_cost_sum - p_cost }
+
+    PeriodBridge {
+        prior_days,
+        recent_days,
+        prior_calls: p_calls,
+        recent_calls: r_calls_sum,
+        prior_tokens: p_toks,
+        recent_tokens: r_toks_sum,
+        prior_cost_x10000: p_cost,
+        recent_cost_x10000: r_cost_sum,
+        prior_cache_hit_x10: cache_hit_pct_x10(p_fresh, p_cache),
+        recent_cache_hit_x10: cache_hit_pct_x10(r_fresh_sum, r_cache_sum),
+        delta_cost_neg: neg,
+        delta_cost_abs_x10000: diff,
+    }
+}
+
+test "bridge ring buffer matches from_rows on empty, under-window, exact, and wraparound" {
+    let hdr = "day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n"
+    let empty = std.bytes.of_str("${hdr}   \r\n\t ")
+    let be = compute_weekly_bridge(empty.view_of())
+    assert be.prior_days == 0
+    assert be.recent_days == 0
+    assert be.recent_cost_x10000 == 0
+
+    let r_old = "2026-11-01,1,r1,99,10,90,0,0,0,100,90,9.00,9,0,1\n"
+    let r_pri = "2026-12-01,1,r1,10,100,900,0,0,0,1000,90,1.00,1,0,2\n"
+    let r_rec = "2026-12-08,1,r1,20,200,800,0,0,0,2000,80,2.50,2,0.5,4\r\n"
+
+    // Under-window (5 rows)
+    let under = std.bytes.of_str("${hdr}${r_pri}${r_pri}   \n${r_rec}${r_rec}${r_rec}")
+    let bu = compute_weekly_bridge(under.view_of())
+    let bu_r = compute_weekly_bridge_from_rows(parse_daily_table(under.view_of()))
+    assert bu.prior_days == 0
+    assert bu.recent_days == 5
+    assert bu.recent_calls == bu_r.recent_calls
+    assert bu.recent_cost_x10000 == bu_r.recent_cost_x10000
+
+    // Over-window wraparound (4 old + 7 prior + 7 recent = 18 rows)
+    let over = std.bytes.of_str("${hdr}${r_old}${r_old}${r_old}${r_old}${r_pri}${r_pri}${r_pri}${r_pri}${r_pri}${r_pri}${r_pri}${r_rec}${r_rec}${r_rec}${r_rec}${r_rec}${r_rec}${r_rec}   \t")
+    let bo = compute_weekly_bridge(over.view_of())
+    let bo_r = compute_weekly_bridge_from_rows(parse_daily_table(over.view_of()))
+    assert bo.prior_days == 7
+    assert bo.recent_days == 7
+    assert bo.prior_calls == 70
+    assert bo.recent_calls == 140
+    assert bo.prior_cost_x10000 == 70000
+    assert bo.recent_cost_x10000 == 175000
+    assert !bo.delta_cost_neg
+    assert bo.delta_cost_abs_x10000 == 105000
+    assert bo.prior_cost_x10000 == bo_r.prior_cost_x10000
+    assert bo.recent_cost_x10000 == bo_r.recent_cost_x10000
+    assert bo.prior_cache_hit_x10 == bo_r.prior_cache_hit_x10
+    assert bo.recent_cache_hit_x10 == bo_r.recent_cache_hit_x10
 }
