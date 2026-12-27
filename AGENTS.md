@@ -7,7 +7,7 @@ Read this first before making any change to `Agy-usage`.
 - The user’s entire workflow is **two things**: run `agy-publish`, then open the **GitHub Pages** dashboard (`index.html`) in Android Chrome.
 - Keep replies **plain, short, and human** — avoid unnecessary jargon.
 
-## Architecture (`v2.0.0`, 100% Native Blood)
+## Architecture (`v1.0.0`, 100% Native Blood)
 - **`agy-publish`** — the only user-facing command (symlinked to `~/.local/bin/agy-publish`). Runs `blood/agy_usage <root> <stage_dir>`, atomically moves the 5 allowlisted public files (`index.html`, `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`), commits on `main`, and pushes to GitHub Pages.
 - **`blood/`** — 5 focused modules + `package.blood` (compiled with `blood-android-arm64`):
   1. `csv.blood` (`.Early`) — single RFC-4180 CSV scanner, typed table parsers (`parse_daily_table`, `parse_history_table`, `parse_cap_table`), exact integer/USD parsers, UTF-8 & display formatters.

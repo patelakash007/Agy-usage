@@ -1,6 +1,6 @@
 # Agy-usage
 
-A tiny, fast **Antigravity CLI (`agy`)** usage tracker and mobile dashboard written in **Native Blood** (`v2.0.0`) for **Android Termux**, published straight to **GitHub Pages**.
+A tiny, fast **Antigravity CLI (`agy`)** usage tracker and mobile dashboard written in **Native Blood** (`v1.0.0`) for **Android Termux**, published straight to **GitHub Pages**.
 
 ---
 
