@@ -22,7 +22,7 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 3. Saves a deduplicated snapshot to `history.csv` when quota changed.
 4. Runs exact integer math (no floating-point drift) for lifetime totals, 7-day trend, cache hit %, model pool split, quota windows, average Gemini caps, bonus refills, 5-hour median/p95/peak, and `plans.csv` date validation.
 5. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
-6. Builds the zero-JS **Sketchbook × Neobrutalism** mobile **`index.html`** dashboard with a manual **`◐ Theme`** toggle (light & dark mode) and **6 CSS tabs** (`All`, `Home`, `Quota`, `Daily`, `Trend`, `Models`) covering all **7 cards**:
+6. Builds the **Daybreak** mobile dashboard with no JavaScript. Home shows the last seven recorded days of estimated API value, the change from the prior week, two quota rings, and the peak day. Tap **Quota**, **Daily**, **Models**, or **Trends** for details. **All** shows the complete report. The half-circle button switches between light and dark themes. The report includes
    - **Lifetime Overview** — API value, cache saved, tokens, calls, days
    - **Live Quota** — Gemini and Claude & GPT 5-hour/weekly bars, UTC reset times, bonus refills
    - **Daily Spend** — 14-day bar chart (including `$0.00` days) with 7d / 14d / 30d totals
@@ -43,7 +43,7 @@ blood/
   csv.blood                 Single RFC-4180 CSV reader + number/text formatters
   privacy.blood             Column allowlists & blocked-term matcher
   analyze.blood             All exact integer analytics & plans.csv validator
-  dashboard.blood           Zero-JS Sketchbook mobile HTML renderer (6 tabs + Theme toggle)
+  dashboard.blood           Daybreak HTML renderer (5 bottom tabs, All, light and dark themes)
   main.blood                Live probe, transcript count, refresh & staged export
 scripts/check.sh            Shell, privacy, CSV, HTML & Blood verification suite
 .githooks/pre-commit        Runs scripts/check.sh --staged

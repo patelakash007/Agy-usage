@@ -768,6 +768,12 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
     }
     let analytics = DashboardAnalytics {
         has_live_quota: active_quota.has_any,
+        has_gem_5h: active_quota.has_gemini_5h,
+        has_gem_wk: active_quota.has_gemini_weekly,
+        has_tp_5h: active_quota.has_3p_5h,
+        has_tp_wk: active_quota.has_3p_weekly,
+        stamp: if active_quota.timestamp_local.len() >= 10 { active_quota.timestamp_local[0..10].clone() } else { "" },
+        week_chart: render_week_chart(drows),
         updated_label: updated_badge,
         gem_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_5h_x10000),
         gem_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_weekly_x10000),

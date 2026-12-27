@@ -77,6 +77,12 @@ pub struct QuotaBarArgs {
 
 pub struct DashboardAnalytics {
     pub has_live_quota: bool
+    pub has_gem_5h: bool
+    pub has_gem_wk: bool
+    pub has_tp_5h: bool
+    pub has_tp_wk: bool
+    pub stamp: str
+    pub week_chart: str
     pub updated_label: str
     pub gem_5h_rem_x10: u64
     pub gem_wk_rem_x10: u64
@@ -161,21 +167,205 @@ pub fn view_empty_state() -> str {
 }
 
 fn dashboard_css() -> str {
-    ":root{color-scheme:light dark;--bg:#fff7e2;--dot:rgba(20,20,18,.11);--card:#fffdf6;--well:#f6eed9;--ink:#141412;--border:#141412;--shadow:#141412;--muted:#4e4b43;--line:rgba(20,20,18,.16);--blue:#56bbff;--blue-ink:#0d5ea8;--green:#32d296;--green-ink:#096b47;--amber:#ffdf3e;--amber-ink:#7d4f00;--red:#ff6f51;--red-ink:#a62611;--lav:#ab96ff;--lav-ink:#4e2fc2;--pink:#ff82bf;--tint-blue:#d8f0ff;--tint-green:#cef7e5;--tint-amber:#fff2a6;--tint-red:#ffdbd1;--tint-lav:#eae3ff}@media(prefers-color-scheme:dark){:root{--bg:#151411;--dot:rgba(250,244,228,.09);--card:#201e1a;--well:#2a2721;--ink:#faf4e6;--border:#dfd5be;--shadow:#070605;--muted:#bfb6a3;--line:rgba(250,244,228,.16);--blue:#6cc6ff;--blue-ink:#8ddaff;--green:#4ce0a9;--green-ink:#7ef2c3;--amber:#ffe252;--amber-ink:#ffe66b;--red:#ff7e63;--red-ink:#ffa18d;--lav:#b7a4ff;--lav-ink:#cdc0ff;--pink:#ff96c9;--tint-blue:#163042;--tint-green:#143628;--tint-amber:#3c3413;--tint-red:#422019;--tint-lav:#2a2244}}#theme-flip{position:absolute;opacity:0;pointer-events:none}#theme-flip:checked~.page{--bg:#151411;--dot:rgba(250,244,228,.09);--card:#201e1a;--well:#2a2721;--ink:#faf4e6;--border:#dfd5be;--shadow:#070605;--muted:#bfb6a3;--line:rgba(250,244,228,.16);--blue:#6cc6ff;--blue-ink:#8ddaff;--green:#4ce0a9;--green-ink:#7ef2c3;--amber:#ffe252;--amber-ink:#ffe66b;--red:#ff7e63;--red-ink:#ffa18d;--lav:#b7a4ff;--lav-ink:#cdc0ff;--pink:#ff96c9;--tint-blue:#163042;--tint-green:#143628;--tint-amber:#3c3413;--tint-red:#422019;--tint-lav:#2a2244}@media(prefers-color-scheme:dark){#theme-flip:checked~.page{--bg:#fff7e2;--dot:rgba(20,20,18,.11);--card:#fffdf6;--well:#f6eed9;--ink:#141412;--border:#141412;--shadow:#141412;--muted:#4e4b43;--line:rgba(20,20,18,.16);--blue:#56bbff;--blue-ink:#0d5ea8;--green:#32d296;--green-ink:#096b47;--amber:#ffdf3e;--amber-ink:#7d4f00;--red:#ff6f51;--red-ink:#a62611;--lav:#ab96ff;--lav-ink:#4e2fc2;--pink:#ff82bf;--tint-blue:#d8f0ff;--tint-green:#cef7e5;--tint-amber:#fff2a6;--tint-red:#ffdbd1;--tint-lav:#eae3ff}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}.page{min-height:100vh;padding:18px 12px 28px;background:var(--bg) radial-gradient(var(--dot) 1.1px,transparent 1.1px) 0 0/16px 16px;color:var(--ink)}.wrap{max-width:560px;margin:0 auto}.hero{position:relative;background:var(--card);border:2.5px solid var(--border);border-radius:16px 20px 15px 19px/18px 15px 20px 16px;box-shadow:4px 4px 0 var(--shadow);padding:16px 16px 14px;margin-bottom:14px}.tape{position:absolute;top:-10px;left:18px;width:62px;height:16px;background:var(--amber);border:2px solid var(--border);border-radius:4px;transform:rotate(-2deg);box-shadow:2px 2px 0 var(--shadow)}.hero-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.brand-badge{display:inline-flex;align-items:center;gap:8px;margin-bottom:4px}.brand-icon{width:38px;height:38px;border-radius:50%;background:var(--amber);border:2.5px solid var(--border);box-shadow:2px 2px 0 var(--shadow);display:grid;place-items:center;font-size:19px;flex-shrink:0}h1{font-size:24px;font-weight:900;margin:0;letter-spacing:-.025em;line-height:1.1;background:linear-gradient(transparent 62%,var(--amber) 62% 95%,transparent 95%);display:inline}.plan-pill{display:inline-block;margin:6px 0 4px;padding:2px 10px;font-size:11px;font-weight:800;letter-spacing:.03em;color:#141412;background:var(--lav);border:2px solid var(--border);border-radius:999px;box-shadow:2px 2px 0 var(--shadow)}.sub{color:var(--muted);font-size:12px;margin:4px 0 0;font-family:ui-monospace,monospace}.theme-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:12px;padding:8px 12px;font-size:13px;font-weight:800;color:#141412;background:var(--tint-blue);border:2px solid var(--border);border-radius:11px 13px 10px 12px/12px 10px 13px 11px;box-shadow:2px 2px 0 var(--shadow);cursor:pointer;user-select:none}@media(prefers-color-scheme:dark){.theme-btn{color:var(--ink)}}#theme-flip:checked~.page .theme-btn{color:var(--ink)}.tab-radio{position:absolute;opacity:0;pointer-events:none}.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:var(--card);border:2.5px solid var(--border);border-radius:16px 20px 15px 19px/18px 15px 20px 16px;box-shadow:4px 4px 0 var(--shadow);padding:8px;margin-bottom:14px}.tabs label{display:flex;align-items:center;justify-content:center;padding:7px 4px;font-size:12px;font-weight:800;border:2px solid transparent;border-radius:10px;cursor:pointer;user-select:none;text-align:center;color:var(--ink)}#tab-all:checked~.tabs label[for=tab-all],#tab-home:checked~.tabs label[for=tab-home],#tab-daily:checked~.tabs label[for=tab-daily],#tab-trend:checked~.tabs label[for=tab-trend],#tab-models:checked~.tabs label[for=tab-models],#tab-quota:checked~.tabs label[for=tab-quota]{background:var(--green);color:#141412;border-color:var(--border);box-shadow:2px 2px 0 var(--shadow)}.cards-grid>.card{display:none}#tab-all:checked~.cards-grid>.card{display:block}#tab-home:checked~.cards-grid>.card[data-tab=home]{display:block}#tab-daily:checked~.cards-grid>.card[data-tab=daily]{display:block}#tab-trend:checked~.cards-grid>.card[data-tab=trend]{display:block}#tab-models:checked~.cards-grid>.card[data-tab=models]{display:block}#tab-quota:checked~.cards-grid>.card[data-tab=quota]{display:block}.card{background:var(--card);border:2.5px solid var(--border);border-radius:16px 20px 15px 19px/18px 15px 20px 16px;box-shadow:4px 4px 0 var(--shadow);padding:14px 16px;margin-bottom:14px;border-top-width:6px}.card:nth-child(even){border-radius:19px 15px 18px 14px/15px 19px 14px 18px}.card[data-tab=home]{border-top-color:var(--green)}.card[data-tab=quota]{border-top-color:var(--blue)}.card[data-tab=daily]{border-top-color:var(--amber)}.card[data-tab=trend]{border-top-color:var(--pink)}.card[data-tab=models]{border-top-color:var(--lav)}.row-between{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}h3{margin:0;font-size:15px;font-weight:900;line-height:1.25;min-width:0;letter-spacing:-.01em}.pill{font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px;border:2px solid var(--border);box-shadow:1.5px 1.5px 0 var(--shadow);background:var(--tint-blue);color:var(--blue-ink);white-space:nowrap;flex-shrink:0}.pill-green{background:var(--tint-green);color:var(--green-ink)}.pill-amber{background:var(--tint-amber);color:var(--amber-ink)}.figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}.figure{background:var(--well);border:1.5px solid var(--line);border-radius:10px;padding:7px 8px;min-width:0}.figure b{display:block;font-size:15px;font-weight:900;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.figure span{display:block;font-size:10.5px;color:var(--muted);line-height:1.3;margin-top:2px}.reading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 0;font-size:13px}.reading+.reading{border-top:1.5px dashed var(--line)}.reading span{color:var(--muted);min-width:0}.reading b{font-weight:800;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;flex-shrink:0}.kpi-sub{font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.4}.bar-row{margin:9px 0}.bar-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;margin-bottom:4px}.bar-head b{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}.bar-track{height:10px;border-radius:999px;background:var(--well);border:1.5px solid var(--border);overflow:hidden}.bar-fill{height:100%;border-radius:999px}.bar-sub{font-size:11px;color:var(--muted);margin-top:3px}.bar-zero{margin:4px 0;opacity:.65}.bar-zero .bar-head{margin-bottom:0;font-size:12px;color:var(--muted)}.bar-zero .bar-head b{font-weight:600}.window-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0 10px}.window-chip{background:var(--well);border:1.5px solid var(--line);border-radius:9px;padding:6px 8px;min-width:0}.window-chip span{display:block;font-size:10.5px;color:var(--muted)}.window-chip b{display:block;font-size:13px;font-weight:900;font-variant-numeric:tabular-nums}.empty-banner{border-style:dashed}.empty-banner p{margin:6px 0 0;font-size:13px;color:var(--muted)}.empty-banner code{font-size:12px;background:var(--well);padding:1px 5px;border-radius:4px;color:var(--ink)}"
+    let css = ""
+    css.push("*{box-sizing:border-box}")
+    css.push("body{margin:0;font:15px/1.45 Roboto,system-ui,sans-serif;background:#f4e8e0}")
+    css.push("input{position:absolute;width:1px;height:1px;opacity:0}")
+    css.push(".page{--ink:#392034;--soft:#874329;--bg:#fff6ec;--paper:#fff;--track:#fff0e3;--iris:#f1eaff;--mint:#daf6ea;--leaf:#165f47;--plum:#624193;--edge:#f4e5dc;--peach:#ff743d;--purple:#8759dc;--nav:#fff;color:var(--ink);background:var(--bg);max-width:560px;margin:auto;min-height:100vh;overflow-wrap:anywhere}")
+    css.push("#theme-flip:checked~.page{--ink:#fff2f1;--soft:#f4bc9a;--bg:#1d1724;--paper:#302438;--track:#4d3232;--iris:#47335d;--mint:#163f38;--leaf:#93e9bc;--plum:#dabfff;--edge:#503c50;--peach:#ff996c;--purple:#b595ff;--nav:#251a2c}")
+    css.push("header{height:74px;padding:10px 18px;display:flex;align-items:center;gap:10px}")
+    css.push("h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:-.7px}h2{font-size:28px;letter-spacing:-1px}h3{font-size:19px;letter-spacing:-.45px;line-height:1.25}")
+    css.push(".logo{background:currentColor;padding:5px;width:32px;height:32px;border-radius:10px}.logo path{stroke:var(--paper)}")
+    css.push(".stamp{margin-left:auto;font-size:13px;font-weight:600;color:var(--soft)}")
+    css.push("label{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}")
+    css.push("header label{min-width:42px;display:grid;place-items:center;height:44px;font-size:13px;font-weight:700}")
+    css.push(".theme svg{height:21px;width:21px}")
+    css.push(".all{border-radius:20px;background:#ffffff69}")
+    css.push("#tab-all:checked~.page .all{background:var(--ink);color:var(--paper)}")
+    css.push("#theme-flip:checked~.page .all{background:#513c51;color:var(--ink)}")
+    css.push("#theme-flip:focus-visible~.page .theme,#tab-all:focus-visible~.page .all,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
+    css.push(".sky{display:none;height:298px;position:relative;isolation:isolate;color:#392034}")
+    css.push(".sky>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%}")
+    css.push(".sky header{color:#392034}.sky .logo path{stroke:#fff6ec}.sky .stamp{color:#874329}")
+    css.push("#theme-flip:checked~.page .sky>svg{filter:brightness(.56) saturate(.95) hue-rotate(320deg)}")
+    css.push("#theme-flip:checked~.page .sky,#theme-flip:checked~.page .sky header,#theme-flip:checked~.page .sky .stamp{color:#fff}")
+    css.push("#theme-flip:checked~.page .sky .logo path{stroke:#382038}")
+    css.push(".total{padding:6px 20px 0;font-size:15px;font-weight:650}.total strong{display:block;font-size:clamp(32px,10vw,44px);line-height:1.28;letter-spacing:-1.6px;font-weight:850;margin:4px 0 9px}")
+    css.push(".total .long{font-size:clamp(24px,7.5vw,34px);line-height:1.7}")
+    css.push(".delta{display:inline-block;border-radius:20px;background:#fff3d9;color:#71361c;padding:6px 14px;font-size:13px;font-weight:700}")
+    css.push("main{position:relative;padding:0 16px calc(100px + env(safe-area-inset-bottom))}")
+    css.push(".card{border-radius:23px;padding:18px;background:var(--paper);margin-bottom:14px}")
+    css.push(".card[data-tab],.heading{display:none}")
+    css.push("#tab-home:checked~.page .sky,#tab-all:checked~.page .sky,#tab-all:checked~.page .card[data-tab]{display:block}")
+    css.push("#tab-home:checked~.page .compact,#tab-all:checked~.page .compact{display:none}")
+    css.push("#tab-home:checked~.page main,#tab-all:checked~.page main{margin-top:-41px}")
+    css.push(".heading{margin:0 2px 16px}")
+    css.push(".row-between,.bar-head,.reading{display:flex;justify-content:space-between;align-items:center;gap:8px}")
+    css.push(".row-between{margin-bottom:16px}.pill{border-radius:15px;padding:5px 10px;color:var(--plum);background:var(--iris);font-weight:700;font-size:12px;text-align:center}")
+    css.push(".pill-green{color:var(--leaf);background:var(--mint)}.pill-amber,.insight-note{background:var(--track);color:var(--soft)}")
+    css.push(".rings,.week{display:flex;justify-content:space-around;gap:10px}")
+    css.push(".gauge{flex:1;text-align:center;min-width:0}.gauge>div{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left;margin:6px 0 10px}")
+    css.push(".gauge b{font-size:14px}.gauge small{display:block;color:var(--soft);font-size:12px;font-weight:550}")
+    css.push(".orbit{width:74px;height:74px;border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--peach) var(--amount),var(--track) 0)}")
+    css.push(".gauge+.gauge .orbit{background:conic-gradient(var(--purple) var(--amount),var(--iris) 0)}")
+    css.push(".orbit strong{border-radius:50%;background:var(--paper);display:grid;place-items:center;width:58px;height:58px;font-size:16px;letter-spacing:-.5px}")
+    css.push(".caption,.week small{font-size:13px;font-weight:600;color:var(--soft)}")
+    css.push(".week{padding:10px 0 0;gap:6px}.day{flex:1;min-width:0;text-align:center}.column{width:80%;max-width:36px;border-radius:10px;height:128px;background:var(--track);margin:0 auto 7px;display:flex;align-items:end}")
+    css.push(".column i{width:100%;background:#ff9d69;border-radius:9px}.day:nth-child(even) i{background:#ffbd79}.day:nth-child(3n) i{background:#a787ec}.day.peak i{background:var(--peach)}")
+    css.push(".insight-note{text-align:center;padding:9px 5px;border-radius:18px;font-size:14px;font-weight:650;margin-top:17px}")
+    css.push(".figures,.window-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}")
+    css.push(".figure,.window-chip{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:12px 2px;border-radius:14px;background:var(--track);color:var(--soft);font-size:12px;gap:3px;font-weight:550}")
+    css.push(".figure:nth-child(2),.window-chip:nth-child(2){background:var(--iris);color:var(--plum)}.figure:nth-child(3),.window-chip:nth-child(3){background:var(--mint);color:var(--leaf)}")
+    css.push(".figure b,.window-chip b{font-size:clamp(14px,4vw,17px);letter-spacing:-.5px;color:var(--ink)}")
+    css.push(".reading,.bar-head{font-size:14px}.reading{padding:10px 0}.reading+.reading{border-top:1px solid var(--edge)}.reading b,.bar-head b{text-align:right}")
+    css.push(".reading span,.bar-sub,.kpi-sub{color:var(--soft)}")
+    css.push(".bar-track{height:10px;background:var(--track);border-radius:12px;overflow:hidden;margin-top:6px}.bar-fill{height:100%;border-radius:12px}")
+    css.push(".bar-row{margin:16px 0}.bar-zero{border-bottom:2px dotted var(--edge);padding-bottom:7px}.bar-sub,.kpi-sub{font-size:13px;margin-top:7px}")
+    css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--nav);border-top:1px solid var(--edge);padding:5px 9px calc(5px + env(safe-area-inset-bottom))}")
+    css.push("nav label{flex:1;text-align:center;font-size:12px;font-weight:650;color:var(--soft);padding:7px 0;border-radius:18px}nav svg{display:block;margin:0 auto 4px;width:22px;height:22px}")
+    css.push("@media(max-width:370px){main{padding-left:12px;padding-right:12px}.card{padding:16px 14px}header{gap:6px;padding:10px 14px}.gauge>div{gap:6px}.gauge b{font-size:13px}.rings{gap:5px}.figure b{font-size:14px}}")
+    css.push("@media(max-width:340px){.gauge>div{flex-direction:column;text-align:center}.stamp{font-size:11px}.figures,.window-strip{grid-template-columns:1fr}.figure,.window-chip{flex-direction:row;gap:8px}.total strong{font-size:28px}}")
+    css.push("[data-tab=daily] .bar-row:nth-child(3n) .bar-fill,[data-tab=models] .bar-row:nth-child(even) .bar-fill{background:var(--peach)!important}")
+    css.push(".compare .bar-row{margin:13px 0}.compare .bar-row:first-child .bar-fill{background:var(--peach)!important}.compare .bar-row:last-child .bar-fill{background:var(--purple)!important}")
+    css.push(".compare{margin-bottom:15px}.compare .bar-track{height:15px}")
+    css.push(".gauge>small{font-size:12px;letter-spacing:-.15px}")
+    css.push("@media(prefers-reduced-motion:no-preference){.bar-fill,.column i{animation:rise .32s ease-out;transform-origin:bottom}.bar-fill{transform-origin:left;animation-name:grow}@keyframes rise{from{transform:scaleY(0)}}@keyframes grow{from{transform:scaleX(0)}}}")
+    css.push("#tab-home:checked~.page [data-tab=\"home\"]{display:block}")
+    css.push("#tab-home:checked~.page nav [for=tab-home]{color:var(--soft);background:var(--track)}")
+    css.push("#tab-quota:checked~.page [data-tab=\"quota\"]{display:block}")
+    css.push("#tab-quota:checked~.page nav [for=tab-quota]{color:var(--soft);background:var(--track)}")
+    css.push("#tab-daily:checked~.page [data-tab=\"daily\"]{display:block}")
+    css.push("#tab-daily:checked~.page nav [for=tab-daily]{color:var(--soft);background:var(--track)}")
+    css.push("#tab-models:checked~.page [data-tab=\"models\"]{display:block}")
+    css.push("#tab-models:checked~.page nav [for=tab-models]{color:var(--soft);background:var(--track)}")
+    css.push("#tab-trend:checked~.page [data-tab=\"trend\"]{display:block}")
+    css.push("#tab-trend:checked~.page nav [for=tab-trend]{color:var(--soft);background:var(--track)}")
+    css
+}
+
+fn quota_ring(label: str, pct: u64, value: str, reset: str) -> str {
+    let width = if pct > 100 { 100 } else { pct }
+    let detail = if value == "—" { "unavailable" } else { "left" }
+    let time = reset.replace("Resets ", "Reset · ")
+    "<div class=\"gauge\"><div><span class=\"orbit\" style=\"--amount:${width}%\"><strong>${html_escape(value)}</strong></span><b>${html_escape(label)}<small>${detail}</small></b></div><small>${html_escape(time)}</small></div>"
+}
+
+fn quota_overview(source: str, rings: str) -> str {
+    "<div class=\"card\" data-tab=\"home\"><div class=\"row-between\"><h3>Quota left</h3><span class=\"caption\">${html_escape(source)}</span></div><div class=\"rings\">${rings}</div></div>"
+}
+
+fn day_label(day: str) -> str {
+    if day.len() != 10 { return "—" }
+    "${month_short(day[5..7].clone())} ${strip_leading_zero(day[8..10].clone())}"
+}
+
+fn day_column(day: str, amount: str, pct: u64, peak: bool) -> str {
+    let label = if day.len() == 10 { day[8..10].clone() } else { "—" }
+    let tone = if peak { " peak" } else { "" }
+    let desc = html_escape("${day_label(day)} · ${amount}")
+    "<div class=\"day${tone}\" role=\"img\" aria-label=\"${desc}\" title=\"${desc}\"><div class=\"column\"><i style=\"height:${pct}%\"></i></div><small>${html_escape(label)}</small></div>"
+}
+
+struct WeekCard {
+    first: str
+    last: str
+    bars: str
+    note: str
+}
+
+fn week_card(data: WeekCard) -> str {
+    let first = data.first
+    let last = data.last
+    let bars = data.bars
+    let note = data.note
+    let dates = if first == last { day_label(first) } else { "${day_label(first)} – ${day_label(last)}" }
+    "<div class=\"card\" data-tab=\"home\"><div class=\"row-between\"><h3>Daily API value</h3><span class=\"caption\">${html_escape(dates)}</span></div><div class=\"week\">${bars}</div><p class=\"insight-note\">${html_escape(note)}</p></div>"
+}
+
+struct DaybreakHeader {
+    value: str
+    change: str
+    stamp: str
+}
+
+fn dashboard_shell(body_html: str, summary: DaybreakHeader) -> str {
+    let value = summary.value
+    let change = summary.change
+    let stamp = summary.stamp
+    let css = dashboard_css()
+    let amount_class = if value.len() > 8 { "long" } else { "normal" }
+    let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18Q7 17 10 6Q12 1 14 6Q17 17 21 18M8 13Q12 10 16 13\" fill=\"none\" stroke-width=\"2.1\" stroke-linecap=\"round\"/></svg><h1>Agy</h1><span class=\"stamp\">${html_escape(stamp)}</span><label class=\"all\" for=\"tab-all\">All</label><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M12 3a9 9 0 0 0 0 18Z\"/></svg></label>"
+    let art = "<svg aria-hidden=\"true\" preserveAspectRatio=\"none\" viewBox=\"0 0 390 296\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"sk\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#ffedcf\"/><stop offset=\"100%\" stop-color=\"#ffa872\"/></linearGradient></defs><rect x=\"0\" y=\"0\" width=\"390\" height=\"296\" rx=\"0\" fill=\"url(#sk)\"/><circle cx=\"304\" cy=\"159\" r=\"53\" fill=\"#fff9be\" stroke=\"none\" stroke-width=\"1\"/><path d=\"M244.0 159.0L231.0 159.0\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M245.15 147.29L232.4 144.76\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M248.57 136.04L236.56 131.06\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M254.11 125.67L243.3 118.44\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M261.57 116.57L252.38 107.38\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M270.67 109.11L263.44 98.3\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M281.04 103.57L276.06 91.56\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M292.29 100.15L289.76 87.4\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M304.0 99.0L304.0 86.0\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M315.71 100.15L318.24 87.4\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M326.96 103.57L331.94 91.56\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M337.33 109.11L344.56 98.3\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M346.43 116.57L355.62 107.38\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M353.89 125.67L364.7 118.44\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M359.43 136.04L371.44 131.06\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M362.85 147.29L375.6 144.76\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M364.0 159.0L377.0 159.0\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M204 130q5 -1 7 4q3 -5 8 -4\" fill=\"none\" stroke=\"#814130\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M231 100q5 -1 7 4q3 -5 8 -4\" fill=\"none\" stroke=\"#814130\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M180 113q5 -1 7 4q3 -5 8 -4\" fill=\"none\" stroke=\"#814130\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M0 241Q64 205 114 213L213 178L238 190L283 166L310 182L390 146V296H0Z\" fill=\"#ed7961\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M0 187Q64 197 135 228Q203 254 269 210Q325 175 390 198V296H0Z\" fill=\"#ab5080\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M0 227Q53 198 125 231T270 227Q341 194 390 215V296H0Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M281 203Q160 232 229 232Q347 231 170 285H30Q66 256 209 247Q262 242 212 239Q144 232 281 203\" fill=\"#ffce8d\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M7 228l7 -30l7 30Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M28 226l7 -42l7 42Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M47 227l7 -22l7 22Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M350 214l7 -25l7 25Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M371 218l7 -43l7 43Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M317 218l7 -17l7 17Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></svg>"
+    let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage</title><style>${css}</style></head><body>"
+    page.push("<input type=\"checkbox\" id=\"theme-flip\" aria-label=\"Dark theme\"><input type=\"radio\" name=\"tab\" aria-label=\"Home\" id=\"tab-home\" checked><input type=\"radio\" name=\"tab\" aria-label=\"Quota\" id=\"tab-quota\"><input type=\"radio\" name=\"tab\" aria-label=\"Daily\" id=\"tab-daily\"><input type=\"radio\" name=\"tab\" aria-label=\"Models\" id=\"tab-models\"><input type=\"radio\" name=\"tab\" aria-label=\"Trends\" id=\"tab-trend\"><input type=\"radio\" name=\"tab\" aria-label=\"All\" id=\"tab-all\">")
+    page.push("<div class=\"page\"><div class=\"compact\"><header>${brand}</header></div>")
+    page.push("<div class=\"sky\">${art}<header>${brand}</header><div class=\"total\">API value · last 7 days<strong class=\"${amount_class}\">${html_escape(value)}</strong><span class=\"delta\">${html_escape(change)}</span></div></div>")
+    page.push("<main><h2 class=\"heading\" data-tab=\"quota\">Quota</h2><h2 class=\"heading\" data-tab=\"daily\">Daily</h2><h2 class=\"heading\" data-tab=\"models\">Models</h2><h2 class=\"heading\" data-tab=\"trend\">Trends</h2>${body_html}</main>")
+    page.push("<nav aria-label=\"Dashboard\"><label for=\"tab-home\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 10 12 3 21 10V21H15V14H9V21H3Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Home</label><label for=\"tab-quota\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18A10 10 0 1 1 21 18H3M12 13 17 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Quota</label><label for=\"tab-daily\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 20V12H7V20ZM11 20V4H14V20ZM18 20V9H21V20Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Daily</label><label for=\"tab-models\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 22 8 12 13 2 8ZM2 12 12 17 22 12M2 16 12 21 22 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Models</label><label for=\"tab-trend\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18 10 11 14 15 21 6M15 6H21V12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Trends</label></nav></div></body></html>")
+    page
 }
 
 fn tag_card(card_html: str, tab: str) -> str {
     card_html.replace("<div class=\"card insight\">", "<div class=\"card insight\" data-tab=\"${tab}\">")
 }
 
-fn dashboard_shell(body_html: str) -> str {
-    let css = dashboard_css()
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage</title><style>${css}</style></head><body><input type=\"checkbox\" id=\"theme-flip\"><div class=\"page\"><div class=\"wrap\"><header class=\"hero\"><span class=\"tape\" aria-hidden=\"true\"></span><div class=\"brand-badge\"><span class=\"brand-icon\" aria-hidden=\"true\">&#128640;</span><h1>Agy-usage</h1></div><div><span class=\"plan-pill\">Native Blood · v1.0.0</span></div><p class=\"sub\">Usage &amp; quota summary · private data stays on device</p><label for=\"theme-flip\" class=\"theme-btn\" aria-label=\"Switch theme\">&#9680; Theme</label></header><input type=\"radio\" name=\"tab\" id=\"tab-all\" class=\"tab-radio\" checked><input type=\"radio\" name=\"tab\" id=\"tab-home\" class=\"tab-radio\"><input type=\"radio\" name=\"tab\" id=\"tab-quota\" class=\"tab-radio\"><input type=\"radio\" name=\"tab\" id=\"tab-daily\" class=\"tab-radio\"><input type=\"radio\" name=\"tab\" id=\"tab-trend\" class=\"tab-radio\"><input type=\"radio\" name=\"tab\" id=\"tab-models\" class=\"tab-radio\"><nav class=\"tabs\" aria-label=\"Dashboard sections\"><label for=\"tab-all\">All</label><label for=\"tab-home\">Home</label><label for=\"tab-quota\">Quota</label><label for=\"tab-daily\">Daily</label><label for=\"tab-trend\">Trend</label><label for=\"tab-models\">Models</label></nav><div class=\"cards-grid\">${body_html}</div></div></div></body></html>\n"
+fn quota_value(available: bool, amount: u64) -> str {
+    if available { "${fmt_pct_x10(amount)} left" } else { "No reading" }
+}
+
+fn gemini_ring(label: str, available: bool, amount: u64, reset: str) -> str {
+    if !available { return quota_ring(label, 0, "—", "No reading") }
+    let pct = pct_bar_from_x10(amount)
+    let time = if reset == "" && pct == 100 { "Full" } else { reset.clone() }
+    quota_ring(label, pct, fmt_pct_x10(amount).replace(".0%", "%"), time)
+}
+
+fn comparison(b: PeriodBridge) -> str {
+    let peak = if b.recent_cost_x10000 > b.prior_cost_x10000 { b.recent_cost_x10000 } else { b.prior_cost_x10000 }
+    let recent = if peak > 0 { (b.recent_cost_x10000 * 100 + peak / 2) / peak } else { 0 }
+    let prior = if peak > 0 { (b.prior_cost_x10000 * 100 + peak / 2) / peak } else { 0 }
+    let last = view_bar("Recent ${b.recent_days}d", fmt_dollars_x10000(b.recent_cost_x10000), recent, "#ff743d")
+    let prev = view_bar("Prior ${b.prior_days}d", fmt_dollars_x10000(b.prior_cost_x10000), prior, "#8759dc")
+    "<div class=\"compare\">${last}${prev}</div>"
+}
+
+fn weekly_change(b: PeriodBridge) -> str {
+    if b.recent_days == 0 { return "No daily readings" }
+    if b.prior_days < 7 { return "${b.recent_days} days recorded" }
+    if b.prior_cost_x10000 == 0 { return "Prior week · $0.00" }
+    let sign = if b.delta_cost_neg { "−" } else { "+" }
+    let tenths = (b.delta_cost_abs_x10000 * 1000 + b.prior_cost_x10000 / 2) / b.prior_cost_x10000
+    if tenths == 0 { return "Steady vs prior week" }
+    "${sign}${fmt_pct_x10(tenths)} vs prior week"
+}
+
+pub fn render_week_chart(rows: Vec<DailyRow>) -> str {
+    let n = rows.len()
+    if n == 0 { return "" }
+    let start = if n > 7 { n - 7 } else { 0 }
+    let peak: u64 = 0
+    let best = start
+    let i = start
+    while i < n {
+        if rows[i].cost_x10000 > peak { best = i; peak = rows[i].cost_x10000 }
+        i = i + 1
+    }
+    let bars = ""
+    i = start
+    while i < n {
+        let cost = rows[i].cost_x10000
+        let width = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
+        let height = if width == 0 && cost > 0 { 1 } else { width }
+        bars.push(day_column(rows[i].day, fmt_dollars_x10000(cost), height, cost == peak))
+        i = i + 1
+    }
+    let insight = if peak == 0 { "No API value recorded" } else { "Peak · ${day_label(rows[best].day)} · ${fmt_dollars_x10000(peak)}" }
+    week_card(WeekCard { first: rows[start].day.clone(), last: rows[n - 1].day.clone(), bars, note: insight })
 }
 
 pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSummary, a: DashboardAnalytics) -> str {
     if s.rows == 0 && d.days == 0 {
-        return dashboard_shell(view_empty_state())
+        return dashboard_shell(view_empty_state(), DaybreakHeader { value: "—", change: "No readings", stamp: "" })
     }
 
     let life_calls = if s.latest_calls > 0 { s.latest_calls } else { d.calls_sum }
@@ -194,31 +384,31 @@ pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSu
         let q_badge = if a.updated_label.len() > 0 { a.updated_label.clone() } else { "live" }
         let g5_bar = view_quota_bar(QuotaBarArgs {
             label: "Gemini 5-hour",
-            value_text: "${fmt_pct_x10(a.gem_5h_rem_x10)} left",
+            value_text: quota_value(a.has_gem_5h, a.gem_5h_rem_x10),
             reset_text: a.gem_5h_reset.clone(),
             pct: pct_bar_from_x10(a.gem_5h_rem_x10),
-            color: quota_tone_color(a.gem_5h_rem_x10, "#2563eb"),
+            color: quota_tone_color(a.gem_5h_rem_x10, "#8959da"),
         })
         let gwk_bar = view_quota_bar(QuotaBarArgs {
             label: "Gemini weekly",
-            value_text: "${fmt_pct_x10(a.gem_wk_rem_x10)} left",
+            value_text: quota_value(a.has_gem_wk, a.gem_wk_rem_x10),
             reset_text: a.gem_wk_reset.clone(),
             pct: pct_bar_from_x10(a.gem_wk_rem_x10),
-            color: quota_tone_color(a.gem_wk_rem_x10, "#2563eb"),
+            color: quota_tone_color(a.gem_wk_rem_x10, "#8959da"),
         })
         let t5_bar = view_quota_bar(QuotaBarArgs {
             label: "Claude & GPT 5-hour",
-            value_text: "${fmt_pct_x10(a.tp_5h_rem_x10)} left",
+            value_text: quota_value(a.has_tp_5h, a.tp_5h_rem_x10),
             reset_text: a.tp_5h_reset.clone(),
             pct: pct_bar_from_x10(a.tp_5h_rem_x10),
-            color: quota_tone_color(a.tp_5h_rem_x10, "#059669"),
+            color: quota_tone_color(a.tp_5h_rem_x10, "#fd7942"),
         })
         let twk_bar = view_quota_bar(QuotaBarArgs {
             label: "Claude & GPT weekly",
-            value_text: "${fmt_pct_x10(a.tp_wk_rem_x10)} left",
+            value_text: quota_value(a.has_tp_wk, a.tp_wk_rem_x10),
             reset_text: a.tp_wk_reset.clone(),
             pct: pct_bar_from_x10(a.tp_wk_rem_x10),
-            color: quota_tone_color(a.tp_wk_rem_x10, "#059669"),
+            color: quota_tone_color(a.tp_wk_rem_x10, "#fd7942"),
         })
         let refill_line = view_line("Bonus refills", "Gemini ${a.resets.gemini_refills} · Claude & GPT ${a.resets.third_party_refills}")
         view_card(CardArgs {
@@ -228,7 +418,7 @@ pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSu
             tone: "green",
         })
     } else {
-        ""
+        view_card(CardArgs { title: "Quota", contents: view_note("No quota reading available."), badge: "offline", tone: "amber" })
     }
 
     let chart_header = if a.chart_14d_x10000 > 0 {
@@ -261,12 +451,12 @@ pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSu
         let b_tone = if a.bridge.delta_cost_neg { "green" } else { "amber" }
         view_card(CardArgs {
             title: "7-Day Trend",
-            contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(a.bridge.recent_cost_x10000), label: "Recent ${a.bridge.recent_days}d" }, FigPair { value: fmt_dollars_x10000(a.bridge.prior_cost_x10000), label: "Prior ${a.bridge.prior_days}d" }, FigPair { value: delta_text.clone(), label: "Change" })}${view_line("Calls (prior → recent)", "${fmt_commas(a.bridge.prior_calls)} → ${fmt_commas(a.bridge.recent_calls)}")}${view_line("Cache hit (prior → recent)", "${fmt_pct_x10(a.bridge.prior_cache_hit_x10)} → ${fmt_pct_x10(a.bridge.recent_cache_hit_x10)}")}${view_line("Tokens (prior → recent)", "${fmt_compact_u64(a.bridge.prior_tokens)} → ${fmt_compact_u64(a.bridge.recent_tokens)}")}",
+            contents: "${comparison(a.bridge)}${view_line("Calls (prior → recent)", "${fmt_commas(a.bridge.prior_calls)} → ${fmt_commas(a.bridge.recent_calls)}")}${view_line("Cache hit (prior → recent)", "${fmt_pct_x10(a.bridge.prior_cache_hit_x10)} → ${fmt_pct_x10(a.bridge.recent_cache_hit_x10)}")}${view_line("Tokens (prior → recent)", "${fmt_compact_u64(a.bridge.prior_tokens)} → ${fmt_compact_u64(a.bridge.recent_tokens)}")}",
             badge: delta_text,
             tone: b_tone,
         })
     } else {
-        ""
+        view_card(CardArgs { title: "7-Day Trend", contents: view_note("No daily history recorded yet."), badge: "", tone: "" })
     }
 
     let gem_share = if a.insights.gemini_share_pct > 0 || a.insights.third_party_share_pct > 0 {
@@ -327,7 +517,7 @@ pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSu
     let model_rows = if a.model_breakdown_html.len() > 0 {
         a.model_breakdown_html.clone()
     } else {
-        "${view_bar("Gemini", "${fmt_dollars_x10000(d.gemini_cost_x10000)} (${gem_share}%)", gem_share, "#2563eb")}${view_bar("Claude & GPT", "${fmt_dollars_x10000(d.third_party_cost_x10000)} (${tp_share}%)", tp_share, "#d97706")}${view_note("Grouped by Gemini and Claude & GPT totals.")}"
+        "${view_bar("Gemini", "${fmt_dollars_x10000(d.gemini_cost_x10000)} (${gem_share}%)", gem_share, "#8959da")}${view_bar("Claude & GPT", "${fmt_dollars_x10000(d.third_party_cost_x10000)} (${tp_share}%)", tp_share, "#d97706")}${view_note("Grouped by Gemini and Claude & GPT totals.")}"
     }
     let cache_saved_val = if a.insights.cache_saved_x10000 > 0 { a.insights.cache_saved_x10000 } else { d.cache_saved_x10000 }
     let cache_saved_row = if a.insights.overall_cache_hit_x10 > 0 {
@@ -366,7 +556,12 @@ pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSu
         tone: "amber",
     })
 
-    dashboard_shell("${tag_card(c_hero, "home")}${tag_card(c_quota, "quota")}${tag_card(c_chart, "daily")}${tag_card(c_bridge, "trend")}${tag_card(c_cache_mix, "models")}${tag_card(c_caps, "quota")}${tag_card(c_5h, "daily")}")
+    let rings = "${gemini_ring("5 hours", a.has_gem_5h, a.gem_5h_rem_x10, a.gem_5h_reset)}${gemini_ring("Weekly", a.has_gem_wk, a.gem_wk_rem_x10, a.gem_wk_reset)}"
+    let source = if a.updated_label == "live" { "Gemini · live" } else { "Gemini · saved" }
+    let overview = quota_overview(source, rings)
+    let change = weekly_change(a.bridge)
+    let stamp = if a.stamp.len() == 10 { day_label(a.stamp) } else { "" }
+    dashboard_shell("${overview}${a.week_chart}${tag_card(c_hero, "home")}${tag_card(c_quota, "quota")}${tag_card(c_chart, "daily")}${tag_card(c_bridge, "trend")}${tag_card(c_cache_mix, "models")}${tag_card(c_caps, "quota")}${tag_card(c_5h, "daily")}", DaybreakHeader { value: fmt_dollars_x10000(a.chart_7d_x10000), change, stamp })
 }
 
 
@@ -394,7 +589,7 @@ pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> s
         if cost == 0 {
             out.push(view_zero_bar(short_day))
         } else {
-            out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#2563eb"))
+            out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#8959da"))
         }
         k = k + 1
     }
@@ -428,7 +623,8 @@ test "render_mobile_dashboard shows empty-state recovery banner when no data rec
         gemini_spend_x10000: 0, third_party_spend_x10000: 0,
     }
     let a = DashboardAnalytics {
-        has_live_quota: false, updated_label: "",
+        has_live_quota: false, has_gem_5h: false, has_gem_wk: false, has_tp_5h: false, has_tp_wk: false,
+        stamp: "", week_chart: "", updated_label: "",
         gem_5h_rem_x10: 0, gem_wk_rem_x10: 0, gem_5h_reset: "", gem_wk_reset: "",
         tp_5h_rem_x10: 0, tp_wk_rem_x10: 0, tp_5h_reset: "", tp_wk_reset: "",
         resets: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
@@ -461,7 +657,8 @@ test "render_mobile_dashboard_full renders unified cards without jargon or overl
         gemini_spend_x10000: 1131100, third_party_spend_x10000: 10800,
     }
     let a = DashboardAnalytics {
-        has_live_quota: true,
+        has_live_quota: true, has_gem_5h: true, has_gem_wk: true, has_tp_5h: true, has_tp_wk: true,
+        stamp: "", week_chart: "",
         updated_label: "Dec 27",
         gem_5h_rem_x10: 918,
         gem_wk_rem_x10: 405,
@@ -534,4 +731,28 @@ test "render_mobile_dashboard_full renders unified cards without jargon or overl
     assert !html.contains("cap_history.csv")
     assert !html.contains("fixed-point integer math")
     assert !html.contains("Blood v1.0.0")
+}
+
+test "Daybreak renders a safe empty chart and distinguishes unavailable quota" {
+    let missing = quota_ring("Weekly", 0, "—", "No reading")
+    assert missing.contains("unavailable")
+    assert !missing.contains(">0%<")
+    let zero = day_column("2026-12-27", "$0.00", 0, false)
+    assert zero.contains("height:0%")
+    assert zero.contains("Dec 27")
+    let page = dashboard_shell("", DaybreakHeader { value: "$0.00", change: "<missing>", stamp: "" })
+    assert page.contains("&lt;missing&gt;")
+    assert page.contains("tab-home")
+    assert page.contains("theme-flip")
+    assert !page.contains("<script")
+}
+
+test "Daybreak handles an all-zero week" {
+    let rows: Vec<DailyRow> = [DailyRow {
+        day: "2026-12-27", calls: 0, fresh_in: 0, cache_read: 0, total_tokens: 0,
+        cost_x10000: 0, gemini_cost_x10000: 0, third_party_cost_x10000: 0, cache_saved_x10000: 0,
+    }]
+    assert render_week_chart(rows).contains("No API value recorded")
+    assert quota_value(false, 0) == "No reading"
+    assert quota_value(true, 0) == "0.0% left"
 }
