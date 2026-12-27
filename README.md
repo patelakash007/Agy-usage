@@ -60,7 +60,7 @@ examples/                   Sanitized sample CSVs & summary for testing
 
 ```sh
 export BLOOD_STD_STORE=/path/to/native-std-store
-export BLOOD_CC="$(which clang)"
+export BLOOD_CC="$(command -v clang)"
 
 cd blood
 blood-android-arm64 lint       # ok: 0 lint findings
