@@ -38,7 +38,7 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 ```text
 agy-publish                 Single entry-point command (resolves symlinks)
 blood/
-  package.blood             Package manifest (v2.0.0, 5 batches)
+  package.blood             Package manifest (v1.0.0, 5 batches)
   csv.blood                 Single RFC-4180 CSV reader + number/text formatters
   analyze.blood             All analytics & plans.csv validator
   privacy.blood             Column allowlists, blocked-term matcher & marker check
