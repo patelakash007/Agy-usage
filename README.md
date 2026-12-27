@@ -1,6 +1,6 @@
 # Agy-usage
 
-A tiny, fast **Antigravity CLI (`agy`)** usage tracker and mobile dashboard written in **Native Blood** (`v1.0.0`) for **Android Termux**, published straight to **GitHub Pages**.
+A tiny, fast **Antigravity CLI (`agy`)** usage analytics tracker and mobile dashboard written in **Native Blood** (`v1.0.0`) for **Android Termux**, published straight to **GitHub Pages**.
 
 ---
 
@@ -17,20 +17,17 @@ Then open your **GitHub Pages** dashboard in Chrome:
 
 That’s the whole workflow. Under the hood, `agy-publish` does everything for you:
 
-1. Checks live `agy usage --json` quota *(falls back to saved CSVs if offline)*.
-2. Counts local conversation files *(metadata only — never reads prompts or replies)*.
-3. Saves a deduplicated snapshot to `history.csv` when quota changed.
-4. Runs exact integer math (no floating-point drift) for lifetime totals, 7-day trend, cache hit %, model pool split, quota windows, average Gemini caps, bonus refills, 5-hour median/p95/peak, and `plans.csv` date validation.
-5. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
-6. Builds the **Daybreak** mobile dashboard with no JavaScript. Home shows the last seven recorded days of estimated API value, the change from the prior week, two quota rings, and the peak day. Tap **Quota**, **Daily**, **Models**, or **Trends** for details. **All** shows the complete report. The half-circle button switches between light and dark themes. The report includes
-   - **Lifetime Overview** — API value, cache saved, tokens, calls, days
-   - **Live Quota** — Gemini and Claude & GPT 5-hour/weekly bars, UTC reset times, bonus refills
-   - **Daily Spend** — 14-day bar chart (including `$0.00` days) with 7d / 14d / 30d totals
-   - **7-Day Trend** — recent 7 days vs. prior 7 days (spend, delta, calls, cache hit %, tokens)
-   - **Cache & Model Mix** — cache hit %, daily averages, Gemini vs. Claude & GPT split
-   - **Quota Windows** — observed window spend and average Gemini 5h/weekly caps
-   - **5-Hour Usage** — latest, median (p50), p95, and peak in tokens & USD
-7. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
+1. Scans local Antigravity conversation databases (`~/.gemini/antigravity-cli/conversations/*.db`) read-only for numeric metadata only — exact model & effort, tokens, cache hits, thinking split, time-to-first-token, generation speed, and fixed tool categories *(never reads prompts, replies, or tool arguments)*.
+2. Merges fresh daily totals into `daily_history.csv` *(preserving any older higher counts)* and probes live `agy usage --json` in the background to keep `history.csv` meter reset timestamps up to date *(falls back gracefully if offline)*.
+3. Runs 100% exact integer math (zero floats) for token composition, 5h/weekly/monthly API-equivalent value, unbiased Top 3 & All Models stats, meter-aligned weekly comparisons, workload-adjusted behavior change signals, IST on-peak vs. off-peak speed, 28-day heatmap, and practical subscription capacity.
+4. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
+5. Builds the zero-JS **Daybreak Insights** mobile dashboard with 5 bottom tabs (**Overview · Value · Compare · Weeks · More**), 10 full views, light & dark themes, and **no current remaining-quota balance**:
+   - **Overview** — 7-day token hero, stacked token & output/thinking bars, cache hit & thinking share tiles, Top 3 model share, 5 key metrics (API value, cache saved, tasks, tokens/task, value/task), automatic "What Changed?" highlights, and collapsible lifetime totals
+   - **API Value** — 5-hour (latest + p50/p95/peak), weekly meter, monthly (rolling 30d / MTD / last month), and lifetime API-equivalent value & cache discount
+   - **Compare** — Unbiased side-by-side Top 3 models across calls, tokens, tasks, API value, cost/task, cache, thinking, TTFT, output tok/s, tool calls/failures, practical weekly headroom, and expandable reasoning-effort breakdown
+   - **Meter Weeks** — Past week vs. new week aligned to your actual Gemini and Claude & GPT weekly meter resets (including matched elapsed hours), plus separate 7-day calendar comparison
+   - **More** opens 6 deeper views: **All Models**, **Behavior Changes** (workload-adjusted shifts + IST on-peak vs. off-peak), **Daily Activity** (28-day heatmap, 14-day bars, hourly IST blocks), **Cache & Efficiency**, **Speed & Tools**, **Subscription Capacity** ("practically unlimited?" check), and **Full Report (All)**
+6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---
 
@@ -39,13 +36,15 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 ```text
 agy-publish                 Single entry-point command (resolves symlinks)
 blood/
-  package.blood             Package manifest (v1.0.0, 5 batches)
-  csv.blood                 Single RFC-4180 CSV reader + number/text formatters
+  package.blood             Package manifest (v1.0.0, 7 batches)
+  csv.blood                 Single RFC-4180 CSV reader + exact integer formatters
   privacy.blood             Column allowlists & blocked-term matcher
-  analyze.blood             All exact integer analytics & plans.csv validator
-  dashboard.blood           Daybreak HTML renderer (5 bottom tabs, All, light and dark themes)
-  main.blood                Live probe, transcript count, refresh & staged export
-scripts/check.sh            Shell, privacy, CSV, HTML & Blood verification suite
+  scanner.blood             Read-only Agy DB metadata scanner & protobuf decoder
+  analyze.blood             CSV summaries, windows & plans.csv validator
+  insights.blood            Models, tasks, meter weeks, behavior shifts, peak/off-peak & capacity
+  dashboard.blood           Daybreak Insights zero-JS HTML renderer (10 views, light & dark)
+  main.blood                Scan, live quota probe, history refresh & staged export
+scripts/check.sh            Shell, privacy, CSV, zero-JS HTML & Blood verification suite
 .githooks/pre-commit        Runs scripts/check.sh --staged
 .github/workflows/ci.yml    Runs scripts/check.sh on push and pull requests
 index.html                  Live GitHub Pages dashboard (generated by Blood)

@@ -1,0 +1,1441 @@
+namespace agy_usage
+
+// Deep analytics engine for Daybreak Insights (Agy-usage):
+// exact fixed-point integer math (zero floats), unbiased per-model & task metrics,
+// meter-aligned weekly comparisons, workload-adjusted behavior change detection,
+// IST on-peak vs. off-peak latency/speed, daily heatmap, and practical capacity.
+
+pub struct ModelStat {
+    pub name: str
+    pub base_model: str
+    pub effort: str
+    pub pool: str
+    pub calls: u64
+    pub tasks: u64
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub cache_saved_x10000: u64
+    pub unpriced: u64
+    pub cache_hit_x10: u64
+    pub thinking_share_x10: u64
+    pub avg_thinking_call: u64
+    pub avg_thinking_task: u64
+    pub median_cost_task_x10000: u64
+    pub mean_cost_task_x10000: u64
+    pub avg_tokens_task: u64
+    pub cost_per_1m_x10000: u64
+    pub ttft_p50_ms: u64
+    pub ttft_p95_ms: u64
+    pub wall_p50_ms: u64
+    pub tok_per_sec_x10: u64
+    pub tool_calls: u64
+    pub tool_failures: u64
+    pub tools_per_task_x10: u64
+    pub tool_fail_x10: u64
+    pub first_day: str
+    pub last_day: str
+    pub recent_7d_cost_x10000: u64
+    pub est_tasks_per_wk: u64
+    pub capacity_label: str
+}
+
+pub struct ToolCatStat {
+    pub category: str
+    pub count: u64
+    pub failures: u64
+    pub fail_x10: u64
+    pub median_ms: u64
+}
+
+pub struct PeriodSlice {
+    pub label: str
+    pub start_day: str
+    pub end_day: str
+    pub days: u64
+    pub calls: u64
+    pub tasks: u64
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub uncached_x10000: u64
+    pub cache_saved_x10000: u64
+    pub cache_hit_x10: u64
+    pub thinking_share_x10: u64
+    pub out_share_x10: u64
+    pub avg_tokens_task: u64
+    pub avg_cost_task_x10000: u64
+}
+
+pub struct MeterCycle {
+    pub pool: str
+    pub start_label: str
+    pub end_label: str
+    pub elapsed_hours: u64
+    pub complete: bool
+    pub calls: u64
+    pub tasks: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub cache_hit_x10: u64
+    pub thinking_share_x10: u64
+    pub avg_cost_task_x10000: u64
+}
+
+pub struct MeterWeekPair {
+    pub pool: str
+    pub has_pair: bool
+    pub matched_hours: u64
+    pub current: MeterCycle
+    pub prior_full: MeterCycle
+    pub prior_matched: MeterCycle
+    pub completed: Vec<MeterCycle>
+}
+
+pub struct BehaviorChangeRow {
+    pub model_name: str
+    pub prior_calls: u64
+    pub recent_calls: u64
+    pub matched_pct: u64
+    pub raw_think_prior: u64
+    pub raw_think_recent: u64
+    pub adj_think_delta_x10: u64
+    pub adj_think_neg: bool
+    pub raw_ttft_prior: u64
+    pub raw_ttft_recent: u64
+    pub adj_ttft_delta_x10: u64
+    pub adj_ttft_neg: bool
+    pub raw_out_prior: u64
+    pub raw_out_recent: u64
+    pub cache_prior_x10: u64
+    pub cache_recent_x10: u64
+    pub tps_prior_x10: u64
+    pub tps_recent_x10: u64
+    pub verdict: str
+}
+
+pub struct PeakBandStat {
+    pub label: str
+    pub hours_desc: str
+    pub calls: u64
+    pub ttft_p50_ms: u64
+    pub tps_p50_x10: u64
+    pub think_p50: u64
+}
+
+pub struct DayHeatCell {
+    pub day: str
+    pub tokens: u64
+    pub cost_x10000: u64
+    pub calls: u64
+    pub level: u64
+}
+
+pub struct HourBlockStat {
+    pub label: str
+    pub calls: u64
+    pub tokens: u64
+}
+
+pub struct PoolCapacity {
+    pub pool: str
+    pub intervals: u64
+    pub cap_5h_p50_x10000: u64
+    pub cap_wk_p50_x10000: u64
+    pub cap_wk_min_x10000: u64
+    pub cap_wk_max_x10000: u64
+    pub weekly_demand_x10000: u64
+    pub demand_pct: u64
+    pub exhaustions: u64
+    pub verdict: str
+}
+
+pub struct AgyInsightsBundle {
+    pub has_scan: bool
+    pub coverage_day: str
+    pub recent_7d: PeriodSlice
+    pub prior_7d: PeriodSlice
+    pub rolling_30d: PeriodSlice
+    pub month_mtd: PeriodSlice
+    pub prev_month: PeriodSlice
+    pub lifetime: PeriodSlice
+    pub live_5h_calls: u64
+    pub live_5h_tokens: u64
+    pub live_5h_usd_x10000: u64
+    pub live_5h_stamp: str
+    pub top_base_models: Vec<ModelStat>
+    pub all_variant_models: Vec<ModelStat>
+    pub mixed_tasks: u64
+    pub gemini_weeks: MeterWeekPair
+    pub tp_weeks: MeterWeekPair
+    pub behavior_rows: Vec<BehaviorChangeRow>
+    pub peak_bands: Vec<PeakBandStat>
+    pub heatmap_28d: Vec<DayHeatCell>
+    pub hour_blocks: Vec<HourBlockStat>
+    pub active_days: u64
+    pub longest_streak: u64
+    pub busiest_day: str
+    pub busiest_day_usd_x10000: u64
+    pub cheapest_day: str
+    pub cheapest_day_usd_x10000: u64
+    pub weekday_avg_usd_x10000: u64
+    pub weekend_avg_usd_x10000: u64
+    pub prompt_under_50k: u64
+    pub prompt_50k_100k: u64
+    pub prompt_100k_200k: u64
+    pub prompt_over_200k: u64
+    pub overall_ttft_p50_ms: u64
+    pub overall_ttft_p95_ms: u64
+    pub overall_wall_p50_ms: u64
+    pub overall_wall_p95_ms: u64
+    pub overall_tps_p50_x10: u64
+    pub compactions: u64
+    pub failed_calls: u64
+    pub tool_cats: Vec<ToolCatStat>
+    pub total_tools: u64
+    pub total_tool_failures: u64
+    pub gemini_cap: PoolCapacity
+    pub tp_cap: PoolCapacity
+    pub highlights: Vec<str>
+}
+
+pub fn empty_period_slice(label: str) -> PeriodSlice {
+    PeriodSlice {
+        label: label.clone(),
+        start_day: "",
+        end_day: "",
+        days: 0,
+        calls: 0,
+        tasks: 0,
+        fresh_in: 0,
+        cache_read: 0,
+        out: 0,
+        thinking: 0,
+        visible: 0,
+        total_tokens: 0,
+        cost_x10000: 0,
+        uncached_x10000: 0,
+        cache_saved_x10000: 0,
+        cache_hit_x10: 0,
+        thinking_share_x10: 0,
+        out_share_x10: 0,
+        avg_tokens_task: 0,
+        avg_cost_task_x10000: 0,
+    }
+}
+
+pub fn pct_x10_ratio(num: u64, den: u64) -> u64 {
+    if den == 0 { return 0 }
+    (num * 1000 + den / 2) / den
+}
+
+fn call_tps_x10(out_toks: u64, gen_ms: u64) -> u64 {
+    if gen_ms < 50 || out_toks < 10 { return 0 }
+    let scaled = out_toks * 10000
+    (scaled + gen_ms / 2) / gen_ms
+}
+
+fn prompt_stratum(total_in: u64) -> u64 {
+    if total_in < 30000 { 0 }
+    else if total_in < 100000 { 1 }
+    else if total_in < 200000 { 2 }
+    else { 3 }
+}
+
+// ---------------------------------------------------------------------------
+// Merge freshly scanned calls into daily_history.csv (never loses older days)
+// ---------------------------------------------------------------------------
+
+struct DayAgg {
+    calls: u64
+    fresh_in: u64
+    cache_read: u64
+    out: u64
+    thinking: u64
+    visible: u64
+    total: u64
+    cost_micro: u64
+    gem_micro: u64
+    tp_micro: u64
+    saved_micro: u64
+}
+
+fn empty_day_agg() -> DayAgg {
+    DayAgg {
+        calls: 0, fresh_in: 0, cache_read: 0, out: 0, thinking: 0, visible: 0,
+        total: 0, cost_micro: 0, gem_micro: 0, tp_micro: 0, saved_micro: 0,
+    }
+}
+
+fn fmt_x10000_plain(v: u64) -> str {
+    let whole = v / 10000
+    let frac = v % 10000
+    let pad = if frac < 10 { "000" }
+        else if frac < 100 { "00" }
+        else if frac < 1000 { "0" }
+        else { "" }
+    "${whole}.${pad}${frac}0000"
+}
+
+fn fmt_pct_x10_plain(v: u64) -> str {
+    "${v / 10}.${v % 10}000000"
+}
+
+pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData, stamp: str, today_str: str) -> str {
+    let by_day = Map.new<str, DayAgg>()
+    let i: u64 = 0
+    while i < scan.calls.len() {
+        let c = scan.calls[i]
+        if c.day_local.len() == 10 {
+            let agg = by_day.remove(c.day_local) ?? empty_day_agg()
+            agg.calls = agg.calls + 1
+            agg.fresh_in = agg.fresh_in + c.fresh_in
+            agg.cache_read = agg.cache_read + c.cache_read
+            agg.out = agg.out + c.out
+            agg.thinking = agg.thinking + c.thinking
+            agg.visible = agg.visible + c.visible
+            agg.total = agg.total + c.total
+            agg.cost_micro = agg.cost_micro + c.cost_micro
+            let info = agy_model_by_enum(c.model_eid)
+            if info.pool == "3p" {
+                agg.tp_micro = agg.tp_micro + c.cost_micro
+            } else {
+                agg.gem_micro = agg.gem_micro + c.cost_micro
+            }
+            if c.uncached_micro > c.cost_micro {
+                agg.saved_micro = agg.saved_micro + (c.uncached_micro - c.cost_micro)
+            }
+            by_day.insert(c.day_local.clone(), agg)
+        }
+        i = i + 1
+    }
+
+    let old_map = Map.new<str, DailyRow>()
+    let first_day = today_str.clone()
+    i = 0
+    while i < existing_rows.len() {
+        let r = existing_rows[i]
+        if r.day.len() == 10 {
+            if r.day < first_day { first_day = r.day.clone() }
+            old_map.insert(r.day.clone(), r.clone())
+        }
+        i = i + 1
+    }
+    for k in by_day.keys_view() {
+        if k.len() == 10 && k < first_day { first_day = k.clone() }
+    }
+
+    let out = "day,recorded,rate_id,calls,fresh_in,cache_read,out,thinking,visible,total,cache_hit_pct,cost,gemini_cost,3p_cost,cache_saved\n"
+    let .Some(start_d) = (try std.time.parse_date(first_day)).ok() else { return out }
+    let .Some(end_d) = (try std.time.parse_date(today_str)).ok() else { return out }
+    let start_num = std.time.days_from_civil(start_d)
+    let end_num = std.time.days_from_civil(end_d)
+    let cur = start_num
+    while cur <= end_num {
+        let d_str = std.time.format_date(std.time.civil_from_days(cur))
+        let has_scan = by_day.get_view(d_str) is .Some(_)
+        let has_old = old_map.get_view(d_str) is .Some(_)
+        let use_old = false
+        if has_old && !has_scan {
+            use_old = true
+        } else if has_old && has_scan {
+            if old_map.get_view(d_str) is .Some(ov) && by_day.get_view(d_str) is .Some(sv) {
+                if ov.calls > sv.calls || ov.total_tokens > sv.total {
+                    use_old = true
+                }
+            }
+        }
+        if use_old {
+            if old_map.get_view(d_str) is .Some(ov) {
+                let hit = cache_hit_pct_x10(ov.fresh_in, ov.cache_read)
+                let out_tok = if ov.total_tokens >= ov.fresh_in + ov.cache_read { ov.total_tokens - ov.fresh_in - ov.cache_read } else { 0 }
+                out.push("${d_str},${stamp},20b71ec4dd3abad5,${ov.calls},${ov.fresh_in},${ov.cache_read},${out_tok},0,${out_tok},${ov.total_tokens},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(ov.cost_x10000)},${fmt_x10000_plain(ov.gemini_cost_x10000)},${fmt_x10000_plain(ov.third_party_cost_x10000)},${fmt_x10000_plain(ov.cache_saved_x10000)}\n")
+            }
+        } else if by_day.get_view(d_str) is .Some(sv) {
+            let hit = cache_hit_pct_x10(sv.fresh_in, sv.cache_read)
+            out.push("${d_str},${stamp},20b71ec4dd3abad5,${sv.calls},${sv.fresh_in},${sv.cache_read},${sv.out},${sv.thinking},${sv.visible},${sv.total},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(micro_to_x10000(sv.cost_micro))},${fmt_x10000_plain(micro_to_x10000(sv.gem_micro))},${fmt_x10000_plain(micro_to_x10000(sv.tp_micro))},${fmt_x10000_plain(micro_to_x10000(sv.saved_micro))}\n")
+        } else {
+            out.push("${d_str},${stamp},20b71ec4dd3abad5,0,0,0,0,0,0,0,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000\n")
+        }
+        cur = cur + 1
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Period slicer over calls
+// ---------------------------------------------------------------------------
+
+fn slice_calls(calls: [AgyCallSample], label: str, start_day: str, end_day: str, days_span: u64) -> PeriodSlice {
+    let s = empty_period_slice(label)
+    s.start_day = start_day.clone()
+    s.end_day = end_day.clone()
+    s.days = days_span
+    let task_set = std.Set.new<u64>()
+    let cost_m: u64 = 0
+    let uncached_m: u64 = 0
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let ok = if start_day == "" && end_day == "" {
+            true
+        } else {
+            c.day_local.len() == 10 && c.day_local >= start_day && c.day_local <= end_day
+        }
+        if ok {
+            s.calls = s.calls + 1
+            if c.task_id > 0 { task_set.insert(c.task_id) }
+            s.fresh_in = s.fresh_in + c.fresh_in
+            s.cache_read = s.cache_read + c.cache_read
+            s.out = s.out + c.out
+            s.thinking = s.thinking + c.thinking
+            s.visible = s.visible + c.visible
+            s.total_tokens = s.total_tokens + c.total
+            cost_m = cost_m + c.cost_micro
+            uncached_m = uncached_m + c.uncached_micro
+        }
+        i = i + 1
+    }
+    s.tasks = task_set.len()
+    s.cost_x10000 = micro_to_x10000(cost_m)
+    s.uncached_x10000 = micro_to_x10000(uncached_m)
+    s.cache_saved_x10000 = if uncached_m > cost_m { micro_to_x10000(uncached_m - cost_m) } else { 0 }
+    s.cache_hit_x10 = cache_hit_pct_x10(s.fresh_in, s.cache_read)
+    s.thinking_share_x10 = pct_x10_ratio(s.thinking, s.out)
+    s.out_share_x10 = pct_x10_ratio(s.out, s.total_tokens)
+    if s.tasks > 0 {
+        s.avg_tokens_task = (s.total_tokens + s.tasks / 2) / s.tasks
+        s.avg_cost_task_x10000 = (s.cost_x10000 + s.tasks / 2) / s.tasks
+    }
+    s
+}
+
+// ---------------------------------------------------------------------------
+// Per-model aggregation (base models AND effort variants, zero bias)
+// ---------------------------------------------------------------------------
+
+struct ModelAccum {
+    name: str
+    base_model: str
+    effort: str
+    pool: str
+    calls: u64
+    fresh_in: u64
+    cache_read: u64
+    out: u64
+    thinking: u64
+    visible: u64
+    total_tokens: u64
+    cost_micro: u64
+    uncached_micro: u64
+    recent_7d_micro: u64
+    unpriced: u64
+    ttfts: Vec<u64>
+    walls: Vec<u64>
+    tps_vals: Vec<u64>
+    first_day: str
+    last_day: str
+}
+
+fn new_model_accum(key: str, info: AgyModelInfo, by_base: bool) -> ModelAccum {
+    ModelAccum {
+        name: key.clone(),
+        base_model: info.base_model.clone(),
+        effort: if by_base { "All" } else { info.effort.clone() },
+        pool: info.pool.clone(),
+        calls: 0, fresh_in: 0, cache_read: 0, out: 0, thinking: 0, visible: 0,
+        total_tokens: 0, cost_micro: 0, uncached_micro: 0, recent_7d_micro: 0, unpriced: 0,
+        ttfts: Vec.new<u64>(), walls: Vec.new<u64>(), tps_vals: Vec.new<u64>(),
+        first_day: "", last_day: "",
+    }
+}
+
+struct TaskCostRec {
+    model_key: str
+    mixed: bool
+    cost_micro: u64
+    tokens: u64
+    thinking: u64
+    tool_calls: u64
+    tool_failures: u64
+}
+
+fn capacity_verdict_model(est_tasks_wk: u64, recent_7d_usd: u64, pool_wk_cap: u64, tasks: u64) -> str {
+    if pool_wk_cap == 0 || tasks < 3 || est_tasks_wk == 0 {
+        return "Need more data"
+    }
+    let pace_pct = (recent_7d_usd * 100 + pool_wk_cap / 2) / pool_wk_cap
+    if pace_pct <= 25 && est_tasks_wk >= 250 { "Practically unlimited" }
+    else if pace_pct <= 55 && est_tasks_wk >= 80 { "Comfortable" }
+    else if pace_pct <= 85 { "Watch on heavy weeks" }
+    else { "Tight pool" }
+}
+
+fn build_model_stats(
+    calls: [AgyCallSample],
+    tools: [AgyToolSample],
+    by_base: bool,
+    recent_start: str,
+    gem_wk_cap_x10000: u64,
+    tp_wk_cap_x10000: u64,
+) -> (Vec<ModelStat>, u64) {
+    // Map task_id -> tool count & failure count
+    let task_tools = Map.new<u64, u64>()
+    let task_tool_fails = Map.new<u64, u64>()
+    let ti: u64 = 0
+    while ti < tools.len() {
+        let t = tools[ti]
+        if t.task_id > 0 {
+            let prev = task_tools.lookup(t.task_id) ?? 0
+            task_tools.insert(t.task_id, prev + 1)
+            if t.failed {
+                let pf = task_tool_fails.lookup(t.task_id) ?? 0
+                task_tool_fails.insert(t.task_id, pf + 1)
+            }
+        }
+        ti = ti + 1
+    }
+
+    let accs = Map.new<str, ModelAccum>()
+    let task_map = Map.new<u64, TaskCostRec>()
+
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let info = agy_model_by_enum(c.model_eid)
+        let key = if by_base { info.base_model.clone() } else { info.label.clone() }
+        let acc = accs.remove(key) ?? new_model_accum(key, info, by_base)
+        acc.calls = acc.calls + 1
+        acc.fresh_in = acc.fresh_in + c.fresh_in
+        acc.cache_read = acc.cache_read + c.cache_read
+        acc.out = acc.out + c.out
+        acc.thinking = acc.thinking + c.thinking
+        acc.visible = acc.visible + c.visible
+        acc.total_tokens = acc.total_tokens + c.total
+        acc.cost_micro = acc.cost_micro + c.cost_micro
+        acc.uncached_micro = acc.uncached_micro + c.uncached_micro
+        if !c.known_price { acc.unpriced = acc.unpriced + 1 }
+        if recent_start != "" && c.day_local >= recent_start {
+            acc.recent_7d_micro = acc.recent_7d_micro + c.cost_micro
+        }
+        if c.has_timing {
+            if c.ttft_ms > 0 { acc.ttfts.push(c.ttft_ms) }
+            if c.wall_ms > 0 { acc.walls.push(c.wall_ms) }
+            let tps = call_tps_x10(c.out, c.gen_ms)
+            if tps > 0 { acc.tps_vals.push(tps) }
+        }
+        if c.day_local.len() == 10 {
+            if acc.first_day == "" || c.day_local < acc.first_day { acc.first_day = c.day_local.clone() }
+            if acc.last_day == "" || c.day_local > acc.last_day { acc.last_day = c.day_local.clone() }
+        }
+        accs.insert(key.clone(), acc)
+
+        if c.task_id > 0 {
+            let rec = task_map.remove(c.task_id) ?? TaskCostRec {
+                model_key: key.clone(),
+                mixed: false,
+                cost_micro: 0,
+                tokens: 0,
+                thinking: 0,
+                tool_calls: task_tools.lookup(c.task_id) ?? 0,
+                tool_failures: task_tool_fails.lookup(c.task_id) ?? 0,
+            }
+            if rec.model_key != key { rec.mixed = true }
+            rec.cost_micro = rec.cost_micro + c.cost_micro
+            rec.tokens = rec.tokens + c.total
+            rec.thinking = rec.thinking + c.thinking
+            task_map.insert(c.task_id, rec)
+        }
+        i = i + 1
+    }
+
+    // Collect single-model task stats per model key
+    let task_costs = Map.new<str, Vec<u64>>()
+    let task_counts = Map.new<str, u64>()
+    let task_cost_sums = Map.new<str, u64>()
+    let task_tok_sums = Map.new<str, u64>()
+    let task_think_sums = Map.new<str, u64>()
+    let model_tools = Map.new<str, u64>()
+    let model_tool_fails = Map.new<str, u64>()
+    let mixed_tasks: u64 = 0
+
+    for tid in task_map.keys_view() {
+        if task_map.get_view(tid) is .Some(tr) {
+            if tr.mixed {
+                mixed_tasks = mixed_tasks + 1
+            } else {
+                let mk = tr.model_key.clone()
+                let cnt = task_counts.lookup(mk) ?? 0
+                task_counts.insert(mk.clone(), cnt + 1)
+                let cs = task_cost_sums.lookup(mk) ?? 0
+                task_cost_sums.insert(mk.clone(), cs + tr.cost_micro)
+                let ts = task_tok_sums.lookup(mk) ?? 0
+                task_tok_sums.insert(mk.clone(), ts + tr.tokens)
+                let ths = task_think_sums.lookup(mk) ?? 0
+                task_think_sums.insert(mk.clone(), ths + tr.thinking)
+                let tc = model_tools.lookup(mk) ?? 0
+                model_tools.insert(mk.clone(), tc + tr.tool_calls)
+                let tf = model_tool_fails.lookup(mk) ?? 0
+                model_tool_fails.insert(mk.clone(), tf + tr.tool_failures)
+                let vec = task_costs.remove(mk) ?? Vec.new<u64>()
+                vec.push(micro_to_x10000(tr.cost_micro))
+                task_costs.insert(mk, vec)
+            }
+        }
+    }
+
+    let raw_list = Vec.new<ModelStat>()
+    for mk in accs.keys_view() {
+        if accs.get_view(mk) is .Some(a) {
+            let tasks = task_counts.lookup(mk) ?? 0
+            let tc_vec = task_costs.lookup(mk) ?? Vec.new<u64>()
+            let med_task_cost = median_u64(tc_vec)
+            let mean_task_cost = if tasks > 0 { micro_to_x10000((task_cost_sums.lookup(mk) ?? 0) / tasks) } else { 0 }
+            let avg_tok_task = if tasks > 0 { (task_tok_sums.lookup(mk) ?? 0) / tasks } else { 0 }
+            let avg_th_task = if tasks > 0 { (task_think_sums.lookup(mk) ?? 0) / tasks } else { 0 }
+            let m_tools = model_tools.lookup(mk) ?? 0
+            let m_tfails = model_tool_fails.lookup(mk) ?? 0
+            let cost_x10000 = micro_to_x10000(a.cost_micro)
+            let saved_x10000 = if a.uncached_micro > a.cost_micro { micro_to_x10000(a.uncached_micro - a.cost_micro) } else { 0 }
+            let cost_1m = if a.total_tokens > 0 {
+                (a.cost_micro * 10000 + a.total_tokens / 2) / a.total_tokens
+            } else { 0 }
+            let pool_cap = if a.pool == "3p" { tp_wk_cap_x10000 } else { gem_wk_cap_x10000 }
+            let ref_cost = if med_task_cost > 0 { med_task_cost } else { mean_task_cost }
+            let est_tasks_wk = if pool_cap > 0 && ref_cost > 0 { pool_cap / ref_cost } else { 0 }
+            let rec7_usd = micro_to_x10000(a.recent_7d_micro)
+            let cap_lbl = capacity_verdict_model(est_tasks_wk, rec7_usd, pool_cap, tasks)
+
+            raw_list.push(ModelStat {
+                name: a.name.clone(),
+                base_model: a.base_model.clone(),
+                effort: a.effort.clone(),
+                pool: a.pool.clone(),
+                calls: a.calls,
+                tasks,
+                fresh_in: a.fresh_in,
+                cache_read: a.cache_read,
+                out: a.out,
+                thinking: a.thinking,
+                visible: a.visible,
+                total_tokens: a.total_tokens,
+                cost_x10000,
+                cache_saved_x10000: saved_x10000,
+                unpriced: a.unpriced,
+                cache_hit_x10: cache_hit_pct_x10(a.fresh_in, a.cache_read),
+                thinking_share_x10: pct_x10_ratio(a.thinking, a.out),
+                avg_thinking_call: if a.calls > 0 { a.thinking / a.calls } else { 0 },
+                avg_thinking_task: avg_th_task,
+                median_cost_task_x10000: med_task_cost,
+                mean_cost_task_x10000: mean_task_cost,
+                avg_tokens_task: avg_tok_task,
+                cost_per_1m_x10000: cost_1m,
+                ttft_p50_ms: median_u64(a.ttfts.clone()),
+                ttft_p95_ms: percentile_u64(a.ttfts.clone(), 95),
+                wall_p50_ms: median_u64(a.walls.clone()),
+                tok_per_sec_x10: median_u64(a.tps_vals.clone()),
+                tool_calls: m_tools,
+                tool_failures: m_tfails,
+                tools_per_task_x10: if tasks > 0 { (m_tools * 10 + tasks / 2) / tasks } else { 0 },
+                tool_fail_x10: pct_x10_ratio(m_tfails, m_tools),
+                first_day: a.first_day.clone(),
+                last_day: a.last_day.clone(),
+                recent_7d_cost_x10000: rec7_usd,
+                est_tasks_per_wk: est_tasks_wk,
+                capacity_label: cap_lbl,
+            })
+        }
+    }
+
+    // Sort descending by call count (deterministic tie-break by name)
+    let sorted = Vec.new<ModelStat>()
+    let used = Vec.filled<bool>(raw_list.len(), false)
+    let k: u64 = 0
+    while k < raw_list.len() {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw_list.len() {
+            if !used[j] {
+                if best == std.u64.MAX
+                    || raw_list[j].calls > raw_list[best].calls
+                    || (raw_list[j].calls == raw_list[best].calls && raw_list[j].name < raw_list[best].name) {
+                    best = j
+                }
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            sorted.push(raw_list[best].clone())
+        }
+        k = k + 1
+    }
+    (sorted, mixed_tasks)
+}
+
+// ---------------------------------------------------------------------------
+// Meter-aligned weekly comparisons (by weekly reset timestamp)
+// ---------------------------------------------------------------------------
+
+fn fmt_epoch_short(ts_sec: u64) -> str needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
+    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    std.time.format_civil(dt, "%b %d %H:%M")
+}
+
+fn slice_meter_window(calls: [AgyCallSample], pool: str, start_sec: u64, end_sec: u64, complete: bool) -> MeterCycle needs { std.sys.Clock } {
+    let task_set = std.Set.new<u64>()
+    let n_calls: u64 = 0
+    let fresh: u64 = 0
+    let cache: u64 = 0
+    let out_t: u64 = 0
+    let think: u64 = 0
+    let total: u64 = 0
+    let cost_m: u64 = 0
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let info = agy_model_by_enum(c.model_eid)
+        if info.pool == pool && c.ts_sec >= start_sec && c.ts_sec < end_sec {
+            n_calls = n_calls + 1
+            if c.task_id > 0 { task_set.insert(c.task_id) }
+            fresh = fresh + c.fresh_in
+            cache = cache + c.cache_read
+            out_t = out_t + c.out
+            think = think + c.thinking
+            total = total + c.total
+            cost_m = cost_m + c.cost_micro
+        }
+        i = i + 1
+    }
+    let cost_x = micro_to_x10000(cost_m)
+    let tasks = task_set.len()
+    let elapsed_h = if end_sec > start_sec { (end_sec - start_sec) / 3600 } else { 0 }
+    MeterCycle {
+        pool: pool.clone(),
+        start_label: fmt_epoch_short(start_sec),
+        end_label: fmt_epoch_short(end_sec),
+        elapsed_hours: elapsed_h,
+        complete,
+        calls: n_calls,
+        tasks,
+        total_tokens: total,
+        cost_x10000: cost_x,
+        cache_hit_x10: cache_hit_pct_x10(fresh, cache),
+        thinking_share_x10: pct_x10_ratio(think, out_t),
+        avg_cost_task_x10000: if tasks > 0 { (cost_x + tasks / 2) / tasks } else { 0 },
+    }
+}
+
+fn empty_meter_cycle(pool: str) -> MeterCycle {
+    MeterCycle {
+        pool: pool.clone(), start_label: "", end_label: "", elapsed_hours: 0, complete: false,
+        calls: 0, tasks: 0, total_tokens: 0, cost_x10000: 0,
+        cache_hit_x10: 0, thinking_share_x10: 0, avg_cost_task_x10000: 0,
+    }
+}
+
+fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now_sec: u64) -> MeterWeekPair needs { std.sys.Clock } {
+    // Collect distinct weekly reset timestamps (deduplicated within 1800s jitter).
+    let resets = Vec.new<u64>()
+    let i: u64 = 0
+    while i < hrows.len() {
+        let iso = if pool == "3p" { hrows[i].third_party_weekly_reset } else { hrows[i].gemini_weekly_reset }
+        if iso.len() >= 19 {
+            if (try std.time.parse_rfc3339(iso)).ok() is .Some(ts) {
+                let sec = (ts.ns / 1000000000).to_u64()
+                let dup = false
+                let k: u64 = 0
+                while k < resets.len() {
+                    let diff = if sec > resets[k] { sec - resets[k] } else { resets[k] - sec }
+                    if diff < 3600 { dup = true; break }
+                    k = k + 1
+                }
+                if !dup { resets.push(sec) }
+            }
+        }
+        i = i + 1
+    }
+    resets.sort()
+    let week_sec: u64 = 604800
+    let completed = Vec.new<MeterCycle>()
+    if resets.len() == 0 {
+        return MeterWeekPair {
+            pool: pool.clone(), has_pair: false, matched_hours: 0,
+            current: empty_meter_cycle(pool),
+            prior_full: empty_meter_cycle(pool),
+            prior_matched: empty_meter_cycle(pool),
+            completed,
+        }
+    }
+
+    let cur_end = resets[resets.len() - 1]
+    let cur_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
+    let cur_obs_end = if now_sec < cur_end && now_sec > cur_start { now_sec } else { cur_end }
+    let current = slice_meter_window(calls, pool, cur_start, cur_obs_end, now_sec >= cur_end)
+    let matched_sec = if cur_obs_end > cur_start { cur_obs_end - cur_start } else { week_sec }
+
+    // Prior cycle: use previous reset if distinct, else cur_start - 7d -> cur_start
+    let prior_end = if resets.len() >= 2 && resets[resets.len() - 2] <= cur_start + 3600 {
+        resets[resets.len() - 2]
+    } else {
+        cur_start
+    }
+    let prior_start = if prior_end > week_sec { prior_end - week_sec } else { 0 }
+    let prior_full = slice_meter_window(calls, pool, prior_start, prior_end, true)
+    let prior_match_end = if prior_start + matched_sec < prior_end { prior_start + matched_sec } else { prior_end }
+    let prior_matched = slice_meter_window(calls, pool, prior_start, prior_match_end, true)
+
+    let r_idx: u64 = 0
+    while r_idx < resets.len() {
+        let re = resets[r_idx]
+        if re <= now_sec {
+            let rs = if re > week_sec { re - week_sec } else { 0 }
+            completed.push(slice_meter_window(calls, pool, rs, re, true))
+        }
+        r_idx = r_idx + 1
+    }
+
+    MeterWeekPair {
+        pool: pool.clone(),
+        has_pair: current.calls > 0 || prior_full.calls > 0,
+        matched_hours: matched_sec / 3600,
+        current,
+        prior_full,
+        prior_matched,
+        completed,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Workload-adjusted behavior change detector & On-Peak vs Off-Peak
+// ---------------------------------------------------------------------------
+
+fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start: str, end_day: str) -> Vec<BehaviorChangeRow> {
+    let model_keys = Vec.new<u64>()
+    let seen = std.Set.new<u64>()
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        if c.day_local >= prior_start && c.day_local <= end_day {
+            if seen.insert(c.model_eid) { model_keys.push(c.model_eid) }
+        }
+        i = i + 1
+    }
+
+    let rows = Vec.new<BehaviorChangeRow>()
+    let mi: u64 = 0
+    while mi < model_keys.len() {
+        let eid = model_keys[mi]
+        let p_th = Vec.new<u64>()
+        let r_th = Vec.new<u64>()
+        let p_ttft = Vec.new<u64>()
+        let r_ttft = Vec.new<u64>()
+        let p_out = Vec.new<u64>()
+        let r_out = Vec.new<u64>()
+        let p_tps = Vec.new<u64>()
+        let r_tps = Vec.new<u64>()
+        let p_fresh: u64 = 0
+        let p_cache: u64 = 0
+        let r_fresh: u64 = 0
+        let r_cache: u64 = 0
+
+        // 4 prompt-size strata (0..3) for workload adjustment
+        let p_s_th = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+        let r_s_th = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+        let p_s_tt = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+        let r_s_tt = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+
+        let ci: u64 = 0
+        while ci < calls.len() {
+            let c = calls[ci]
+            if c.model_eid == eid && c.day_local >= prior_start && c.day_local <= end_day {
+                let st = prompt_stratum(c.fresh_in + c.cache_read)
+                let tps = if c.has_timing { call_tps_x10(c.out, c.gen_ms) } else { 0 }
+                if c.day_local < recent_start {
+                    p_th.push(c.thinking)
+                    p_out.push(c.out)
+                    if c.has_timing && c.ttft_ms > 0 { p_ttft.push(c.ttft_ms); p_s_tt[st].push(c.ttft_ms) }
+                    if tps > 0 { p_tps.push(tps) }
+                    p_fresh = p_fresh + c.fresh_in
+                    p_cache = p_cache + c.cache_read
+                    p_s_th[st].push(c.thinking)
+                } else {
+                    r_th.push(c.thinking)
+                    r_out.push(c.out)
+                    if c.has_timing && c.ttft_ms > 0 { r_ttft.push(c.ttft_ms); r_s_tt[st].push(c.ttft_ms) }
+                    if tps > 0 { r_tps.push(tps) }
+                    r_fresh = r_fresh + c.fresh_in
+                    r_cache = r_cache + c.cache_read
+                    r_s_th[st].push(c.thinking)
+                }
+            }
+            ci = ci + 1
+        }
+
+        let pc = p_th.len()
+        let rc = r_th.len()
+        if pc >= 8 && rc >= 8 {
+            let raw_th_p = median_u64(p_th)
+            let raw_th_r = median_u64(r_th)
+            let raw_tt_p = median_u64(p_ttft)
+            let raw_tt_r = median_u64(r_ttft)
+            let raw_out_p = median_u64(p_out)
+            let raw_out_r = median_u64(r_out)
+
+            // Matched weighted difference across prompt-size strata
+            let w_sum: u64 = 0
+            let th_p_w: u64 = 0
+            let th_r_w: u64 = 0
+            let tt_w_sum: u64 = 0
+            let tt_p_w: u64 = 0
+            let tt_r_w: u64 = 0
+            let matched_p: u64 = 0
+            let matched_r: u64 = 0
+            let s: u64 = 0
+            while s < 4 {
+                let pn = p_s_th[s].len()
+                let rn = r_s_th[s].len()
+                if pn >= 3 && rn >= 3 {
+                    let w = if pn < rn { pn } else { rn }
+                    w_sum = w_sum + w
+                    th_p_w = th_p_w + median_u64(p_s_th[s].clone()) * w
+                    th_r_w = th_r_w + median_u64(r_s_th[s].clone()) * w
+                    matched_p = matched_p + pn
+                    matched_r = matched_r + rn
+                }
+                let tpn = p_s_tt[s].len()
+                let trn = r_s_tt[s].len()
+                if tpn >= 3 && trn >= 3 {
+                    let tw = if tpn < trn { tpn } else { trn }
+                    tt_w_sum = tt_w_sum + tw
+                    tt_p_w = tt_p_w + median_u64(p_s_tt[s].clone()) * tw
+                    tt_r_w = tt_r_w + median_u64(r_s_tt[s].clone()) * tw
+                }
+                s = s + 1
+            }
+
+            let matched_pct = if pc + rc > 0 { ((matched_p + matched_r) * 100) / (pc + rc) } else { 0 }
+            let adj_th_neg = th_r_w < th_p_w
+            let adj_th_diff = if adj_th_neg { th_p_w - th_r_w } else { th_r_w - th_p_w }
+            let adj_th_pct = if th_p_w > 0 { (adj_th_diff * 1000 + th_p_w / 2) / th_p_w } else { 0 }
+
+            let adj_tt_neg = tt_r_w < tt_p_w
+            let adj_tt_diff = if adj_tt_neg { tt_p_w - tt_r_w } else { tt_r_w - tt_p_w }
+            let adj_tt_pct = if tt_p_w > 0 { (adj_tt_diff * 1000 + tt_p_w / 2) / tt_p_w } else { 0 }
+
+            let raw_th_diff = if raw_th_r > raw_th_p { raw_th_r - raw_th_p } else { raw_th_p - raw_th_r }
+            let raw_th_pct = if raw_th_p > 0 { (raw_th_diff * 1000 + raw_th_p / 2) / raw_th_p } else { 0 }
+
+            let verdict = if w_sum < 6 || matched_pct < 50 {
+                "Limited match"
+            } else if adj_th_pct >= 200 || adj_tt_pct >= 200 {
+                "Observed shift"
+            } else if raw_th_pct >= 250 && adj_th_pct < 150 {
+                "Workload mix shift"
+            } else {
+                "Steady"
+            }
+
+            let info = agy_model_by_enum(eid)
+            rows.push(BehaviorChangeRow {
+                model_name: info.label,
+                prior_calls: pc,
+                recent_calls: rc,
+                matched_pct,
+                raw_think_prior: raw_th_p,
+                raw_think_recent: raw_th_r,
+                adj_think_delta_x10: adj_th_pct,
+                adj_think_neg: adj_th_neg,
+                raw_ttft_prior: raw_tt_p,
+                raw_ttft_recent: raw_tt_r,
+                adj_ttft_delta_x10: adj_tt_pct,
+                adj_ttft_neg: adj_tt_neg,
+                raw_out_prior: raw_out_p,
+                raw_out_recent: raw_out_r,
+                cache_prior_x10: cache_hit_pct_x10(p_fresh, p_cache),
+                cache_recent_x10: cache_hit_pct_x10(r_fresh, r_cache),
+                tps_prior_x10: median_u64(p_tps),
+                tps_recent_x10: median_u64(r_tps),
+                verdict,
+            })
+        }
+        mi = mi + 1
+    }
+    rows
+}
+
+fn build_peak_bands(calls: [AgyCallSample]) -> Vec<PeakBandStat> {
+    let ttfts = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+    let tps_v = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+    let thinks = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+    let counts = [0u64, 0u64, 0u64]
+
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let h = c.hour_local
+        let b: u64 = if h >= 18 || h < 4 { 0 } else if h >= 9 && h < 18 { 1 } else { 2 }
+        counts[b] = counts[b] + 1
+        thinks[b].push(c.thinking)
+        if c.has_timing {
+            if c.ttft_ms > 0 { ttfts[b].push(c.ttft_ms) }
+            let t = call_tps_x10(c.out, c.gen_ms)
+            if t > 0 { tps_v[b].push(t) }
+        }
+        i = i + 1
+    }
+
+    let out = Vec.new<PeakBandStat>()
+    let labels = ["US Peak (Eve–Late)", "India Daytime", "Off-Peak (Early AM)"]
+    let descs = ["18:00–03:59 IST", "09:00–17:59 IST", "04:00–08:59 IST"]
+    let k: u64 = 0
+    while k < 3 {
+        out.push(PeakBandStat {
+            label: labels[k].clone(),
+            hours_desc: descs[k].clone(),
+            calls: counts[k],
+            ttft_p50_ms: median_u64(ttfts[k].clone()),
+            tps_p50_x10: median_u64(tps_v[k].clone()),
+            think_p50: median_u64(thinks[k].clone()),
+        })
+        k = k + 1
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Pool capacity & tool category aggregation
+// ---------------------------------------------------------------------------
+
+fn build_pool_capacity(crows: [CapRow], hrows: [HistoryRow], pool: str, weekly_demand_x10000: u64) -> PoolCapacity {
+    let caps_5h = Vec.new<u64>()
+    let caps_wk = Vec.new<u64>()
+    let i: u64 = 0
+    while i < crows.len() {
+        if crows[i].pool == pool {
+            if crows[i].cap_5h_x10000 > 0 { caps_5h.push(crows[i].cap_5h_x10000) }
+            if crows[i].cap_weekly_x10000 > 0 { caps_wk.push(crows[i].cap_weekly_x10000) }
+        }
+        i = i + 1
+    }
+    let exhaustions: u64 = 0
+    let j: u64 = 0
+    while j < hrows.len() {
+        let r = hrows[j]
+        if pool == "gemini" && r.has_gemini_weekly_rem && r.gemini_weekly_rem_x10000 <= 100 {
+            exhaustions = exhaustions + 1
+        } else if pool == "3p" && r.has_third_party_weekly_rem && r.third_party_weekly_rem_x10000 <= 100 {
+            exhaustions = exhaustions + 1
+        }
+        j = j + 1
+    }
+    let s_wk = caps_wk.clone()
+    s_wk.sort()
+    let wk_p50 = median_u64(caps_wk)
+    let wk_min = if s_wk.len() > 0 { s_wk[0] } else { 0 }
+    let wk_max = if s_wk.len() > 0 { s_wk[s_wk.len() - 1] } else { 0 }
+    let c5_p50 = median_u64(caps_5h)
+    let demand_pct = if wk_p50 > 0 { (weekly_demand_x10000 * 100 + wk_p50 / 2) / wk_p50 } else { 0 }
+    let verdict = if s_wk.len() < 3 {
+        "Need more cap checks"
+    } else if exhaustions > 0 && demand_pct >= 80 {
+        "Frequently constrained"
+    } else if exhaustions > 0 || demand_pct >= 65 {
+        "Occasionally constrained"
+    } else {
+        "Comfortable at your pace"
+    }
+    PoolCapacity {
+        pool: pool.clone(),
+        intervals: s_wk.len(),
+        cap_5h_p50_x10000: c5_p50,
+        cap_wk_p50_x10000: wk_p50,
+        cap_wk_min_x10000: wk_min,
+        cap_wk_max_x10000: wk_max,
+        weekly_demand_x10000,
+        demand_pct,
+        exhaustions,
+        verdict,
+    }
+}
+
+fn build_tool_categories(tools: [AgyToolSample]) -> (Vec<ToolCatStat>, u64) {
+    let counts = Map.new<str, u64>()
+    let fails = Map.new<str, u64>()
+    let durs = Map.new<str, Vec<u64>>()
+    let total_fails: u64 = 0
+    let i: u64 = 0
+    while i < tools.len() {
+        let t = tools[i]
+        let prev = counts.lookup(t.category) ?? 0
+        counts.insert(t.category.clone(), prev + 1)
+        if t.failed {
+            total_fails = total_fails + 1
+            let pf = fails.lookup(t.category) ?? 0
+            fails.insert(t.category.clone(), pf + 1)
+        }
+        if t.has_duration {
+            let dv = durs.remove(t.category) ?? Vec.new<u64>()
+            dv.push(t.duration_ms)
+            durs.insert(t.category.clone(), dv)
+        }
+        i = i + 1
+    }
+    let raw = Vec.new<ToolCatStat>()
+    for cat in counts.keys_view() {
+        let c = counts.lookup(cat) ?? 0
+        let f = fails.lookup(cat) ?? 0
+        let dv = durs.lookup(cat) ?? Vec.new<u64>()
+        raw.push(ToolCatStat {
+            category: cat.clone(),
+            count: c,
+            failures: f,
+            fail_x10: pct_x10_ratio(f, c),
+            median_ms: median_u64(dv),
+        })
+    }
+    // Sort descending by count
+    let out = Vec.new<ToolCatStat>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].count > raw[best].count) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    (out, total_fails)
+}
+
+// ---------------------------------------------------------------------------
+// Master Insights Builder
+// ---------------------------------------------------------------------------
+
+pub fn build_agy_insights(
+    scan: AgyScanData,
+    drows: [DailyRow],
+    hrows: [HistoryRow],
+    crows: [CapRow],
+    now_sec: u64,
+    today_str: str,
+) -> AgyInsightsBundle needs { std.sys.Clock } {
+    let calls = scan.calls.view_of()
+    let tools = scan.tools.view_of()
+
+    // Determine latest covered date
+    let cov_day = today_str.clone()
+    if drows.len() > 0 && drows[drows.len() - 1].day.len() == 10 {
+        cov_day = drows[drows.len() - 1].day.clone()
+    }
+    let .Some(cov_date) = (try std.time.parse_date(cov_day)).ok() else {
+        return AgyInsightsBundle {
+            has_scan: false, coverage_day: cov_day,
+            recent_7d: empty_period_slice("Last 7 days"), prior_7d: empty_period_slice("Prior 7 days"),
+            rolling_30d: empty_period_slice("Last 30 days"), month_mtd: empty_period_slice("This month"),
+            prev_month: empty_period_slice("Last month"), lifetime: empty_period_slice("Lifetime"),
+            live_5h_calls: 0, live_5h_tokens: 0, live_5h_usd_x10000: 0, live_5h_stamp: "",
+            top_base_models: [], all_variant_models: [], mixed_tasks: 0,
+            gemini_weeks: MeterWeekPair { pool: "gemini", has_pair: false, matched_hours: 0, current: empty_meter_cycle("gemini"), prior_full: empty_meter_cycle("gemini"), prior_matched: empty_meter_cycle("gemini"), completed: [] },
+            tp_weeks: MeterWeekPair { pool: "3p", has_pair: false, matched_hours: 0, current: empty_meter_cycle("3p"), prior_full: empty_meter_cycle("3p"), prior_matched: empty_meter_cycle("3p"), completed: [] },
+            behavior_rows: [], peak_bands: [], heatmap_28d: [], hour_blocks: [],
+            active_days: 0, longest_streak: 0, busiest_day: "", busiest_day_usd_x10000: 0,
+            cheapest_day: "", cheapest_day_usd_x10000: 0, weekday_avg_usd_x10000: 0, weekend_avg_usd_x10000: 0,
+            prompt_under_50k: 0, prompt_50k_100k: 0, prompt_100k_200k: 0, prompt_over_200k: 0,
+            overall_ttft_p50_ms: 0, overall_ttft_p95_ms: 0, overall_wall_p50_ms: 0, overall_wall_p95_ms: 0,
+            overall_tps_p50_x10: 0, compactions: 0, failed_calls: 0, tool_cats: [], total_tools: 0, total_tool_failures: 0,
+            gemini_cap: build_pool_capacity(crows, hrows, "gemini", 0),
+            tp_cap: build_pool_capacity(crows, hrows, "3p", 0),
+            highlights: [],
+        }
+    }
+
+    let r7_start = std.time.format_date(std.time.add_days(cov_date, -6))
+    let p7_start = std.time.format_date(std.time.add_days(cov_date, -13))
+    let p7_end = std.time.format_date(std.time.add_days(cov_date, -7))
+    let r30_start = std.time.format_date(std.time.add_days(cov_date, -29))
+    let mtd_start = "${cov_day[0..7]}-01"
+    let mtd_date = (try std.time.parse_date(mtd_start)).ok() ?? cov_date
+    let prev_m_end_date = std.time.add_days(mtd_date, -1)
+    let prev_m_end = std.time.format_date(prev_m_end_date)
+    let prev_m_start = "${prev_m_end[0..7]}-01"
+
+    let recent_7d = slice_calls(calls, "Last 7 days", r7_start, cov_day, 7)
+    let prior_7d = slice_calls(calls, "Prior 7 days", p7_start, p7_end, 7)
+    let rolling_30d = slice_calls(calls, "Last 30 days", r30_start, cov_day, 30)
+    let month_mtd = slice_calls(calls, "This month", mtd_start, cov_day, cov_date.day.to_u64())
+    let prev_month = slice_calls(calls, "Last month", prev_m_start, prev_m_end, prev_m_end_date.day.to_u64())
+    let lifetime = slice_calls(calls, "Lifetime", "", "", drows.len())
+
+    // Live 5h window from scanned calls
+    let live_5h_calls: u64 = 0
+    let live_5h_tokens: u64 = 0
+    let live_5h_micro: u64 = 0
+    let win5h_cut = if now_sec > 18000 { now_sec - 18000 } else { 0 }
+    let gem_7d_micro: u64 = 0
+    let tp_7d_micro: u64 = 0
+
+    let p_u50: u64 = 0
+    let p_50_100: u64 = 0
+    let p_100_200: u64 = 0
+    let p_o200: u64 = 0
+    let all_ttft = Vec.new<u64>()
+    let all_wall = Vec.new<u64>()
+    let all_tps = Vec.new<u64>()
+    let failed_calls: u64 = 0
+    let hr_calls = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
+    let hr_toks = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
+
+    let ci: u64 = 0
+    while ci < calls.len() {
+        let c = calls[ci]
+        if c.ts_sec >= win5h_cut && c.ts_sec <= now_sec {
+            live_5h_calls = live_5h_calls + 1
+            live_5h_tokens = live_5h_tokens + c.total
+            live_5h_micro = live_5h_micro + c.cost_micro
+        }
+        if c.day_local >= r7_start && c.day_local <= cov_day {
+            let info = agy_model_by_enum(c.model_eid)
+            if info.pool == "3p" { tp_7d_micro = tp_7d_micro + c.cost_micro }
+            else { gem_7d_micro = gem_7d_micro + c.cost_micro }
+        }
+        let tot_in = c.fresh_in + c.cache_read
+        if tot_in < 50000 { p_u50 = p_u50 + 1 }
+        else if tot_in < 100000 { p_50_100 = p_50_100 + 1 }
+        else if tot_in < 200000 { p_100_200 = p_100_200 + 1 }
+        else { p_o200 = p_o200 + 1 }
+        if c.has_timing {
+            if c.ttft_ms > 0 { all_ttft.push(c.ttft_ms) }
+            if c.wall_ms > 0 { all_wall.push(c.wall_ms) }
+            let tps = call_tps_x10(c.out, c.gen_ms)
+            if tps > 0 { all_tps.push(tps) }
+        }
+        if c.failed { failed_calls = failed_calls + 1 }
+        let hb = (c.hour_local / 4) % 6
+        hr_calls[hb] = hr_calls[hb] + 1
+        hr_toks[hb] = hr_toks[hb] + c.total
+        ci = ci + 1
+    }
+
+    let gemini_cap = build_pool_capacity(crows, hrows, "gemini", micro_to_x10000(gem_7d_micro))
+    let tp_cap = build_pool_capacity(crows, hrows, "3p", micro_to_x10000(tp_7d_micro))
+    let ref_gem_wk = if gemini_cap.cap_wk_p50_x10000 > 0 { gemini_cap.cap_wk_p50_x10000 } else { 1200000 }
+    let ref_tp_wk = if tp_cap.cap_wk_p50_x10000 > 0 { tp_cap.cap_wk_p50_x10000 } else { 44500 }
+
+    let (top_base_models, mixed_tasks) = build_model_stats(calls, tools, true, r7_start, ref_gem_wk, ref_tp_wk)
+    let (all_variant_models, _m2) = build_model_stats(calls, tools, false, r7_start, ref_gem_wk, ref_tp_wk)
+
+    let gemini_weeks = build_meter_weeks(hrows, calls, "gemini", now_sec)
+    let tp_weeks = build_meter_weeks(hrows, calls, "3p", now_sec)
+    let behavior_rows = build_behavior_changes(calls, p7_start, r7_start, cov_day)
+    let peak_bands = build_peak_bands(calls)
+    let (tool_cats, total_tool_failures) = build_tool_categories(tools)
+
+    // 28-day heatmap & daily extremes from drows
+    let active_days: u64 = 0
+    let longest_streak: u64 = 0
+    let cur_streak: u64 = 0
+    let busiest_day = ""
+    let busiest_usd: u64 = 0
+    let cheapest_day = ""
+    let cheapest_usd: u64 = std.u64.MAX
+    let wd_sum: u64 = 0
+    let wd_cnt: u64 = 0
+    let we_sum: u64 = 0
+    let we_cnt: u64 = 0
+    let max_tok_28: u64 = 0
+    let d_start = if drows.len() > 28 { drows.len() - 28 } else { 0 }
+
+    let di: u64 = 0
+    while di < drows.len() {
+        let dr = drows[di]
+        if dr.calls > 0 {
+            active_days = active_days + 1
+            cur_streak = cur_streak + 1
+            if cur_streak > longest_streak { longest_streak = cur_streak }
+            if dr.cost_x10000 > busiest_usd { busiest_usd = dr.cost_x10000; busiest_day = dr.day.clone() }
+            if dr.cost_x10000 > 0 && dr.cost_x10000 < cheapest_usd { cheapest_usd = dr.cost_x10000; cheapest_day = dr.day.clone() }
+        } else {
+            cur_streak = 0
+        }
+        if (try std.time.parse_date(dr.day)).ok() is .Some(dd) {
+            let is_we = match std.time.weekday(dd) {
+                .Sat => true,
+                .Sun => true,
+                _ => false,
+            }
+            if is_we { we_sum = we_sum + dr.cost_x10000; we_cnt = we_cnt + 1 }
+            else { wd_sum = wd_sum + dr.cost_x10000; wd_cnt = wd_cnt + 1 }
+        }
+        if di >= d_start && dr.total_tokens > max_tok_28 {
+            max_tok_28 = dr.total_tokens
+        }
+        di = di + 1
+    }
+    if cheapest_usd == std.u64.MAX { cheapest_usd = 0 }
+
+    let heatmap_28d = Vec.new<DayHeatCell>()
+    let hi = d_start
+    while hi < drows.len() {
+        let dr = drows[hi]
+        let lvl: u64 = if dr.total_tokens == 0 { 0 }
+            else if max_tok_28 == 0 { 1 }
+            else {
+                let p = (dr.total_tokens * 100) / max_tok_28
+                if p >= 75 { 4 } else if p >= 45 { 3 } else if p >= 15 { 2 } else { 1 }
+            }
+        heatmap_28d.push(DayHeatCell {
+            day: dr.day.clone(),
+            tokens: dr.total_tokens,
+            cost_x10000: dr.cost_x10000,
+            calls: dr.calls,
+            level: lvl,
+        })
+        hi = hi + 1
+    }
+
+    let hr_labels = ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"]
+    let hour_blocks = Vec.new<HourBlockStat>()
+    let hb_i: u64 = 0
+    while hb_i < 6 {
+        hour_blocks.push(HourBlockStat { label: hr_labels[hb_i].clone(), calls: hr_calls[hb_i], tokens: hr_toks[hb_i] })
+        hb_i = hb_i + 1
+    }
+
+    // Automatic factual "What changed?" highlights (zero bias)
+    let highlights = Vec.new<str>()
+    if prior_7d.total_tokens > 0 {
+        let t_neg = recent_7d.total_tokens < prior_7d.total_tokens
+        let t_diff = if t_neg { prior_7d.total_tokens - recent_7d.total_tokens } else { recent_7d.total_tokens - prior_7d.total_tokens }
+        let t_pct = pct_x10_ratio(t_diff, prior_7d.total_tokens)
+        let t_dir = if t_neg { "down" } else { "up" }
+        let c_neg = recent_7d.cost_x10000 < prior_7d.cost_x10000
+        let c_diff = if c_neg { prior_7d.cost_x10000 - recent_7d.cost_x10000 } else { recent_7d.cost_x10000 - prior_7d.cost_x10000 }
+        let c_pct = pct_x10_ratio(c_diff, prior_7d.cost_x10000)
+        let c_dir = if c_neg { "down" } else { "up" }
+        highlights.push("7-day tokens ${t_dir} ${fmt_pct_x10(t_pct)} while API-equivalent value went ${c_dir} ${fmt_pct_x10(c_pct)} (${fmt_dollars_x10000(prior_7d.cost_x10000)} → ${fmt_dollars_x10000(recent_7d.cost_x10000)}).")
+    }
+    if recent_7d.calls > 0 && prior_7d.calls > 0 {
+        highlights.push("Cache reuse moved from ${fmt_pct_x10(prior_7d.cache_hit_x10)} to ${fmt_pct_x10(recent_7d.cache_hit_x10)}, saving ${fmt_dollars_x10000(recent_7d.cache_saved_x10000)} in the last 7 days.")
+    }
+    if top_base_models.len() >= 2 && lifetime.calls > 0 {
+        let m0 = top_base_models[0]
+        let m1 = top_base_models[1]
+        highlights.push("Top models by calls: ${m0.name} (${fmt_pct_x10(pct_x10_ratio(m0.calls, lifetime.calls))}) and ${m1.name} (${fmt_pct_x10(pct_x10_ratio(m1.calls, lifetime.calls))}).")
+    }
+    if behavior_rows.len() > 0 {
+        let br = behavior_rows[0]
+        highlights.push("Behavior check on ${br.model_name}: ${br.verdict} (${br.matched_pct}% workload-matched across ${br.recent_calls} recent calls).")
+    }
+
+    AgyInsightsBundle {
+        has_scan: scan.ok && calls.len() > 0,
+        coverage_day: cov_day,
+        recent_7d,
+        prior_7d,
+        rolling_30d,
+        month_mtd,
+        prev_month,
+        lifetime,
+        live_5h_calls,
+        live_5h_tokens,
+        live_5h_usd_x10000: micro_to_x10000(live_5h_micro),
+        live_5h_stamp: fmt_epoch_short(now_sec),
+        top_base_models,
+        all_variant_models,
+        mixed_tasks,
+        gemini_weeks,
+        tp_weeks,
+        behavior_rows,
+        peak_bands,
+        heatmap_28d,
+        hour_blocks,
+        active_days,
+        longest_streak,
+        busiest_day,
+        busiest_day_usd_x10000: busiest_usd,
+        cheapest_day,
+        cheapest_day_usd_x10000: cheapest_usd,
+        weekday_avg_usd_x10000: if wd_cnt > 0 { (wd_sum + wd_cnt / 2) / wd_cnt } else { 0 },
+        weekend_avg_usd_x10000: if we_cnt > 0 { (we_sum + we_cnt / 2) / we_cnt } else { 0 },
+        prompt_under_50k: p_u50,
+        prompt_50k_100k: p_50_100,
+        prompt_100k_200k: p_100_200,
+        prompt_over_200k: p_o200,
+        overall_ttft_p50_ms: median_u64(all_ttft),
+        overall_ttft_p95_ms: percentile_u64(all_ttft, 95),
+        overall_wall_p50_ms: median_u64(all_wall),
+        overall_wall_p95_ms: percentile_u64(all_wall, 95),
+        overall_tps_p50_x10: median_u64(all_tps),
+        compactions: scan.compactions,
+        failed_calls,
+        tool_cats,
+        total_tools: tools.len(),
+        total_tool_failures,
+        gemini_cap,
+        tp_cap,
+        highlights,
+    }
+}
+
+test "insights behavior change separates workload mix shift from observed shift" {
+    let calls = Vec.new<AgyCallSample>()
+    // 10 prior small calls (thinking=100), 10 recent small calls (thinking=105) -> steady in small stratum
+    // plus 10 recent large calls (thinking=400) and 4 prior large calls (thinking=390) -> raw jumps, adjusted stays steady!
+    let k: u64 = 0
+    while k < 10 {
+        calls.push(AgyCallSample {
+            ts_sec: 1797500000 + k, day_local: "2026-12-18", hour_local: 14, weekday_local: 4, task_id: k + 1,
+            model_eid: 1532, fresh_in: 10000, cache_read: 5000, out: 300, thinking: 100, visible: 200, total: 15300,
+            split_known: true, known_price: true, cost_micro: 35000, uncached_micro: 49500,
+            ttft_ms: 1200, gen_ms: 2000, wall_ms: 3200, has_timing: true, failed: false,
+        })
+        calls.push(AgyCallSample {
+            ts_sec: 1798100000 + k, day_local: "2026-12-25", hour_local: 14, weekday_local: 4, task_id: 100 + k,
+            model_eid: 1532, fresh_in: 10000, cache_read: 5000, out: 305, thinking: 105, visible: 200, total: 15305,
+            split_known: true, known_price: true, cost_micro: 35000, uncached_micro: 49500,
+            ttft_ms: 1220, gen_ms: 2000, wall_ms: 3220, has_timing: true, failed: false,
+        })
+        k = k + 1
+    }
+    let j: u64 = 0
+    while j < 12 {
+        calls.push(AgyCallSample {
+            ts_sec: 1798101000 + j, day_local: "2026-12-26", hour_local: 20, weekday_local: 5, task_id: 200 + j,
+            model_eid: 1532, fresh_in: 20000, cache_read: 130000, out: 600, thinking: 400, visible: 200, total: 150600,
+            split_known: true, known_price: true, cost_micro: 90000, uncached_micro: 459000,
+            ttft_ms: 1400, gen_ms: 3000, wall_ms: 4400, has_timing: true, failed: false,
+        })
+        j = j + 1
+    }
+    let m: u64 = 0
+    while m < 4 {
+        calls.push(AgyCallSample {
+            ts_sec: 1797501000 + m, day_local: "2026-12-19", hour_local: 20, weekday_local: 5, task_id: 300 + m,
+            model_eid: 1532, fresh_in: 20000, cache_read: 130000, out: 590, thinking: 390, visible: 200, total: 150590,
+            split_known: true, known_price: true, cost_micro: 90000, uncached_micro: 459000,
+            ttft_ms: 1380, gen_ms: 3000, wall_ms: 4380, has_timing: true, failed: false,
+        })
+        m = m + 1
+    }
+    let rows = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
+    assert rows.len() == 1
+    assert rows[0].verdict == "Workload mix shift"
+}

@@ -461,7 +461,20 @@ struct HistoryRowInput {
     quota: QuotaSnapshot
     latest_calls: u64
     latest_life_tokens: u64
+    latest_life_fresh: u64
+    latest_life_cache: u64
+    latest_life_out: u64
+    latest_life_thinking: u64
     latest_life_usd_x10000: u64
+    latest_life_gem_usd_x10000: u64
+    latest_life_tp_usd_x10000: u64
+    last_5h_tokens: u64
+    last_5h_usd_x10000: u64
+    last_7d_tokens: u64
+    last_7d_usd_x10000: u64
+    last_30d_tokens: u64
+    last_30d_usd_x10000: u64
+    force_append: bool
 }
 
 struct HistoryAppendResult {
@@ -470,7 +483,7 @@ struct HistoryAppendResult {
 }
 
 fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
-    if inp.existing_rows > 0 && same_quota_reading(clone_quota_snapshot(inp.prev_quota), clone_quota_snapshot(inp.quota)) {
+    if !inp.force_append && inp.existing_rows > 0 && same_quota_reading(clone_quota_snapshot(inp.prev_quota), clone_quota_snapshot(inp.quota)) {
         return HistoryAppendResult {
             appended: false,
             text: inp.existing_csv.clone(),
@@ -481,7 +494,16 @@ fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
     let t5 = if inp.quota.has_3p_5h { fmt_frac_x10000(inp.quota.third_party_5h_x10000) } else { "" }
     let tw = if inp.quota.has_3p_weekly { fmt_frac_x10000(inp.quota.third_party_weekly_x10000) } else { "" }
     let life_usd = fmt_usd_x10000(inp.latest_life_usd_x10000).replace(",", "")
-    let row = "${inp.timestamp},${inp.quota.cli_version},${g5},${gw},${inp.quota.gemini_5h_reset},${inp.quota.gemini_weekly_reset},${t5},${tw},${inp.quota.third_party_5h_reset},${inp.quota.third_party_weekly_reset},${inp.latest_calls},${inp.latest_life_tokens},,,,,,,${life_usd},,,,,,,,,,,,,,manual,,,,,,,,,\n"
+    let gem_usd = fmt_usd_x10000(inp.latest_life_gem_usd_x10000).replace(",", "")
+    let tp_usd = fmt_usd_x10000(inp.latest_life_tp_usd_x10000).replace(",", "")
+    let usd_5h = fmt_usd_x10000(inp.last_5h_usd_x10000).replace(",", "")
+    let usd_7d = fmt_usd_x10000(inp.last_7d_usd_x10000).replace(",", "")
+    let usd_30d = fmt_usd_x10000(inp.last_30d_usd_x10000).replace(",", "")
+    let hit_x10 = cache_hit_pct_x10(inp.latest_life_fresh, inp.latest_life_cache)
+    let th_x10 = pct_x10_ratio(inp.latest_life_thinking, inp.latest_life_out)
+    let hit_s = "${hit_x10 / 10}.${hit_x10 % 10}"
+    let th_s = "${th_x10 / 10}.${th_x10 % 10}"
+    let row = "${inp.timestamp},${inp.quota.cli_version},${g5},${gw},${inp.quota.gemini_5h_reset},${inp.quota.gemini_weekly_reset},${t5},${tw},${inp.quota.third_party_5h_reset},${inp.quota.third_party_weekly_reset},${inp.latest_calls},${inp.latest_life_tokens},${inp.latest_life_fresh},${inp.latest_life_cache},${hit_s},${inp.latest_life_out},${inp.latest_life_thinking},${th_s},${life_usd},${gem_usd},${tp_usd},${inp.last_5h_tokens},${usd_5h},${inp.last_7d_tokens},${usd_7d},,${inp.last_30d_tokens},${usd_30d},,,20b71ec4dd3abad5,complete,manual,,,,,,,,,\n"
     let out = inp.existing_csv.clone()
     if out.len() > 0 && !out.ends_with("\n") {
         out.push("\n")
@@ -665,11 +687,17 @@ fn format_plans_status(root: str) -> str needs { std.sys.Fs } {
 // Single entry point: agy_usage <repo_root> <stage_dir>
 // ---------------------------------------------------------------------------
 
-pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     let root = if args.len() >= 1 { args[0] } else { "." }
     let stage = if args.len() >= 2 { args[1] } else { root }
     let ts = current_timestamp_local()
+    let now_wall = std.sys.Clock.wall()
+    let now_sec = (now_wall.ns / 1000000000).to_u64()
+    let today_str = if ts.len() >= 10 { ts[0..10].clone() } else {
+        let dt = (try std.time.local(now_wall)).ok() ?? std.time.utc(now_wall)
+        std.time.format_date(dt.date)
+    }
 
     // 1. Read local CSVs (single source of truth via csv.blood)
     let hdata = read_required_file(FileSpec { path: "${root}/history.csv", label: "history.csv" })?
@@ -677,10 +705,53 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
     let cdata = read_required_file(FileSpec { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
 
     let hrows_initial = parse_history_table(hdata.view_of())
+    let drows_initial = parse_daily_table(ddata.view_of())
     let prev_quota = latest_quota_from_rows(hrows_initial)
     let hs_initial = summarize_history_rows(hrows_initial)
 
-    // 2. Live quota probe (graceful fallback to saved CSVs if offline)
+    // 2. Scan local Antigravity conversation DBs (metadata only, read-only)
+    let scan = scan_agy_conversations()
+    let ddata_final = ddata.clone()
+    if scan.ok && scan.calls.len() > 0 {
+        let merged_daily = merge_scan_into_daily_csv(drows_initial, scan, ts, today_str)
+        let wd_loc: Option<()> = try std.sys.write_text("${root}/daily_history.csv", merged_daily)
+        if wd_loc is .Some(_) {
+            ddata_final = std.bytes.of_str(merged_daily)
+        }
+    }
+
+    let drows_mid = parse_daily_table(ddata_final.view_of())
+    let ds_mid = summarize_daily_rows(drows_mid)
+    let win_mid = compute_chart_windows(drows_mid)
+
+    // Compute live 5h/7d/30d token & USD totals from scan when available
+    let live_calls = if ds_mid.calls_sum > hs_initial.latest_calls { ds_mid.calls_sum } else { hs_initial.latest_calls }
+    let live_tokens = if ds_mid.total_tokens > hs_initial.latest_life_tokens { ds_mid.total_tokens } else { hs_initial.latest_life_tokens }
+    let live_usd = if ds_mid.cost_x10000 > hs_initial.latest_life_usd_x10000 { ds_mid.cost_x10000 } else { hs_initial.latest_life_usd_x10000 }
+    let scan_fresh: u64 = 0
+    let scan_cache: u64 = 0
+    let scan_out: u64 = 0
+    let scan_think: u64 = 0
+    let scan_5h_tok: u64 = 0
+    let scan_5h_micro: u64 = 0
+    let cut_5h = if now_sec > 18000 { now_sec - 18000 } else { 0 }
+    let si: u64 = 0
+    while si < scan.calls.len() {
+        let c = scan.calls[si]
+        scan_fresh = scan_fresh + c.fresh_in
+        scan_cache = scan_cache + c.cache_read
+        scan_out = scan_out + c.out
+        scan_think = scan_think + c.thinking
+        if c.ts_sec >= cut_5h && c.ts_sec <= now_sec {
+            scan_5h_tok = scan_5h_tok + c.total
+            scan_5h_micro = scan_5h_micro + c.cost_micro
+        }
+        si = si + 1
+    }
+    let live_5h_tok = if scan.ok && scan.calls.len() > 0 { scan_5h_tok } else { hs_initial.latest_5h_tokens }
+    let live_5h_usd = if scan.ok && scan.calls.len() > 0 { micro_to_x10000(scan_5h_micro) } else { hs_initial.latest_5h_usd_x10000 }
+
+    // 3. Live quota probe (graceful fallback to saved CSVs if offline)
     let live_res = run_live_usage()
     let live_quota = if live_res.ok {
         parse_live_quota_json(live_res.stdout)
@@ -699,15 +770,29 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         let cli_ver = probe_agy_version()
         let live_snap = quota_from_live(live_quota, cli_ver)
         let h_str = std.bytes.to_str(hdata.view_of()) ?? ""
+        let totals_grew = live_calls > hs_initial.latest_calls || live_tokens > hs_initial.latest_life_tokens
         let app = append_dedup_history_row(HistoryRowInput {
             existing_csv: h_str,
             prev_quota: clone_quota_snapshot(prev_quota),
             existing_rows: hs_initial.rows,
             timestamp: ts.clone(),
             quota: clone_quota_snapshot(live_snap),
-            latest_calls: hs_initial.latest_calls,
-            latest_life_tokens: hs_initial.latest_life_tokens,
-            latest_life_usd_x10000: hs_initial.latest_life_usd_x10000,
+            latest_calls: live_calls,
+            latest_life_tokens: live_tokens,
+            latest_life_fresh: scan_fresh,
+            latest_life_cache: scan_cache,
+            latest_life_out: scan_out,
+            latest_life_thinking: scan_think,
+            latest_life_usd_x10000: live_usd,
+            latest_life_gem_usd_x10000: ds_mid.gemini_cost_x10000,
+            latest_life_tp_usd_x10000: ds_mid.third_party_cost_x10000,
+            last_5h_tokens: live_5h_tok,
+            last_5h_usd_x10000: live_5h_usd,
+            last_7d_tokens: 0,
+            last_7d_usd_x10000: win_mid.total_7d_x10000,
+            last_30d_tokens: 0,
+            last_30d_usd_x10000: win_mid.total_30d_x10000,
+            force_append: totals_grew,
         })
         if app.appended {
             let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
@@ -715,31 +800,30 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
                 fail_with("Failed to write updated history.csv at ${root}/history.csv.\n")?
                 return
             }
-            let updated_bytes = std.bytes.of_str(app.text)
-            hdata_final = updated_bytes
+            hdata_final = std.bytes.of_str(app.text)
             appended = true
         }
         active_quota = live_snap
         active_quota.timestamp_local = ts.clone()
     }
 
-    // 3. Run all behind-the-scenes math (single pass from csv.blood tables)
+    // 4. Run all behind-the-scenes math & Daybreak Insights analytics
     let hrows = parse_history_table(hdata_final.view_of())
-    let drows = parse_daily_table(ddata.view_of())
+    let drows = parse_daily_table(ddata_final.view_of())
     let crows = parse_cap_table(cdata.view_of())
 
     let hs = summarize_history_rows(hrows)
     let ds = summarize_daily_rows(drows)
-    let cs = summarize_cap_rows(crows)
-    let ins = compute_daily_insights_from_rows(drows)
+    let _cs = summarize_cap_rows(crows)
+    let ins_basic = compute_daily_insights_from_rows(drows)
     let bridge = compute_weekly_bridge_from_rows(drows)
-    let resets = detect_bonus_resets_from_rows(hrows, crows)
+    let _resets = detect_bonus_resets_from_rows(hrows, crows)
     let win = compute_chart_windows(drows)
     let chart_html = render_daily_bar_chart_from_rows(drows, 14)
-    let scan = scan_transcripts()
     let p_line = format_plans_status(root)
+    let bundle = build_agy_insights(scan, drows.view_of(), hrows.view_of(), crows.view_of(), now_sec, today_str)
 
-    // 4. Update private FINDINGS.md quick status (preserves notes below marker)
+    // 5. Update private FINDINGS.md quick status (preserves notes below marker)
     let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
     let f_res = regenerate_findings_md(FindingsInput {
         existing: existing_findings,
@@ -747,12 +831,12 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         live_ok,
         quota: clone_quota_snapshot(active_quota),
         rows: hs.rows,
-        latest_life_tokens: hs.latest_life_tokens,
-        latest_life_usd_x10000: hs.latest_life_usd_x10000,
-        overall_cache_hit_x10: ins.overall_cache_hit_x10,
+        latest_life_tokens: if bundle.lifetime.total_tokens > hs.latest_life_tokens { bundle.lifetime.total_tokens } else { hs.latest_life_tokens },
+        latest_life_usd_x10000: if bundle.lifetime.cost_x10000 > hs.latest_life_usd_x10000 { bundle.lifetime.cost_x10000 } else { hs.latest_life_usd_x10000 },
+        overall_cache_hit_x10: ins_basic.overall_cache_hit_x10,
         cache_saved_x10000: ds.cache_saved_x10000,
-        gemini_share_pct: ins.gemini_share_pct,
-        third_party_share_pct: ins.third_party_share_pct,
+        gemini_share_pct: ins_basic.gemini_share_pct,
+        third_party_share_pct: ins_basic.third_party_share_pct,
         prior_cost_x10000: bridge.prior_cost_x10000,
         recent_cost_x10000: bridge.recent_cost_x10000,
         delta_cost_neg: bridge.delta_cost_neg,
@@ -768,52 +852,12 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         return
     }
 
-    // 5. Build FULL mobile dashboard (ALL cards wired)
-    let updated_badge = if live_ok {
-        "live"
-    } else if active_quota.timestamp_local.len() >= 10 {
-        active_quota.timestamp_local[0..10].clone()
-    } else {
-        "saved"
-    }
-    let analytics = DashboardAnalytics {
-        has_live_quota: active_quota.has_any,
-        has_gem_5h: active_quota.has_gemini_5h,
-        has_gem_wk: active_quota.has_gemini_weekly,
-        has_tp_5h: active_quota.has_3p_5h,
-        has_tp_wk: active_quota.has_3p_weekly,
-        stamp: if active_quota.timestamp_local.len() >= 10 { active_quota.timestamp_local[0..10].clone() } else { "" },
-        week_chart: render_week_chart(drows),
-        updated_label: updated_badge,
-        gem_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_5h_x10000),
-        gem_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_weekly_x10000),
-        gem_5h_reset: fmt_reset_utc(active_quota.gemini_5h_reset),
-        gem_wk_reset: fmt_reset_utc(active_quota.gemini_weekly_reset),
-        tp_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.third_party_5h_x10000),
-        tp_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.third_party_weekly_x10000),
-        tp_5h_reset: fmt_reset_utc(active_quota.third_party_5h_reset),
-        tp_wk_reset: fmt_reset_utc(active_quota.third_party_weekly_reset),
-        resets,
-        bridge,
-        insights: ins,
-        daily_chart: chart_html,
-        chart_range_label: win.range_label,
-        chart_7d_x10000: win.total_7d_x10000,
-        chart_14d_x10000: win.total_14d_x10000,
-        chart_14d_avg_x10000: win.avg_14d_x10000,
-        chart_30d_x10000: win.total_30d_x10000,
-        latest_5h_tokens: hs.latest_5h_tokens,
-        latest_5h_usd_x10000: hs.latest_5h_usd_x10000,
-        usd_5h_p50_x10000: hs.usd_5h_p50_x10000,
-        usd_5h_p95_x10000: hs.usd_5h_p95_x10000,
-        usd_5h_peak_x10000: hs.usd_5h_peak_x10000,
-        model_breakdown_html: "",
-    }
-    let page = render_mobile_dashboard_full(hs, ds, cs, analytics)
+    // 6. Build Daybreak Insights mobile dashboard (10 destinations, zero JS, no remaining quota)
+    let page = render_insights_dashboard(hs, ds, bridge, win, chart_html, bundle)
 
-    // 6. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>
+    // 7. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>
     let h_out_str = std.bytes.to_str(hdata_final.view_of()) ?? ""
-    let d_out_str = std.bytes.to_str(ddata.view_of()) ?? ""
+    let d_out_str = std.bytes.to_str(ddata_final.view_of()) ?? ""
     let c_out_str = std.bytes.to_str(cdata.view_of()) ?? ""
 
     let sh = sanitize_public_csv_strict("history", h_out_str)
@@ -836,17 +880,17 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
     let wf2: Option<()> = try std.sys.write_text("${stage}/examples/FINDINGS.md", sf.content)
     if wf2 is .None { fail_with("Failed to write ${stage}/examples/FINDINGS.md.\n")?; return }
 
-    // 7. Short human summary
-    let bsign = if analytics.bridge.delta_cost_neg { "-" } else { "+" }
+    // 8. Short human summary
+    let bsign = if bridge.delta_cost_neg { "-" } else { "+" }
     let snap_msg = if live_ok { if appended { "live (saved new snapshot)" } else { "live (unchanged)" } } else { "offline (used saved CSV)" }
     std.sys.Stdio.write_out("Agy Publish\n")?
     std.sys.Stdio.write_out("  Quota   : ${snap_msg}\n")?
     if scan.ok {
-        std.sys.Stdio.write_out("  Chats   : ${fmt_commas(scan.pb_count)} .pb, ${fmt_commas(scan.db_count)} .db (metadata only)\n")?
+        std.sys.Stdio.write_out("  DB Scan : ${fmt_commas(scan.db_count)} .db -> ${fmt_commas(scan.calls.len())} calls, ${fmt_commas(scan.tools.len())} tools (metadata only)\n")?
     }
-    std.sys.Stdio.write_out("  Lifetime: ${fmt_commas(hs.latest_calls)} calls | ${fmt_compact_u64(hs.latest_life_tokens)} tokens | ${fmt_dollars_x10000(hs.latest_life_usd_x10000)}\n")?
-    std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(analytics.insights.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
-    std.sys.Stdio.write_out("  7d trend: ${fmt_dollars_x10000(analytics.bridge.prior_cost_x10000)} -> ${fmt_dollars_x10000(analytics.bridge.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(analytics.bridge.delta_cost_abs_x10000)})\n")?
+    std.sys.Stdio.write_out("  Lifetime: ${fmt_commas(ds.calls_sum)} calls | ${fmt_compact_u64(ds.total_tokens)} tokens | ${fmt_dollars_x10000(ds.cost_x10000)}\n")?
+    std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(ins_basic.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
+    std.sys.Stdio.write_out("  7d trend: ${fmt_dollars_x10000(bridge.prior_cost_x10000)} -> ${fmt_dollars_x10000(bridge.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(bridge.delta_cost_abs_x10000)})\n")?
     std.sys.Stdio.write_out("  Plans   : ${p_line}\n")?
     std.sys.Stdio.write_out("  Built   : index.html (${page.len()} bytes)\n")?
 }
@@ -890,8 +934,6 @@ test "analyze module summarizes daily, bridge, insights, and windows" {
     assert w.total_7d_x10000 == 140000
     assert w.total_14d_x10000 == 210000
     assert w.range_label == "Dec 1–8"
-    assert fmt_reset_utc("2026-12-27T02:51:49Z") == "Resets Dec 27, 02:51 UTC"
-    assert fmt_reset_utc("") == ""
 }
 
 test "plans validator accepts valid rows and rejects bad dates" {
@@ -926,13 +968,21 @@ test "append_dedup_history_row skips duplicates and appends new readings" {
     let first = append_dedup_history_row(HistoryRowInput {
         existing_csv: hdr, prev_quota: empty_quota_snapshot(), existing_rows: 0,
         timestamp: "2026-12-27 10:00:00", quota: clone_quota_snapshot(q),
-        latest_calls: 10, latest_life_tokens: 1000, latest_life_usd_x10000: 25000,
+        latest_calls: 10, latest_life_tokens: 1000, latest_life_fresh: 100, latest_life_cache: 800,
+        latest_life_out: 100, latest_life_thinking: 40, latest_life_usd_x10000: 25000,
+        latest_life_gem_usd_x10000: 25000, latest_life_tp_usd_x10000: 0,
+        last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1000, last_7d_usd_x10000: 25000,
+        last_30d_tokens: 1000, last_30d_usd_x10000: 25000, force_append: false,
     })
     assert first.appended
     let second = append_dedup_history_row(HistoryRowInput {
         existing_csv: first.text.clone(), prev_quota: clone_quota_snapshot(q), existing_rows: 1,
         timestamp: "2026-12-27 10:05:00", quota: clone_quota_snapshot(q),
-        latest_calls: 10, latest_life_tokens: 1000, latest_life_usd_x10000: 25000,
+        latest_calls: 10, latest_life_tokens: 1000, latest_life_fresh: 100, latest_life_cache: 800,
+        latest_life_out: 100, latest_life_thinking: 40, latest_life_usd_x10000: 25000,
+        latest_life_gem_usd_x10000: 25000, latest_life_tp_usd_x10000: 0,
+        last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1000, last_7d_usd_x10000: 25000,
+        last_30d_tokens: 1000, last_30d_usd_x10000: 25000, force_append: false,
     })
     assert !second.appended
 }

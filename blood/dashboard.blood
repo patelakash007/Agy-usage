@@ -1,6 +1,8 @@
 namespace agy_usage
 
-// Safe HTML escaping + mobile dashboard cards (light & dark mode).
+// Zero-JS Daybreak Insights mobile HTML dashboard renderer (light & dark mode).
+// 10 destinations reachable via 5 thumb-friendly bottom nav tabs + More hub.
+// Displays NO current remaining-quota balance/rings anywhere.
 
 pub struct CardArgs {
     pub title: str
@@ -12,6 +14,13 @@ pub struct CardArgs {
 pub struct FigPair {
     pub value: str
     pub label: str
+}
+
+pub struct StackSeg {
+    pub label: str
+    pub value: str
+    pub pct_x10: u64
+    pub color: str
 }
 
 pub fn html_escape(text: str) -> str {
@@ -37,6 +46,40 @@ pub fn html_escape(text: str) -> str {
     out
 }
 
+pub fn fmt_compact_u64(v: u64) -> str {
+    if v < 1000 { return "${v}" }
+    if v < 1000000 {
+        let tenths = (v + 50) / 100
+        if tenths >= 10000 { return "1.0M" }
+        return "${tenths / 10}.${tenths % 10}K"
+    }
+    if v < 1000000000 {
+        let tenths = (v + 50000) / 100000
+        if tenths >= 10000 { return "1.0B" }
+        return "${tenths / 10}.${tenths % 10}M"
+    }
+    let tenths = (v + 50000000) / 100000000
+    "${tenths / 10}.${tenths % 10}B"
+}
+
+fn fmt_ms_human(ms: u64) -> str {
+    if ms == 0 { return "n/a" }
+    if ms < 1000 { "${ms} ms" }
+    else {
+        let tenths = (ms + 50) / 100
+        "${tenths / 10}.${tenths % 10}s"
+    }
+}
+
+fn fmt_tps_x10(v: u64) -> str {
+    if v == 0 { return "n/a" }
+    "${v / 10}.${v % 10} tok/s"
+}
+
+fn fmt_x10_plain(v: u64) -> str {
+    "${v / 10}.${v % 10}"
+}
+
 pub fn view_note(text: str) -> str {
     "<p class=\"kpi-sub\">${html_escape(text)}</p>"
 }
@@ -49,6 +92,10 @@ pub fn view_figures3(f1: FigPair, f2: FigPair, f3: FigPair) -> str {
     "<div class=\"figures\">${view_figure(f1)}${view_figure(f2)}${view_figure(f3)}</div>"
 }
 
+pub fn view_figures2(f1: FigPair, f2: FigPair) -> str {
+    "<div class=\"figures figures-2\">${view_figure(f1)}${view_figure(f2)}</div>"
+}
+
 pub fn view_line(label: str, value: str) -> str {
     "<div class=\"reading\"><span>${html_escape(label)}</span><b>${html_escape(value)}</b></div>"
 }
@@ -58,200 +105,38 @@ pub fn view_bar(label: str, value_text: str, pct: u64, color: str) -> str {
     "<div class=\"bar-row\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>${html_escape(value_text)}</b></div><div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:${w}%;background:${html_escape(color)}\"></div></div></div>"
 }
 
-pub fn view_card(args: CardArgs) -> str {
-    let tag = if args.badge.len() > 0 {
-        "<span class=\"pill pill-${html_escape(args.tone)}\">${html_escape(args.badge)}</span>"
-    } else {
-        ""
-    }
-    "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(args.title)}</h3>${tag}</div>${args.contents}</div>"
-}
-
-pub struct QuotaBarArgs {
-    pub label: str
-    pub value_text: str
-    pub reset_text: str
-    pub pct: u64
-    pub color: str
-}
-
-pub struct DashboardAnalytics {
-    pub has_live_quota: bool
-    pub has_gem_5h: bool
-    pub has_gem_wk: bool
-    pub has_tp_5h: bool
-    pub has_tp_wk: bool
-    pub stamp: str
-    pub week_chart: str
-    pub updated_label: str
-    pub gem_5h_rem_x10: u64
-    pub gem_wk_rem_x10: u64
-    pub gem_5h_reset: str
-    pub gem_wk_reset: str
-    pub tp_5h_rem_x10: u64
-    pub tp_wk_rem_x10: u64
-    pub tp_5h_reset: str
-    pub tp_wk_reset: str
-    pub resets: ResetSummary
-    pub bridge: PeriodBridge
-    pub insights: DailyInsights
-    pub daily_chart: str
-    pub chart_range_label: str
-    pub chart_7d_x10000: u64
-    pub chart_14d_x10000: u64
-    pub chart_14d_avg_x10000: u64
-    pub chart_30d_x10000: u64
-    pub latest_5h_tokens: u64
-    pub latest_5h_usd_x10000: u64
-    pub usd_5h_p50_x10000: u64
-    pub usd_5h_p95_x10000: u64
-    pub usd_5h_peak_x10000: u64
-    pub model_breakdown_html: str
-}
-
-pub fn fmt_compact_u64(v: u64) -> str {
-    if v < 1000 {
-        return "${v}"
-    }
-    if v < 1000000 {
-        let tenths = (v + 50) / 100
-        if tenths >= 10000 {
-            return "1.0M"
-        }
-        let whole = tenths / 10
-        let frac = tenths % 10
-        return "${whole}.${frac}K"
-    }
-    if v < 1000000000 {
-        let tenths = (v + 50000) / 100000
-        if tenths >= 10000 {
-            return "1.0B"
-        }
-        let whole = tenths / 10
-        let frac = tenths % 10
-        return "${whole}.${frac}M"
-    }
-    let tenths = (v + 50000000) / 100000000
-    let whole = tenths / 10
-    let frac = tenths % 10
-    "${whole}.${frac}B"
-}
-
-fn pct_bar_from_x10(v_x10: u64) -> u64 {
-    let p = (v_x10 + 5) / 10
-    if p > 100 { 100 } else { p }
-}
-
-fn quota_tone_color(v_x10: u64, healthy_color: str) -> str {
-    if v_x10 < 200 { "#dc2626" }
-    else if v_x10 < 500 { "#d97706" }
-    else { healthy_color.clone() }
-}
-
-pub fn view_quota_bar(q: QuotaBarArgs) -> str {
-    let w = if q.pct > 100 { 100 } else { q.pct }
-    let sub = if q.reset_text.len() > 0 {
-        "<div class=\"bar-sub\">${html_escape(q.reset_text)}</div>"
-    } else {
-        ""
-    }
-    "<div class=\"bar-row\"><div class=\"bar-head\"><span>${html_escape(q.label)}</span><b>${html_escape(q.value_text)}</b></div><div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:${w}%;background:${html_escape(q.color)}\"></div></div>${sub}</div>"
-}
-
 pub fn view_zero_bar(label: str) -> str {
     "<div class=\"bar-row bar-zero\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>$0.00</b></div></div>"
 }
 
-pub fn view_empty_state() -> str {
-    "<div class=\"card empty-banner\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your first usage snapshot and populate this dashboard.</p><p>Your quota bars, daily chart, 7-day trend, and cache savings will appear here automatically.</p></div>"
+pub fn view_card(args: CardArgs) -> str {
+    let tag = if args.badge.len() > 0 {
+        "<span class=\"pill pill-${html_escape(args.tone)}\">${html_escape(args.badge)}</span>"
+    } else { "" }
+    "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(args.title)}</h3>${tag}</div>${args.contents}</div>"
 }
 
-fn dashboard_css() -> str {
-    let css = ""
-    css.push("*{box-sizing:border-box}")
-    css.push("body{margin:0;font:15px/1.45 Roboto,system-ui,sans-serif;background:#f4e8e0}")
-    css.push("input{position:absolute;width:1px;height:1px;opacity:0}")
-    css.push(".page{--ink:#392034;--soft:#874329;--bg:#fff6ec;--paper:#fff;--track:#fff0e3;--iris:#f1eaff;--mint:#daf6ea;--leaf:#165f47;--plum:#624193;--edge:#f4e5dc;--peach:#ff743d;--purple:#8759dc;--nav:#fff;color:var(--ink);background:var(--bg);max-width:560px;margin:auto;min-height:100vh;overflow-wrap:anywhere}")
-    css.push("#theme-flip:checked~.page{--ink:#fff2f1;--soft:#f4bc9a;--bg:#1d1724;--paper:#302438;--track:#4d3232;--iris:#47335d;--mint:#163f38;--leaf:#93e9bc;--plum:#dabfff;--edge:#503c50;--peach:#ff996c;--purple:#b595ff;--nav:#251a2c}")
-    css.push("header{height:74px;padding:10px 18px;display:flex;align-items:center;gap:10px}")
-    css.push("h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:-.7px}h2{font-size:28px;letter-spacing:-1px}h3{font-size:19px;letter-spacing:-.45px;line-height:1.25}")
-    css.push(".logo{background:currentColor;padding:5px;width:32px;height:32px;border-radius:10px}.logo path{stroke:var(--paper)}")
-    css.push(".stamp{margin-left:auto;font-size:13px;font-weight:600;color:var(--soft)}")
-    css.push("label{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}")
-    css.push("header label{min-width:42px;display:grid;place-items:center;height:44px;font-size:13px;font-weight:700}")
-    css.push(".theme svg{height:21px;width:21px}")
-    css.push(".all{border-radius:20px;background:#ffffff69}")
-    css.push("#tab-all:checked~.page .all{background:var(--ink);color:var(--paper)}")
-    css.push("#theme-flip:checked~.page .all{background:#513c51;color:var(--ink)}")
-    css.push("#theme-flip:focus-visible~.page .theme,#tab-all:focus-visible~.page .all,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
-    css.push(".sky{display:none;height:298px;position:relative;isolation:isolate;color:#392034}")
-    css.push(".sky>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%}")
-    css.push(".sky header{color:#392034}.sky .logo path{stroke:#fff6ec}.sky .stamp{color:#874329}")
-    css.push("#theme-flip:checked~.page .sky>svg{filter:brightness(.56) saturate(.95) hue-rotate(320deg)}")
-    css.push("#theme-flip:checked~.page .sky,#theme-flip:checked~.page .sky header,#theme-flip:checked~.page .sky .stamp{color:#fff}")
-    css.push("#theme-flip:checked~.page .sky .logo path{stroke:#382038}")
-    css.push(".total{padding:6px 20px 0;font-size:15px;font-weight:650}.total strong{display:block;font-size:clamp(32px,10vw,44px);line-height:1.28;letter-spacing:-1.6px;font-weight:850;margin:4px 0 9px}")
-    css.push(".total .long{font-size:clamp(24px,7.5vw,34px);line-height:1.7}")
-    css.push(".delta{display:inline-block;border-radius:20px;background:#fff3d9;color:#71361c;padding:6px 14px;font-size:13px;font-weight:700}")
-    css.push("main{position:relative;padding:0 16px calc(100px + env(safe-area-inset-bottom))}")
-    css.push(".card{border-radius:23px;padding:18px;background:var(--paper);margin-bottom:14px}")
-    css.push(".card[data-tab],.heading{display:none}")
-    css.push("#tab-home:checked~.page .sky,#tab-all:checked~.page .sky,#tab-all:checked~.page .card[data-tab]{display:block}")
-    css.push("#tab-home:checked~.page .compact,#tab-all:checked~.page .compact{display:none}")
-    css.push("#tab-home:checked~.page main,#tab-all:checked~.page main{margin-top:-41px}")
-    css.push(".heading{margin:0 2px 16px}")
-    css.push(".row-between,.bar-head,.reading{display:flex;justify-content:space-between;align-items:center;gap:8px}")
-    css.push(".row-between{margin-bottom:16px}.pill{border-radius:15px;padding:5px 10px;color:var(--plum);background:var(--iris);font-weight:700;font-size:12px;text-align:center}")
-    css.push(".pill-green{color:var(--leaf);background:var(--mint)}.pill-amber,.insight-note{background:var(--track);color:var(--soft)}")
-    css.push(".rings,.week{display:flex;justify-content:space-around;gap:10px}")
-    css.push(".gauge{flex:1;text-align:center;min-width:0}.gauge>div{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left;margin:6px 0 10px}")
-    css.push(".gauge b{font-size:14px}.gauge small{display:block;color:var(--soft);font-size:12px;font-weight:550}")
-    css.push(".orbit{width:74px;height:74px;border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--peach) var(--amount),var(--track) 0)}")
-    css.push(".gauge+.gauge .orbit{background:conic-gradient(var(--purple) var(--amount),var(--iris) 0)}")
-    css.push(".orbit strong{border-radius:50%;background:var(--paper);display:grid;place-items:center;width:58px;height:58px;font-size:16px;letter-spacing:-.5px}")
-    css.push(".caption,.week small{font-size:13px;font-weight:600;color:var(--soft)}")
-    css.push(".week{padding:10px 0 0;gap:6px}.day{flex:1;min-width:0;text-align:center}.column{width:80%;max-width:36px;border-radius:10px;height:128px;background:var(--track);margin:0 auto 7px;display:flex;align-items:end}")
-    css.push(".column i{width:100%;background:#ff9d69;border-radius:9px}.day:nth-child(even) i{background:#ffbd79}.day:nth-child(3n) i{background:#a787ec}.day.peak i{background:var(--peach)}")
-    css.push(".insight-note{text-align:center;padding:9px 5px;border-radius:18px;font-size:14px;font-weight:650;margin-top:17px}")
-    css.push(".figures,.window-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}")
-    css.push(".figure,.window-chip{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:12px 2px;border-radius:14px;background:var(--track);color:var(--soft);font-size:12px;gap:3px;font-weight:550}")
-    css.push(".figure:nth-child(2),.window-chip:nth-child(2){background:var(--iris);color:var(--plum)}.figure:nth-child(3),.window-chip:nth-child(3){background:var(--mint);color:var(--leaf)}")
-    css.push(".figure b,.window-chip b{font-size:clamp(14px,4vw,17px);letter-spacing:-.5px;color:var(--ink)}")
-    css.push(".reading,.bar-head{font-size:14px}.reading{padding:10px 0}.reading+.reading{border-top:1px solid var(--edge)}.reading b,.bar-head b{text-align:right}")
-    css.push(".reading span,.bar-sub,.kpi-sub{color:var(--soft)}")
-    css.push(".bar-track{height:10px;background:var(--track);border-radius:12px;overflow:hidden;margin-top:6px}.bar-fill{height:100%;border-radius:12px}")
-    css.push(".bar-row{margin:16px 0}.bar-zero{border-bottom:2px dotted var(--edge);padding-bottom:7px}.bar-sub,.kpi-sub{font-size:13px;margin-top:7px}")
-    css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--nav);border-top:1px solid var(--edge);padding:5px 9px calc(5px + env(safe-area-inset-bottom))}")
-    css.push("nav label{flex:1;text-align:center;font-size:12px;font-weight:650;color:var(--soft);padding:7px 0;border-radius:18px}nav svg{display:block;margin:0 auto 4px;width:22px;height:22px}")
-    css.push("@media(max-width:370px){main{padding-left:12px;padding-right:12px}.card{padding:16px 14px}header{gap:6px;padding:10px 14px}.gauge>div{gap:6px}.gauge b{font-size:13px}.rings{gap:5px}.figure b{font-size:14px}}")
-    css.push("@media(max-width:340px){.gauge>div{flex-direction:column;text-align:center}.stamp{font-size:11px}.figures,.window-strip{grid-template-columns:1fr}.figure,.window-chip{flex-direction:row;gap:8px}.total strong{font-size:28px}}")
-    css.push("[data-tab=daily] .bar-row:nth-child(3n) .bar-fill,[data-tab=models] .bar-row:nth-child(even) .bar-fill{background:var(--peach)!important}")
-    css.push(".compare .bar-row{margin:13px 0}.compare .bar-row:first-child .bar-fill{background:var(--peach)!important}.compare .bar-row:last-child .bar-fill{background:var(--purple)!important}")
-    css.push(".compare{margin-bottom:15px}.compare .bar-track{height:15px}")
-    css.push(".gauge>small{font-size:12px;letter-spacing:-.15px}")
-    css.push("@media(prefers-reduced-motion:no-preference){.bar-fill,.column i{animation:rise .32s ease-out;transform-origin:bottom}.bar-fill{transform-origin:left;animation-name:grow}@keyframes rise{from{transform:scaleY(0)}}@keyframes grow{from{transform:scaleX(0)}}}")
-    css.push("#tab-home:checked~.page [data-tab=\"home\"]{display:block}")
-    css.push("#tab-home:checked~.page nav [for=tab-home]{color:var(--soft);background:var(--track)}")
-    css.push("#tab-quota:checked~.page [data-tab=\"quota\"]{display:block}")
-    css.push("#tab-quota:checked~.page nav [for=tab-quota]{color:var(--soft);background:var(--track)}")
-    css.push("#tab-daily:checked~.page [data-tab=\"daily\"]{display:block}")
-    css.push("#tab-daily:checked~.page nav [for=tab-daily]{color:var(--soft);background:var(--track)}")
-    css.push("#tab-models:checked~.page [data-tab=\"models\"]{display:block}")
-    css.push("#tab-models:checked~.page nav [for=tab-models]{color:var(--soft);background:var(--track)}")
-    css.push("#tab-trend:checked~.page [data-tab=\"trend\"]{display:block}")
-    css.push("#tab-trend:checked~.page nav [for=tab-trend]{color:var(--soft);background:var(--track)}")
-    css
+fn tag_card(card_html: str, tab: str) -> str {
+    card_html.replace("<div class=\"card insight\">", "<div class=\"card insight\" data-tab=\"${tab}\">")
 }
 
-fn quota_ring(label: str, pct: u64, value: str, reset: str) -> str {
-    let width = if pct > 100 { 100 } else { pct }
-    let detail = if value == "—" { "unavailable" } else { "left" }
-    let time = reset.replace("Resets ", "Reset · ")
-    "<div class=\"gauge\"><div><span class=\"orbit\" style=\"--amount:${width}%\"><strong>${html_escape(value)}</strong></span><b>${html_escape(label)}<small>${detail}</small></b></div><small>${html_escape(time)}</small></div>"
-}
-
-fn quota_overview(source: str, rings: str) -> str {
-    "<div class=\"card\" data-tab=\"home\"><div class=\"row-between\"><h3>Quota left</h3><span class=\"caption\">${html_escape(source)}</span></div><div class=\"rings\">${rings}</div></div>"
+fn view_stack(segs: [StackSeg]) -> str {
+    let bar = "<div class=\"stack-bar\">"
+    let leg = "<div class=\"stack-leg\">"
+    let i: u64 = 0
+    while i < segs.len() {
+        let s = segs[i]
+        let w = (s.pct_x10 + 5) / 10
+        if s.pct_x10 > 0 {
+            let ww = if w == 0 { 1 } else if w > 100 { 100 } else { w }
+            bar.push("<i style=\"width:${ww}%;background:${html_escape(s.color)}\"></i>")
+        }
+        leg.push("<div class=\"leg-row\"><span class=\"dot\" style=\"background:${html_escape(s.color)}\"></span><span class=\"leg-name\">${html_escape(s.label)}</span><b>${html_escape(s.value)} · ${fmt_pct_x10(s.pct_x10)}</b></div>")
+        i = i + 1
+    }
+    bar.push("</div>")
+    leg.push("</div>")
+    "${bar}${leg}"
 }
 
 fn day_label(day: str) -> str {
@@ -259,326 +144,789 @@ fn day_label(day: str) -> str {
     "${month_short(day[5..7].clone())} ${strip_leading_zero(day[8..10].clone())}"
 }
 
-fn day_column(day: str, amount: str, pct: u64, peak: bool) -> str {
-    let label = if day.len() == 10 { day[8..10].clone() } else { "—" }
-    let tone = if peak { " peak" } else { "" }
-    let desc = html_escape("${day_label(day)} · ${amount}")
-    "<div class=\"day${tone}\" role=\"img\" aria-label=\"${desc}\" title=\"${desc}\"><div class=\"column\"><i style=\"height:${pct}%\"></i></div><small>${html_escape(label)}</small></div>"
+fn period_range(s: PeriodSlice) -> str {
+    if s.start_day.len() == 10 && s.end_day.len() == 10 {
+        "${day_label(s.start_day)} – ${day_label(s.end_day)}"
+    } else {
+        s.label.clone()
+    }
 }
 
-struct WeekCard {
-    first: str
-    last: str
-    bars: str
-    note: str
+fn pct_delta_badge(cur: u64, prev: u64) -> str {
+    if prev == 0 {
+        if cur > 0 { return "New activity" }
+        return "No activity"
+    }
+    let neg = cur < prev
+    let diff = if neg { prev - cur } else { cur - prev }
+    let pct = pct_x10_ratio(diff, prev)
+    if pct == 0 { return "Steady vs prior 7d" }
+    let sign = if neg { "−" } else { "+" }
+    "${sign}${fmt_pct_x10(pct)} vs prior 7d"
 }
 
-fn week_card(data: WeekCard) -> str {
-    let first = data.first
-    let last = data.last
-    let bars = data.bars
-    let note = data.note
-    let dates = if first == last { day_label(first) } else { "${day_label(first)} – ${day_label(last)}" }
-    "<div class=\"card\" data-tab=\"home\"><div class=\"row-between\"><h3>Daily API value</h3><span class=\"caption\">${html_escape(dates)}</span></div><div class=\"week\">${bars}</div><p class=\"insight-note\">${html_escape(note)}</p></div>"
+fn dashboard_css() -> str {
+    let css = ""
+    css.push("*{box-sizing:border-box}")
+    css.push("body{margin:0;font:15px/1.45 Roboto,system-ui,sans-serif;background:#f4e8e0}")
+    css.push("input{position:absolute;width:1px;height:1px;opacity:0}")
+    css.push(".page{--ink:#392034;--soft:#874329;--bg:#fff6ec;--paper:#fff;--track:#fff0e3;--iris:#f1eaff;--mint:#daf6ea;--leaf:#165f47;--plum:#624193;--edge:#f4e5dc;--peach:#ff743d;--purple:#8759dc;--teal:#0d9488;--amber:#d97706;--nav:#fff;color:var(--ink);background:var(--bg);max-width:560px;margin:auto;min-height:100vh;overflow-wrap:anywhere}")
+    css.push("#theme-flip:checked~.page{--ink:#fff2f1;--soft:#f4bc9a;--bg:#1d1724;--paper:#302438;--track:#4d3232;--iris:#47335d;--mint:#163f38;--leaf:#93e9bc;--plum:#dabfff;--edge:#503c50;--peach:#ff996c;--purple:#b595ff;--teal:#2dd4bf;--amber:#fbbf24;--nav:#251a2c}")
+    css.push("header{height:70px;padding:10px 18px;display:flex;align-items:center;gap:10px}")
+    css.push("h1,h2,h3,h4,p{margin:0}h1{font-size:21px;letter-spacing:-.7px}h2{font-size:26px;letter-spacing:-.8px}h3{font-size:18px;letter-spacing:-.4px;line-height:1.25}")
+    css.push(".logo{background:currentColor;padding:5px;width:32px;height:32px;border-radius:10px;flex:none}.logo path{stroke:var(--paper)}")
+    css.push(".stamp{margin-left:auto;font-size:13px;font-weight:600;color:var(--soft)}")
+    css.push("label{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}")
+    css.push("header label{min-width:44px;display:grid;place-items:center;height:44px;font-size:13px;font-weight:700}")
+    css.push(".theme svg{height:21px;width:21px}")
+    css.push(".all{border-radius:20px;background:#ffffff69;padding:0 12px}")
+    css.push("#tab-all:checked~.page .all{background:var(--ink);color:var(--paper)}")
+    css.push("#theme-flip:checked~.page .all{background:#513c51;color:var(--ink)}")
+    css.push("#theme-flip:focus-visible~.page .theme,#tab-all:focus-visible~.page .all,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
+    css.push(".sky{display:none;height:292px;position:relative;isolation:isolate;color:#392034}")
+    css.push(".sky>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%}")
+    css.push(".sky header{color:#392034}.sky .logo path{stroke:#fff6ec}.sky .stamp{color:#874329}")
+    css.push("#theme-flip:checked~.page .sky>svg{filter:brightness(.56) saturate(.95) hue-rotate(320deg)}")
+    css.push("#theme-flip:checked~.page .sky,#theme-flip:checked~.page .sky header,#theme-flip:checked~.page .sky .stamp{color:#fff}")
+    css.push("#theme-flip:checked~.page .sky .logo path{stroke:#382038}")
+    css.push(".total{padding:4px 20px 0;font-size:14px;font-weight:650}.total strong{display:block;font-size:clamp(32px,10vw,44px);line-height:1.2;letter-spacing:-1.5px;font-weight:850;margin:4px 0 8px}")
+    css.push(".total .long{font-size:clamp(24px,7.5vw,34px);line-height:1.5}")
+    css.push(".delta{display:inline-block;border-radius:20px;background:#fff3d9;color:#71361c;padding:6px 14px;font-size:13px;font-weight:700}")
+    css.push("main{position:relative;padding:0 16px calc(104px + env(safe-area-inset-bottom))}")
+    css.push(".card{border-radius:22px;padding:18px;background:var(--paper);margin-bottom:14px}")
+    css.push(".card[data-tab],.rate-grid[data-tab],.heading,.back-bar{display:none}")
+    css.push("#tab-overview:checked~.page .sky,#tab-all:checked~.page .sky,#tab-all:checked~.page .card[data-tab]{display:block}")
+    css.push("#tab-overview:checked~.page .rate-grid[data-tab=\"overview\"],#tab-all:checked~.page .rate-grid[data-tab=\"overview\"]{display:grid}")
+    css.push("#tab-all:checked~.page .card[data-tab=\"more\"]{display:none}")
+    css.push("#tab-overview:checked~.page .compact,#tab-all:checked~.page .compact{display:none}")
+    css.push("#tab-overview:checked~.page main,#tab-all:checked~.page main{margin-top:-42px}")
+    css.push(".heading{margin:0 2px 14px}")
+    css.push(".back-bar{margin:0 0 12px}.back-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:18px;background:var(--track);color:var(--soft);font-size:13px;font-weight:700;min-height:44px}")
+    css.push(".row-between,.bar-head,.reading{display:flex;justify-content:space-between;align-items:center;gap:8px}")
+    css.push(".row-between{margin-bottom:14px}.pill{border-radius:14px;padding:4px 10px;color:var(--plum);background:var(--iris);font-weight:700;font-size:12px;text-align:center;flex-shrink:0}")
+    css.push(".pill-green{color:var(--leaf);background:var(--mint)}.pill-amber{background:var(--track);color:var(--soft)}")
+    css.push(".figures,.window-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}")
+    css.push(".figures-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}")
+    css.push(".figure,.window-chip{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:12px 4px;border-radius:14px;background:var(--track);color:var(--soft);font-size:12px;gap:3px;font-weight:550}")
+    css.push(".figure:nth-child(2),.window-chip:nth-child(2){background:var(--iris);color:var(--plum)}.figure:nth-child(3),.window-chip:nth-child(3){background:var(--mint);color:var(--leaf)}")
+    css.push(".figure b,.window-chip b{font-size:clamp(14px,4vw,18px);letter-spacing:-.5px;color:var(--ink)}")
+    css.push(".rate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}")
+    css.push(".rate-tile{border-radius:20px;padding:16px 14px;background:var(--mint);color:var(--leaf);display:block}")
+    css.push(".rate-tile.alt{background:var(--iris);color:var(--plum)}")
+    css.push(".rate-tile b{display:block;font-size:26px;letter-spacing:-1px;color:var(--ink);margin:4px 0 2px}")
+    css.push(".rate-tile small{font-size:12px;font-weight:600;opacity:.9}")
+    css.push(".stack-bar{display:flex;height:16px;border-radius:10px;overflow:hidden;background:var(--track);gap:2px;margin:8px 0 12px}.stack-bar i{display:block;height:100%}")
+    css.push(".stack-leg{display:grid;gap:7px}.leg-row{display:flex;align-items:center;gap:8px;font-size:13px}.dot{width:10px;height:10px;border-radius:50%;flex:none}.leg-name{color:var(--soft);flex:1}")
+    css.push(".reading,.bar-head{font-size:14px}.reading{padding:9px 0}.reading+.reading{border-top:1px solid var(--edge)}.reading b,.bar-head b{text-align:right;flex-shrink:0}.bar-head b{white-space:nowrap}")
+    css.push(".reading span,.kpi-sub{color:var(--soft)}")
+    css.push(".bar-track{height:10px;background:var(--track);border-radius:12px;overflow:hidden;margin-top:5px}.bar-fill{height:100%;border-radius:12px}")
+    css.push(".bar-row{margin:12px 0}.bar-zero{border-bottom:2px dotted var(--edge);padding-bottom:6px}.kpi-sub{font-size:13px;margin-top:8px}")
+    css.push(".cmp-group{margin:14px 0;padding-top:10px;border-top:1px solid var(--edge)}.cmp-group:first-child{margin-top:0;padding-top:0;border-top:0}")
+    css.push(".cmp-title{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--soft);margin-bottom:8px}")
+    css.push(".m-tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;margin-right:10px;margin-bottom:6px}")
+    css.push(".bullet{padding:8px 12px;border-radius:14px;background:var(--track);font-size:13px;margin:8px 0;line-height:1.4}")
+    css.push(".more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}")
+    css.push(".more-tile{display:flex;flex-direction:column;gap:4px;padding:16px 14px;border-radius:18px;background:var(--track);color:var(--ink);min-height:82px;justify-content:center}")
+    css.push(".more-tile:nth-child(2n){background:var(--iris)}.more-tile:nth-child(3n){background:var(--mint)}")
+    css.push(".more-tile b{font-size:15px}.more-tile small{font-size:12px;color:var(--soft);font-weight:600}")
+    css.push(".heat-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:10px 0}")
+    css.push(".hcell{border-radius:8px;padding:7px 2px;text-align:center;font-size:11px;font-weight:700;background:var(--track);color:var(--soft)}")
+    css.push(".h1{background:#ffd7bf;color:#6c2d14}.h2{background:#ffaa7c;color:#4a1b0a}.h3{background:#ff743d;color:#fff}.h4{background:#8759dc;color:#fff}")
+    css.push("#theme-flip:checked~.page .h1{background:#4f352e;color:#ffd2b8}#theme-flip:checked~.page .h2{background:#7d4430;color:#ffe5d6}")
+    css.push("details{border-top:1px solid var(--edge);padding:10px 0}details:first-of-type{border-top:0}summary{cursor:pointer;font-weight:700;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;list-style:none}summary::-webkit-details-marker{display:none}")
+    css.push(".sub-row{padding:6px 0 2px 10px;border-left:2px solid var(--edge);margin-top:6px}")
+    css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--nav);border-top:1px solid var(--edge);padding:5px 8px calc(5px + env(safe-area-inset-bottom))}")
+    css.push("nav label{flex:1;text-align:center;font-size:12px;font-weight:650;color:var(--soft);padding:6px 0;border-radius:16px;min-height:48px}nav svg{display:block;margin:0 auto 3px;width:21px;height:21px}")
+    css.push("@media(max-width:370px){main{padding-left:12px;padding-right:12px}.card{padding:15px 13px}header{gap:6px;padding:10px 14px}.figure b{font-size:14px}}")
+    css.push("@media(prefers-reduced-motion:no-preference){.bar-fill{animation:grow .3s ease-out;transform-origin:left}@keyframes grow{from{transform:scaleX(0)}}}")
+
+    // Pure-CSS tab routing for all 10 destinations + More hub
+    let tabs = ["overview", "value", "compare", "weeks", "more", "models", "changes", "daily", "cache", "speed", "capacity"]
+    let ti: u64 = 0
+    while ti < tabs.len() {
+        let t = tabs[ti]
+        css.push("#tab-${t}:checked~.page .card[data-tab=\"${t}\"],#tab-${t}:checked~.page .heading[data-tab=\"${t}\"]{display:block}")
+        ti = ti + 1
+    }
+    let nav_tabs = ["overview", "value", "compare", "weeks", "more"]
+    let ni: u64 = 0
+    while ni < nav_tabs.len() {
+        let t = nav_tabs[ni]
+        css.push("#tab-${t}:checked~.page nav [for=tab-${t}]{color:var(--soft);background:var(--track)}")
+        ni = ni + 1
+    }
+    let sub_tabs = ["models", "changes", "daily", "cache", "speed", "capacity"]
+    let si: u64 = 0
+    while si < sub_tabs.len() {
+        let t = sub_tabs[si]
+        css.push("#tab-${t}:checked~.page nav [for=tab-more]{color:var(--soft);background:var(--track)}")
+        css.push("#tab-${t}:checked~.page .back-bar{display:block}")
+        si = si + 1
+    }
+    css
 }
 
-struct DaybreakHeader {
-    value: str
+struct ShellHeader {
+    tokens_headline: str
+    sub_label: str
     change: str
     stamp: str
 }
 
-fn dashboard_shell(body_html: str, summary: DaybreakHeader) -> str {
-    let value = summary.value
-    let change = summary.change
-    let stamp = summary.stamp
+fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
     let css = dashboard_css()
-    let amount_class = if value.len() > 8 { "long" } else { "normal" }
-    let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18Q7 17 10 6Q12 1 14 6Q17 17 21 18M8 13Q12 10 16 13\" fill=\"none\" stroke-width=\"2.1\" stroke-linecap=\"round\"/></svg><h1>Agy</h1><span class=\"stamp\">${html_escape(stamp)}</span><label class=\"all\" for=\"tab-all\">All</label><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M12 3a9 9 0 0 0 0 18Z\"/></svg></label>"
-    let art = "<svg aria-hidden=\"true\" preserveAspectRatio=\"none\" viewBox=\"0 0 390 296\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"sk\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#ffedcf\"/><stop offset=\"100%\" stop-color=\"#ffa872\"/></linearGradient></defs><rect x=\"0\" y=\"0\" width=\"390\" height=\"296\" rx=\"0\" fill=\"url(#sk)\"/><circle cx=\"304\" cy=\"159\" r=\"53\" fill=\"#fff9be\" stroke=\"none\" stroke-width=\"1\"/><path d=\"M244.0 159.0L231.0 159.0\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M245.15 147.29L232.4 144.76\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M248.57 136.04L236.56 131.06\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M254.11 125.67L243.3 118.44\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M261.57 116.57L252.38 107.38\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M270.67 109.11L263.44 98.3\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M281.04 103.57L276.06 91.56\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M292.29 100.15L289.76 87.4\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M304.0 99.0L304.0 86.0\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M315.71 100.15L318.24 87.4\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M326.96 103.57L331.94 91.56\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M337.33 109.11L344.56 98.3\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M346.43 116.57L355.62 107.38\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M353.89 125.67L364.7 118.44\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M359.43 136.04L371.44 131.06\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M362.85 147.29L375.6 144.76\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M364.0 159.0L377.0 159.0\" fill=\"none\" stroke=\"#fff5c1\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M204 130q5 -1 7 4q3 -5 8 -4\" fill=\"none\" stroke=\"#814130\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M231 100q5 -1 7 4q3 -5 8 -4\" fill=\"none\" stroke=\"#814130\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M180 113q5 -1 7 4q3 -5 8 -4\" fill=\"none\" stroke=\"#814130\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M0 241Q64 205 114 213L213 178L238 190L283 166L310 182L390 146V296H0Z\" fill=\"#ed7961\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M0 187Q64 197 135 228Q203 254 269 210Q325 175 390 198V296H0Z\" fill=\"#ab5080\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M0 227Q53 198 125 231T270 227Q341 194 390 215V296H0Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M281 203Q160 232 229 232Q347 231 170 285H30Q66 256 209 247Q262 242 212 239Q144 232 281 203\" fill=\"#ffce8d\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M7 228l7 -30l7 30Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M28 226l7 -42l7 42Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M47 227l7 -22l7 22Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M350 214l7 -25l7 25Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M371 218l7 -43l7 43Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M317 218l7 -17l7 17Z\" fill=\"#673c73\" stroke=\"none\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></svg>"
-    let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage</title><style>${css}</style></head><body>"
-    page.push("<input type=\"checkbox\" id=\"theme-flip\" aria-label=\"Dark theme\"><input type=\"radio\" name=\"tab\" aria-label=\"Home\" id=\"tab-home\" checked><input type=\"radio\" name=\"tab\" aria-label=\"Quota\" id=\"tab-quota\"><input type=\"radio\" name=\"tab\" aria-label=\"Daily\" id=\"tab-daily\"><input type=\"radio\" name=\"tab\" aria-label=\"Models\" id=\"tab-models\"><input type=\"radio\" name=\"tab\" aria-label=\"Trends\" id=\"tab-trend\"><input type=\"radio\" name=\"tab\" aria-label=\"All\" id=\"tab-all\">")
+    let amount_class = if hdr.tokens_headline.len() > 8 { "long" } else { "normal" }
+    let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18Q7 17 10 6Q12 1 14 6Q17 17 21 18M8 13Q12 10 16 13\" fill=\"none\" stroke-width=\"2.1\" stroke-linecap=\"round\"/></svg><h1>Agy</h1><span class=\"stamp\">${html_escape(hdr.stamp)}</span><label class=\"all\" for=\"tab-all\">All</label><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M12 3a9 9 0 0 0 0 18Z\"/></svg></label>"
+    let art = "<svg aria-hidden=\"true\" preserveAspectRatio=\"none\" viewBox=\"0 0 390 296\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"sk\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#ffedcf\"/><stop offset=\"100%\" stop-color=\"#ffa872\"/></linearGradient></defs><rect x=\"0\" y=\"0\" width=\"390\" height=\"296\" fill=\"url(#sk)\"/><circle cx=\"304\" cy=\"159\" r=\"53\" fill=\"#fff9be\"/><path d=\"M0 241Q64 205 114 213L213 178L238 190L283 166L310 182L390 146V296H0Z\" fill=\"#ed7961\"/><path d=\"M0 187Q64 197 135 228Q203 254 269 210Q325 175 390 198V296H0Z\" fill=\"#ab5080\"/><path d=\"M0 227Q53 198 125 231T270 227Q341 194 390 215V296H0Z\" fill=\"#673c73\"/><path d=\"M281 203Q160 232 229 232Q347 231 170 285H30Q66 256 209 247Q262 242 212 239Q144 232 281 203\" fill=\"#ffce8d\"/><path d=\"M7 228l7 -30l7 30Z\" fill=\"#673c73\"/><path d=\"M28 226l7 -42l7 42Z\" fill=\"#673c73\"/><path d=\"M350 214l7 -25l7 25Z\" fill=\"#673c73\"/><path d=\"M371 218l7 -43l7 43Z\" fill=\"#673c73\"/></svg>"
+
+    let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage · Daybreak Insights</title><style>${css}</style></head><body>"
+    page.push("<input type=\"checkbox\" id=\"theme-flip\" aria-label=\"Dark theme\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-overview\" aria-label=\"Overview\" checked>")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-value\" aria-label=\"API Value\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-compare\" aria-label=\"Compare\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-weeks\" aria-label=\"Weeks\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-more\" aria-label=\"More\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-models\" aria-label=\"All Models\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-changes\" aria-label=\"Behavior Changes\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-daily\" aria-label=\"Daily Activity\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-cache\" aria-label=\"Cache\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-speed\" aria-label=\"Speed and Tools\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-capacity\" aria-label=\"Capacity\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-all\" aria-label=\"All\">")
     page.push("<div class=\"page\"><div class=\"compact\"><header>${brand}</header></div>")
-    page.push("<div class=\"sky\">${art}<header>${brand}</header><div class=\"total\">API value · last 7 days<strong class=\"${amount_class}\">${html_escape(value)}</strong><span class=\"delta\">${html_escape(change)}</span></div></div>")
-    page.push("<main><h2 class=\"heading\" data-tab=\"quota\">Quota</h2><h2 class=\"heading\" data-tab=\"daily\">Daily</h2><h2 class=\"heading\" data-tab=\"models\">Models</h2><h2 class=\"heading\" data-tab=\"trend\">Trends</h2>${body_html}</main>")
-    page.push("<nav aria-label=\"Dashboard\"><label for=\"tab-home\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 10 12 3 21 10V21H15V14H9V21H3Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Home</label><label for=\"tab-quota\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18A10 10 0 1 1 21 18H3M12 13 17 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Quota</label><label for=\"tab-daily\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 20V12H7V20ZM11 20V4H14V20ZM18 20V9H21V20Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Daily</label><label for=\"tab-models\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 22 8 12 13 2 8ZM2 12 12 17 22 12M2 16 12 21 22 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Models</label><label for=\"tab-trend\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18 10 11 14 15 21 6M15 6H21V12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Trends</label></nav></div></body></html>")
+    page.push("<div class=\"sky\">${art}<header>${brand}</header><div class=\"total\">${html_escape(hdr.sub_label)}<strong class=\"${amount_class}\">${html_escape(hdr.tokens_headline)}</strong><span class=\"delta\">${html_escape(hdr.change)}</span></div></div>")
+    page.push("<main>")
+    page.push("<div class=\"back-bar\"><label class=\"back-btn\" for=\"tab-more\">← Back to More</label></div>")
+    page.push("<h2 class=\"heading\" data-tab=\"value\">API Value</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"compare\">Top 3 Models</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"weeks\">Meter Weeks</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"more\">More Views</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"models\">All Models</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"changes\">Behavior Changes</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"daily\">Daily Activity</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"cache\">Cache &amp; Efficiency</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"speed\">Speed &amp; Tools</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"capacity\">Subscription Capacity</h2>")
+    page.push("${body_html}</main>")
+    page.push("<nav aria-label=\"Dashboard\">")
+    page.push("<label for=\"tab-overview\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 10 12 3 21 10V21H15V14H9V21H3Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Overview</label>")
+    page.push("<label for=\"tab-value\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Value</label>")
+    page.push("<label for=\"tab-compare\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 20V12H8V20ZM10 20V4H14V20ZM16 20V9H20V20Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Compare</label>")
+    page.push("<label for=\"tab-weeks\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><path d=\"M16 2v4M8 2v4M3 10h18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"/></svg>Weeks</label>")
+    page.push("<label for=\"tab-more\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/></svg>More</label>")
+    page.push("</nav></div></body></html>")
     page
 }
 
-fn tag_card(card_html: str, tab: str) -> str {
-    card_html.replace("<div class=\"card insight\">", "<div class=\"card insight\" data-tab=\"${tab}\">")
-}
+// ---------------------------------------------------------------------------
+// Tab 1: Overview
+// ---------------------------------------------------------------------------
 
-fn quota_value(available: bool, amount: u64) -> str {
-    if available { "${fmt_pct_x10(amount)} left" } else { "No reading" }
-}
+fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
+    let p = if ins.recent_7d.calls > 0 { ins.recent_7d } else { ins.lifetime }
+    let life = ins.lifetime
 
-fn gemini_ring(label: str, available: bool, amount: u64, reset: str) -> str {
-    if !available { return quota_ring(label, 0, "—", "No reading") }
-    let pct = pct_bar_from_x10(amount)
-    let time = if reset == "" && pct == 100 { "Full" } else { reset.clone() }
-    quota_ring(label, pct, fmt_pct_x10(amount).replace(".0%", "%"), time)
-}
+    // 1. Token breakdown (Cached / Fresh / Output + Visible / Thinking)
+    let tok_segs = [
+        StackSeg { label: "Cached input", value: fmt_compact_u64(p.cache_read), pct_x10: pct_x10_ratio(p.cache_read, p.total_tokens), color: "#8759dc" },
+        StackSeg { label: "Fresh input", value: fmt_compact_u64(p.fresh_in), pct_x10: pct_x10_ratio(p.fresh_in, p.total_tokens), color: "#ff743d" },
+        StackSeg { label: "Output (total)", value: fmt_compact_u64(p.out), pct_x10: pct_x10_ratio(p.out, p.total_tokens), color: "#0d9488" },
+    ]
+    let out_segs = [
+        StackSeg { label: "Visible output", value: fmt_compact_u64(p.visible), pct_x10: pct_x10_ratio(p.visible, p.out), color: "#0d9488" },
+        StackSeg { label: "Thinking tokens", value: fmt_compact_u64(p.thinking), pct_x10: pct_x10_ratio(p.thinking, p.out), color: "#d97706" },
+    ]
+    let c_tokens = tag_card(view_card(CardArgs {
+        title: "Token Breakdown",
+        contents: "${view_stack(tok_segs)}<div class=\"cmp-group\"><div class=\"cmp-title\">Inside Output (${fmt_compact_u64(p.out)} · ${fmt_pct_x10(p.out_share_x10)} of total)</div>${view_stack(out_segs)}</div>",
+        badge: period_range(p),
+        tone: "blue",
+    }), "overview")
 
-fn comparison(b: PeriodBridge) -> str {
-    let peak = if b.recent_cost_x10000 > b.prior_cost_x10000 { b.recent_cost_x10000 } else { b.prior_cost_x10000 }
-    let recent = if peak > 0 { (b.recent_cost_x10000 * 100 + peak / 2) / peak } else { 0 }
-    let prior = if peak > 0 { (b.prior_cost_x10000 * 100 + peak / 2) / peak } else { 0 }
-    let last = view_bar("Recent ${b.recent_days}d", fmt_dollars_x10000(b.recent_cost_x10000), recent, "#ff743d")
-    let prev = view_bar("Prior ${b.prior_days}d", fmt_dollars_x10000(b.prior_cost_x10000), prior, "#8759dc")
-    "<div class=\"compare\">${last}${prev}</div>"
-}
+    // 2. Two prominent rate tiles (Cache Hit Rate & Thinking Share)
+    let c_rates = "<div class=\"rate-grid\" data-tab=\"overview\"><label class=\"rate-tile\" for=\"tab-cache\"><span>Cache hit rate</span><b>${fmt_pct_x10(p.cache_hit_x10)}</b><small>${fmt_dollars_x10000(p.cache_saved_x10000)} saved · tap details</small></label><label class=\"rate-tile alt\" for=\"tab-compare\"><span>Thinking share</span><b>${fmt_pct_x10(p.thinking_share_x10)}</b><small>of output tokens · tap models</small></label></div>"
 
-fn weekly_change(b: PeriodBridge) -> str {
-    if b.recent_days == 0 { return "No daily readings" }
-    if b.prior_days < 7 { return "${b.recent_days} days recorded" }
-    if b.prior_cost_x10000 == 0 { return "Prior week · $0.00" }
-    let sign = if b.delta_cost_neg { "−" } else { "+" }
-    let tenths = (b.delta_cost_abs_x10000 * 1000 + b.prior_cost_x10000 / 2) / b.prior_cost_x10000
-    if tenths == 0 { return "Steady vs prior week" }
-    "${sign}${fmt_pct_x10(tenths)} vs prior week"
-}
-
-pub fn render_week_chart(rows: Vec<DailyRow>) -> str {
-    let n = rows.len()
-    if n == 0 { return "" }
-    let start = if n > 7 { n - 7 } else { 0 }
-    let peak: u64 = 0
-    let best = start
-    let i = start
-    while i < n {
-        if rows[i].cost_x10000 > peak { best = i; peak = rows[i].cost_x10000 }
+    // 3. Top 3 Models share (unbiased, purely by call count)
+    let m_colors = ["#ff743d", "#8759dc", "#0d9488", "#cbd5e1"]
+    let top_segs = Vec.new<StackSeg>()
+    let shown_calls: u64 = 0
+    let total_calls = if life.calls > 0 { life.calls } else { d.calls_sum }
+    let lim = if ins.top_base_models.len() < 3 { ins.top_base_models.len() } else { 3 }
+    let i: u64 = 0
+    while i < lim {
+        let m = ins.top_base_models[i]
+        shown_calls = shown_calls + m.calls
+        top_segs.push(StackSeg {
+            label: m.name.clone(),
+            value: "${fmt_commas(m.calls)} calls",
+            pct_x10: pct_x10_ratio(m.calls, total_calls),
+            color: m_colors[i].clone(),
+        })
         i = i + 1
     }
-    let bars = ""
-    i = start
-    while i < n {
-        let cost = rows[i].cost_x10000
-        let width = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
-        let height = if width == 0 && cost > 0 { 1 } else { width }
-        bars.push(day_column(rows[i].day, fmt_dollars_x10000(cost), height, cost == peak))
-        i = i + 1
+    if total_calls > shown_calls {
+        let rem = total_calls - shown_calls
+        top_segs.push(StackSeg {
+            label: "Other models",
+            value: "${fmt_commas(rem)} calls",
+            pct_x10: pct_x10_ratio(rem, total_calls),
+            color: "#94a3b8",
+        })
     }
-    let insight = if peak == 0 { "No API value recorded" } else { "Peak · ${day_label(rows[best].day)} · ${fmt_dollars_x10000(peak)}" }
-    week_card(WeekCard { first: rows[start].day.clone(), last: rows[n - 1].day.clone(), bars, note: insight })
+    let m_body = if top_segs.len() > 0 {
+        "${view_stack(top_segs.view_of())}${view_note("Ranked strictly by call share across all recorded chats. Tap Compare for full side-by-side metrics.")}"
+    } else {
+        view_note("Run agy-publish with local conversation databases to see per-model share.")
+    }
+    let c_top3 = tag_card(view_card(CardArgs {
+        title: "Top 3 Model Share",
+        contents: m_body,
+        badge: "${ins.top_base_models.len()} models",
+        tone: "amber",
+    }), "overview")
+
+    // 4. Five extra headline metrics
+    let calls_per_task = if p.tasks > 0 { (p.calls * 10 + p.tasks / 2) / p.tasks } else { 0 }
+    let c_five = tag_card(view_card(CardArgs {
+        title: "5 Key Metrics",
+        contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(p.cost_x10000), label: "API value" }, FigPair { value: fmt_dollars_x10000(p.cache_saved_x10000), label: "Cache saved" }, FigPair { value: fmt_commas(p.tasks), label: "Tasks" })}${view_line("Avg tokens per task", fmt_compact_u64(p.avg_tokens_task))}${view_line("Avg API value per task", fmt_dollars_x10000(p.avg_cost_task_x10000))}${view_line("Avg AI calls per task", fmt_x10_plain(calls_per_task))}${view_line("Total AI calls", fmt_commas(p.calls))}",
+        badge: p.label.clone(),
+        tone: "green",
+    }), "overview")
+
+    // 5. What changed?
+    let h_html = ""
+    let hi: u64 = 0
+    while hi < ins.highlights.len() {
+        h_html.push("<div class=\"bullet\">${html_escape(ins.highlights[hi])}</div>")
+        hi = hi + 1
+    }
+    let c_what = if h_html.len() > 0 {
+        tag_card(view_card(CardArgs {
+            title: "What Changed?",
+            contents: h_html,
+            badge: "insights",
+            tone: "blue",
+        }), "overview")
+    } else { "" }
+
+    // 6. Collapsible Lifetime Summary
+    let l_tok = if life.total_tokens > 0 { life.total_tokens } else { d.total_tokens }
+    let l_usd = if life.cost_x10000 > 0 { life.cost_x10000 } else { d.cost_x10000 }
+    let l_sav = if life.cache_saved_x10000 > 0 { life.cache_saved_x10000 } else { d.cache_saved_x10000 }
+    let l_calls = if life.calls > 0 { life.calls } else { d.calls_sum }
+    let c_life = tag_card(view_card(CardArgs {
+        title: "Lifetime Totals",
+        contents: "<details><summary><span>${fmt_compact_u64(l_tok)} tokens · ${fmt_dollars_x10000(l_usd)}</span><span class=\"pill\">Expand</span></summary>${view_line("Estimated API value", fmt_dollars_x10000(l_usd))}${view_line("Cache saved", fmt_dollars_x10000(l_sav))}${view_line("Total tokens", fmt_commas(l_tok))}${view_line("Total AI calls", fmt_commas(l_calls))}${view_line("Completed tasks", fmt_commas(life.tasks))}${view_line("Recorded days", "${d.days}")}${view_line("Distinct model variants", "${ins.all_variant_models.len()}")}</details>",
+        badge: "all time",
+        tone: "amber",
+    }), "overview")
+
+    "${c_tokens}${c_rates}${c_top3}${c_five}${c_what}${c_life}"
 }
 
-pub fn render_mobile_dashboard_full(s: HistorySummary, d: DailySummary, c: CapSummary, a: DashboardAnalytics) -> str {
-    if s.rows == 0 && d.days == 0 {
-        return dashboard_shell(view_empty_state(), DaybreakHeader { value: "—", change: "No readings", stamp: "" })
-    }
+// ---------------------------------------------------------------------------
+// Tab 2: API Value (5h / Weekly / Monthly / Lifetime)
+// ---------------------------------------------------------------------------
 
-    let life_calls = if s.latest_calls > 0 { s.latest_calls } else { d.calls_sum }
-    let life_tokens = if s.latest_life_tokens > 0 { s.latest_life_tokens } else { d.total_tokens }
-    let life_usd = if s.latest_life_usd_x10000 > 0 { s.latest_life_usd_x10000 } else { d.cost_x10000 }
-    let recorded_days = if d.days > 0 { d.days } else { s.days }
+fn render_value_cards(ins: AgyInsightsBundle, s: HistorySummary, d: DailySummary) -> str {
+    let c_5h = tag_card(view_card(CardArgs {
+        title: "5-Hour API Value",
+        contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(ins.live_5h_usd_x10000), label: "Last 5h" }, FigPair { value: fmt_dollars_x10000(s.usd_5h_p50_x10000), label: "Median 5h" }, FigPair { value: fmt_dollars_x10000(s.usd_5h_peak_x10000), label: "Peak 5h" })}${view_line("Latest 5h tokens & calls", "${fmt_compact_u64(ins.live_5h_tokens)} · ${fmt_commas(ins.live_5h_calls)} calls")}${view_line("95th pct (p95) saved 5h", "${fmt_compact_u64(s.tok_p95)} · ${fmt_dollars_x10000(s.usd_5h_p95_x10000)}")}${view_line("Saved 5h observations", fmt_commas(s.rows))}${view_note("Rolling 5-hour snapshots are compared individually, never summed. Latest measured ${ins.live_5h_stamp}.")}",
+        badge: "5-hour",
+        tone: "amber",
+    }), "value")
 
-    let c_hero = view_card(CardArgs {
-        title: "Lifetime Overview",
-        contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(life_usd), label: "API value" }, FigPair { value: fmt_dollars_x10000(d.cache_saved_x10000), label: "Cache saved" }, FigPair { value: fmt_compact_u64(life_tokens), label: "Tokens" })}${view_line("Total calls", fmt_commas(life_calls))}${view_line("Recorded days", "${recorded_days}")}",
+    let gw = ins.gemini_weeks
+    let tw = ins.tp_weeks
+    let c_wk = tag_card(view_card(CardArgs {
+        title: "Weekly Meter Value",
+        contents: "${view_figures2(FigPair { value: fmt_dollars_x10000(gw.current.cost_x10000 + tw.current.cost_x10000), label: "Current meter wk" }, FigPair { value: fmt_dollars_x10000(gw.prior_full.cost_x10000 + tw.prior_full.cost_x10000), label: "Prior meter wk" })}${view_line("Gemini current meter week", "${fmt_dollars_x10000(gw.current.cost_x10000)} (${gw.current.elapsed_hours}h)")}${view_line("Gemini prior meter week", fmt_dollars_x10000(gw.prior_full.cost_x10000))}${view_line("Claude & GPT current week", fmt_dollars_x10000(tw.current.cost_x10000))}${view_line("Calendar last 7d vs prior 7d", "${fmt_dollars_x10000(ins.recent_7d.cost_x10000)} vs ${fmt_dollars_x10000(ins.prior_7d.cost_x10000)}")}",
+        badge: "weekly",
+        tone: "blue",
+    }), "value")
+
+    let m_avg = if ins.rolling_30d.days > 0 { ins.rolling_30d.cost_x10000 / ins.rolling_30d.days } else { 0 }
+    let c_mo = tag_card(view_card(CardArgs {
+        title: "Monthly API Value",
+        contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(ins.rolling_30d.cost_x10000), label: "Rolling 30d" }, FigPair { value: fmt_dollars_x10000(ins.month_mtd.cost_x10000), label: "This month" }, FigPair { value: fmt_dollars_x10000(ins.prev_month.cost_x10000), label: "Last month" })}${view_line("30-day daily average", fmt_dollars_x10000(m_avg))}${view_line("Highest-value day", "${day_label(ins.busiest_day)} · ${fmt_dollars_x10000(ins.busiest_day_usd_x10000)}")}${view_line("Lowest active day", "${day_label(ins.cheapest_day)} · ${fmt_dollars_x10000(ins.cheapest_day_usd_x10000)}")}",
+        badge: "monthly",
+        tone: "green",
+    }), "value")
+
+    let life = ins.lifetime
+    let uncached = if life.uncached_x10000 > 0 { life.uncached_x10000 } else { d.cost_x10000 + d.cache_saved_x10000 }
+    let actual = if life.cost_x10000 > 0 { life.cost_x10000 } else { d.cost_x10000 }
+    let saved = if uncached > actual { uncached - actual } else { 0 }
+    let disc = pct_x10_ratio(saved, uncached)
+    let per_1m = if life.total_tokens > 0 { (actual * 1000000) / life.total_tokens } else { 0 }
+    let c_life = tag_card(view_card(CardArgs {
+        title: "Lifetime Value & Cache Discount",
+        contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(actual), label: "API value" }, FigPair { value: fmt_dollars_x10000(saved), label: "Cache saved" }, FigPair { value: fmt_pct_x10(disc), label: "Discount" })}${view_line("Uncached equivalent value", fmt_dollars_x10000(uncached))}${view_line("Effective value per 1M tokens", fmt_dollars_x10000(per_1m))}${view_note("All dollar amounts are API-equivalent estimates from reference list prices, never subscription payments.")}",
         badge: "lifetime",
         tone: "blue",
-    })
+    }), "value")
 
-    let c_quota = if a.has_live_quota {
-        let q_badge = if a.updated_label.len() > 0 { a.updated_label.clone() } else { "live" }
-        let g5_bar = view_quota_bar(QuotaBarArgs {
-            label: "Gemini 5-hour",
-            value_text: quota_value(a.has_gem_5h, a.gem_5h_rem_x10),
-            reset_text: a.gem_5h_reset.clone(),
-            pct: pct_bar_from_x10(a.gem_5h_rem_x10),
-            color: quota_tone_color(a.gem_5h_rem_x10, "#8959da"),
-        })
-        let gwk_bar = view_quota_bar(QuotaBarArgs {
-            label: "Gemini weekly",
-            value_text: quota_value(a.has_gem_wk, a.gem_wk_rem_x10),
-            reset_text: a.gem_wk_reset.clone(),
-            pct: pct_bar_from_x10(a.gem_wk_rem_x10),
-            color: quota_tone_color(a.gem_wk_rem_x10, "#8959da"),
-        })
-        let t5_bar = view_quota_bar(QuotaBarArgs {
-            label: "Claude & GPT 5-hour",
-            value_text: quota_value(a.has_tp_5h, a.tp_5h_rem_x10),
-            reset_text: a.tp_5h_reset.clone(),
-            pct: pct_bar_from_x10(a.tp_5h_rem_x10),
-            color: quota_tone_color(a.tp_5h_rem_x10, "#fd7942"),
-        })
-        let twk_bar = view_quota_bar(QuotaBarArgs {
-            label: "Claude & GPT weekly",
-            value_text: quota_value(a.has_tp_wk, a.tp_wk_rem_x10),
-            reset_text: a.tp_wk_reset.clone(),
-            pct: pct_bar_from_x10(a.tp_wk_rem_x10),
-            color: quota_tone_color(a.tp_wk_rem_x10, "#fd7942"),
-        })
-        let refill_line = view_line("Bonus refills", "Gemini ${a.resets.gemini_refills} · Claude & GPT ${a.resets.third_party_refills}")
-        view_card(CardArgs {
-            title: "Live Quota",
-            contents: "${g5_bar}${gwk_bar}${t5_bar}${twk_bar}${refill_line}",
-            badge: q_badge,
-            tone: "green",
-        })
-    } else {
-        view_card(CardArgs { title: "Quota", contents: view_note("No quota reading available."), badge: "offline", tone: "amber" })
-    }
-
-    let chart_header = if a.chart_14d_x10000 > 0 {
-        let range_lbl = if a.chart_range_label.len() > 0 { a.chart_range_label.clone() } else { "Last 14 days" }
-        let figs = view_figures3(
-            FigPair { value: fmt_dollars_x10000(a.chart_14d_x10000), label: "14-day total" },
-            FigPair { value: fmt_dollars_x10000(a.chart_14d_avg_x10000), label: "Daily avg" },
-            FigPair { value: range_lbl, label: "Window" },
-        )
-        let strip = if a.chart_7d_x10000 > 0 || a.chart_30d_x10000 > 0 {
-            "<div class=\"window-strip\"><div class=\"window-chip\"><span>7 days</span><b>${html_escape(fmt_dollars_x10000(a.chart_7d_x10000))}</b></div><div class=\"window-chip\"><span>14 days</span><b>${html_escape(fmt_dollars_x10000(a.chart_14d_x10000))}</b></div><div class=\"window-chip\"><span>30 days</span><b>${html_escape(fmt_dollars_x10000(a.chart_30d_x10000))}</b></div></div>"
-        } else {
-            ""
-        }
-        "${figs}${strip}"
-    } else {
-        ""
-    }
-
-    let c_chart = view_card(CardArgs {
-        title: "Daily Spend",
-        contents: "${chart_header}${a.daily_chart.clone()}",
-        badge: "14 days",
-        tone: "blue",
-    })
-
-    let c_bridge = if a.bridge.recent_days > 0 || a.bridge.prior_days > 0 {
-        let sign = if a.bridge.delta_cost_neg { "-" } else { "+" }
-        let delta_text = "${sign}${fmt_dollars_x10000(a.bridge.delta_cost_abs_x10000)}"
-        let b_tone = if a.bridge.delta_cost_neg { "green" } else { "amber" }
-        view_card(CardArgs {
-            title: "7-Day Trend",
-            contents: "${comparison(a.bridge)}${view_line("Calls (prior → recent)", "${fmt_commas(a.bridge.prior_calls)} → ${fmt_commas(a.bridge.recent_calls)}")}${view_line("Cache hit (prior → recent)", "${fmt_pct_x10(a.bridge.prior_cache_hit_x10)} → ${fmt_pct_x10(a.bridge.recent_cache_hit_x10)}")}${view_line("Tokens (prior → recent)", "${fmt_compact_u64(a.bridge.prior_tokens)} → ${fmt_compact_u64(a.bridge.recent_tokens)}")}",
-            badge: delta_text,
-            tone: b_tone,
-        })
-    } else {
-        view_card(CardArgs { title: "7-Day Trend", contents: view_note("No daily history recorded yet."), badge: "", tone: "" })
-    }
-
-    let gem_share = if a.insights.gemini_share_pct > 0 || a.insights.third_party_share_pct > 0 {
-        a.insights.gemini_share_pct
-    } else if d.cost_x10000 > 0 {
-        (d.gemini_cost_x10000 * 100 + d.cost_x10000 / 2) / d.cost_x10000
-    } else {
-        0
-    }
-    let tp_share = if a.insights.gemini_share_pct > 0 || a.insights.third_party_share_pct > 0 {
-        a.insights.third_party_share_pct
-    } else if d.cost_x10000 > 0 {
-        if gem_share >= 100 { 0 } else { 100 - gem_share }
-    } else {
-        0
-    }
-
-    let avg_day_usd = if a.insights.avg_cost_per_day_x10000 > 0 {
-        a.insights.avg_cost_per_day_x10000
-    } else if d.days > 0 {
-        (d.cost_x10000 + d.days / 2) / d.days
-    } else {
-        0
-    }
-    let avg_day_calls = if a.insights.avg_calls_per_day > 0 {
-        a.insights.avg_calls_per_day
-    } else if d.days > 0 {
-        (d.calls_sum + d.days / 2) / d.days
-    } else {
-        0
-    }
-    let avg_tok_call = if a.insights.avg_tokens_per_call > 0 {
-        a.insights.avg_tokens_per_call
-    } else if d.calls_sum > 0 {
-        (d.total_tokens + d.calls_sum / 2) / d.calls_sum
-    } else {
-        0
-    }
-
-    let cache_figs = if a.insights.overall_cache_hit_x10 > 0 {
-        view_figures3(
-            FigPair { value: fmt_pct_x10(a.insights.overall_cache_hit_x10), label: "Cache hit" },
-            FigPair { value: fmt_dollars_x10000(avg_day_usd), label: "Avg / day" },
-            FigPair { value: fmt_commas(avg_day_calls), label: "Calls / day" },
-        )
-    } else {
-        view_figures3(
-            FigPair { value: fmt_dollars_x10000(d.cache_saved_x10000), label: "Cache saved" },
-            FigPair { value: fmt_dollars_x10000(avg_day_usd), label: "Avg / day" },
-            FigPair { value: fmt_commas(avg_day_calls), label: "Calls / day" },
-        )
-    }
-    let cache_badge = if a.insights.overall_cache_hit_x10 > 0 {
-        "${fmt_pct_x10(a.insights.overall_cache_hit_x10)} hit"
-    } else {
-        "usage mix"
-    }
-    let model_rows = if a.model_breakdown_html.len() > 0 {
-        a.model_breakdown_html.clone()
-    } else {
-        "${view_bar("Gemini", "${fmt_dollars_x10000(d.gemini_cost_x10000)} (${gem_share}%)", gem_share, "#8959da")}${view_bar("Claude & GPT", "${fmt_dollars_x10000(d.third_party_cost_x10000)} (${tp_share}%)", tp_share, "#d97706")}${view_note("Grouped by Gemini and Claude & GPT totals.")}"
-    }
-    let cache_saved_val = if a.insights.cache_saved_x10000 > 0 { a.insights.cache_saved_x10000 } else { d.cache_saved_x10000 }
-    let cache_saved_row = if a.insights.overall_cache_hit_x10 > 0 {
-        view_line("Cache saved", fmt_dollars_x10000(cache_saved_val))
-    } else {
-        ""
-    }
-    let c_cache_mix = view_card(CardArgs {
-        title: "Cache & Model Mix",
-        contents: "${cache_figs}${cache_saved_row}${view_line("Average tokens per call", fmt_compact_u64(avg_tok_call))}${model_rows}",
-        badge: cache_badge,
-        tone: "green",
-    })
-
-    let cap_avgs = if a.resets.gemini_5h_avg_cap_x10000 > 0 || a.resets.gemini_wk_avg_cap_x10000 > 0 {
-        "${view_line("Avg Gemini 5-hour cap", fmt_dollars_x10000(a.resets.gemini_5h_avg_cap_x10000))}${view_line("Avg Gemini weekly cap", fmt_dollars_x10000(a.resets.gemini_wk_avg_cap_x10000))}"
-    } else {
-        ""
-    }
-    let c_caps = view_card(CardArgs {
-        title: "Quota Windows",
-        contents: "${view_figures3(FigPair { value: "${c.windows}", label: "Checked" }, FigPair { value: "${c.gemini_windows}", label: "Gemini" }, FigPair { value: "${c.third_party_windows}", label: "Claude & GPT" })}${view_line("Observed Gemini window spend", fmt_dollars_x10000(c.gemini_spend_x10000))}${view_line("Observed Claude & GPT spend", fmt_dollars_x10000(c.third_party_spend_x10000))}${cap_avgs}${view_note("Only counts spend measured during comparable quota checks, so this is a subset of lifetime spend.")}",
-        badge: "${c.windows} checks",
-        tone: "blue",
-    })
-
-    let dist_rows = if a.latest_5h_tokens > 0 || a.usd_5h_peak_x10000 > 0 {
-        "${view_line("Latest 5h", "${fmt_compact_u64(a.latest_5h_tokens)} · ${fmt_dollars_x10000(a.latest_5h_usd_x10000)}")}${view_line("Median (p50)", "${fmt_compact_u64(s.tok_p50)} · ${fmt_dollars_x10000(a.usd_5h_p50_x10000)}")}${view_line("95th pct (p95)", "${fmt_compact_u64(s.tok_p95)} · ${fmt_dollars_x10000(a.usd_5h_p95_x10000)}")}${view_line("Peak 5h", "${fmt_compact_u64(s.tok_max)} · ${fmt_dollars_x10000(a.usd_5h_peak_x10000)}")}"
-    } else {
-        "${view_line("Snapshots", fmt_commas(s.rows))}${view_line("Median (p50)", "${fmt_compact_u64(s.tok_p50)} tokens")}${view_line("95th pct (p95)", "${fmt_compact_u64(s.tok_p95)} tokens")}${view_line("Peak 5h", "${fmt_compact_u64(s.tok_max)} tokens")}"
-    }
-    let c_5h = view_card(CardArgs {
-        title: "5-Hour Usage",
-        contents: "${dist_rows}${view_note("Each reading covers a rolling 5-hour window, so readings are compared individually rather than added together.")}",
-        badge: "${fmt_commas(s.rows)} readings",
-        tone: "amber",
-    })
-
-    let rings = "${gemini_ring("5 hours", a.has_gem_5h, a.gem_5h_rem_x10, a.gem_5h_reset)}${gemini_ring("Weekly", a.has_gem_wk, a.gem_wk_rem_x10, a.gem_wk_reset)}"
-    let source = if a.updated_label == "live" { "Gemini · live" } else { "Gemini · saved" }
-    let overview = quota_overview(source, rings)
-    let change = weekly_change(a.bridge)
-    let stamp = if a.stamp.len() == 10 { day_label(a.stamp) } else { "" }
-    dashboard_shell("${overview}${a.week_chart}${tag_card(c_hero, "home")}${tag_card(c_quota, "quota")}${tag_card(c_chart, "daily")}${tag_card(c_bridge, "trend")}${tag_card(c_cache_mix, "models")}${tag_card(c_caps, "quota")}${tag_card(c_5h, "daily")}", DaybreakHeader { value: fmt_dollars_x10000(a.chart_7d_x10000), change, stamp })
+    "${c_5h}${c_wk}${c_mo}${c_life}"
 }
 
+// ---------------------------------------------------------------------------
+// Tab 3: Compare Top 3 Models (unbiased side-by-side)
+// ---------------------------------------------------------------------------
+
+fn cmp_metric_block(title: str, names: [str], vals: [u64], labels: [str], colors: [str]) -> str {
+    let peak: u64 = 0
+    let i: u64 = 0
+    while i < vals.len() {
+        if vals[i] > peak { peak = vals[i] }
+        i = i + 1
+    }
+    let out = "<div class=\"cmp-group\"><div class=\"cmp-title\">${html_escape(title)}</div>"
+    let j: u64 = 0
+    while j < names.len() {
+        let pct = if peak > 0 { (vals[j] * 100 + peak / 2) / peak } else { 0 }
+        let w = if pct == 0 && vals[j] > 0 { 2 } else { pct }
+        out.push(view_bar(names[j], labels[j], w, colors[j]))
+        j = j + 1
+    }
+    out.push("</div>")
+    out
+}
+
+fn render_compare_cards(ins: AgyInsightsBundle) -> str {
+    if ins.top_base_models.len() == 0 {
+        return tag_card(view_card(CardArgs {
+            title: "Top 3 Models Comparison",
+            contents: view_note("No per-model data available yet."),
+            badge: "empty",
+            tone: "amber",
+        }), "compare")
+    }
+    let lim = if ins.top_base_models.len() < 3 { ins.top_base_models.len() } else { 3 }
+    let colors = ["#ff743d", "#8759dc", "#0d9488"]
+    let names = Vec.new<str>()
+    let c_cols = Vec.new<str>()
+    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
+
+    let v_calls = Vec.new<u64>()
+    let l_calls = Vec.new<str>()
+    let v_toks = Vec.new<u64>()
+    let l_toks = Vec.new<str>()
+    let v_usd = Vec.new<u64>()
+    let l_usd = Vec.new<str>()
+    let v_ctask = Vec.new<u64>()
+    let l_ctask = Vec.new<str>()
+    let v_cache = Vec.new<u64>()
+    let l_cache = Vec.new<str>()
+    let v_think = Vec.new<u64>()
+    let l_think = Vec.new<str>()
+    let v_ttft = Vec.new<u64>()
+    let l_ttft = Vec.new<str>()
+    let v_tps = Vec.new<u64>()
+    let l_tps = Vec.new<str>()
+    let v_tools = Vec.new<u64>()
+    let l_tools = Vec.new<str>()
+    let v_cap = Vec.new<u64>()
+    let l_cap = Vec.new<str>()
+
+    let legend = "<div>"
+    let i: u64 = 0
+    while i < lim {
+        let m = ins.top_base_models[i]
+        names.push(m.name.clone())
+        c_cols.push(colors[i].clone())
+        legend.push("<span class=\"m-tag\"><span class=\"dot\" style=\"background:${colors[i]}\"></span>${html_escape(m.name)}</span>")
+        v_calls.push(m.calls)
+        l_calls.push("${fmt_commas(m.calls)} (${fmt_pct_x10(pct_x10_ratio(m.calls, total_calls))})")
+        v_toks.push(m.total_tokens)
+        l_toks.push("${fmt_compact_u64(m.total_tokens)} · ${fmt_commas(m.tasks)} tasks")
+        v_usd.push(m.cost_x10000)
+        l_usd.push("${fmt_dollars_x10000(m.cost_x10000)} (${fmt_dollars_x10000(m.cost_per_1m_x10000)}/1M)")
+        let ref_ct = if m.median_cost_task_x10000 > 0 { m.median_cost_task_x10000 } else { m.mean_cost_task_x10000 }
+        v_ctask.push(ref_ct)
+        l_ctask.push("${fmt_dollars_x10000(ref_ct)} med · ${fmt_dollars_x10000(m.mean_cost_task_x10000)} avg")
+        v_cache.push(m.cache_hit_x10)
+        l_cache.push("${fmt_pct_x10(m.cache_hit_x10)} (${fmt_dollars_x10000(m.cache_saved_x10000)} saved)")
+        v_think.push(m.avg_thinking_call)
+        l_think.push("${fmt_commas(m.avg_thinking_call)}/call · ${fmt_pct_x10(m.thinking_share_x10)} of out")
+        v_ttft.push(m.ttft_p50_ms)
+        l_ttft.push("${fmt_ms_human(m.ttft_p50_ms)} TTFT · ${fmt_ms_human(m.wall_p50_ms)} wall")
+        v_tps.push(m.tok_per_sec_x10)
+        l_tps.push(fmt_tps_x10(m.tok_per_sec_x10))
+        v_tools.push(m.tools_per_task_x10)
+        l_tools.push("${fmt_x10_plain(m.tools_per_task_x10)}/task · ${fmt_pct_x10(m.tool_fail_x10)} fail")
+        v_cap.push(m.est_tasks_per_wk)
+        l_cap.push("~${fmt_commas(m.est_tasks_per_wk)} tasks/wk · ${m.capacity_label}")
+        i = i + 1
+    }
+    legend.push("</div>")
+
+    let c_vol = tag_card(view_card(CardArgs {
+        title: "Volume & API Value",
+        contents: "${legend}${cmp_metric_block("Calls & Share", names.view_of(), v_calls.view_of(), l_calls.view_of(), c_cols.view_of())}${cmp_metric_block("Total Tokens & Tasks", names.view_of(), v_toks.view_of(), l_toks.view_of(), c_cols.view_of())}${cmp_metric_block("Estimated API Value", names.view_of(), v_usd.view_of(), l_usd.view_of(), c_cols.view_of())}${cmp_metric_block("Cost per Single-Model Task", names.view_of(), v_ctask.view_of(), l_ctask.view_of(), c_cols.view_of())}${view_note("Single-model tasks only (${ins.mixed_tasks} mixed-model tasks kept separate). No model receives an overall winner score.")}",
+        badge: "top ${lim} by calls",
+        tone: "blue",
+    }), "compare")
+
+    let c_eff = tag_card(view_card(CardArgs {
+        title: "Cache, Thinking & Speed",
+        contents: "${cmp_metric_block("Cache Hit Rate", names.view_of(), v_cache.view_of(), l_cache.view_of(), c_cols.view_of())}${cmp_metric_block("Average Thinking per Call", names.view_of(), v_think.view_of(), l_think.view_of(), c_cols.view_of())}${cmp_metric_block("Median First-Token Wait (lower is faster)", names.view_of(), v_ttft.view_of(), l_ttft.view_of(), c_cols.view_of())}${cmp_metric_block("Median Output Speed (higher is faster)", names.view_of(), v_tps.view_of(), l_tps.view_of(), c_cols.view_of())}${cmp_metric_block("Tool Calls per Task", names.view_of(), v_tools.view_of(), l_tools.view_of(), c_cols.view_of())}",
+        badge: "performance",
+        tone: "green",
+    }), "compare")
+
+    let c_fit = tag_card(view_card(CardArgs {
+        title: "Practical Unlimited Check",
+        contents: "${cmp_metric_block("Est. Tasks per Weekly Pool (at median task cost)", names.view_of(), v_cap.view_of(), l_cap.view_of(), c_cols.view_of())}${view_note("Estimated from observed weekly pool capacity divided by each model's median cost per task. Shared pools still share one weekly cap.")}",
+        badge: "quota fit",
+        tone: "amber",
+    }), "compare")
+
+    // Expandable effort variants for Top 3 base models
+    let var_html = ""
+    let b_idx: u64 = 0
+    while b_idx < lim {
+        let base_n = ins.top_base_models[b_idx].name
+        let inner = ""
+        let vi: u64 = 0
+        while vi < ins.all_variant_models.len() {
+            let mv = ins.all_variant_models[vi]
+            if mv.base_model == base_n {
+                inner.push("<div class=\"sub-row\">${view_line("${mv.effort} (${fmt_commas(mv.calls)} calls)", "${fmt_dollars_x10000(mv.cost_x10000)} · ${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think")}</div>")
+            }
+            vi = vi + 1
+        }
+        var_html.push("<details><summary><span>${html_escape(base_n)} efforts</span><span class=\"pill\">Details</span></summary>${inner}</details>")
+        b_idx = b_idx + 1
+    }
+    let c_efforts = tag_card(view_card(CardArgs {
+        title: "By Reasoning Effort",
+        contents: var_html,
+        badge: "breakdown",
+        tone: "blue",
+    }), "compare")
+
+    "${c_vol}${c_eff}${c_fit}${c_efforts}"
+}
+
+// ---------------------------------------------------------------------------
+// Tab 4: Meter Weeks (Past Week vs New Week by Weekly Reset)
+// ---------------------------------------------------------------------------
+
+fn render_meter_pair_card(title: str, pair: MeterWeekPair) -> str {
+    if !pair.has_pair {
+        return tag_card(view_card(CardArgs {
+            title: title.clone(),
+            contents: view_note("No weekly meter reset timestamps recorded for this pool yet."),
+            badge: "no resets",
+            tone: "amber",
+        }), "weeks")
+    }
+    let cur = pair.current
+    let pm = pair.prior_matched
+    let pf = pair.prior_full
+    let peak_usd = if cur.cost_x10000 > pm.cost_x10000 { cur.cost_x10000 } else { pm.cost_x10000 }
+    let cur_p = if peak_usd > 0 { (cur.cost_x10000 * 100 + peak_usd / 2) / peak_usd } else { 0 }
+    let pm_p = if peak_usd > 0 { (pm.cost_x10000 * 100 + peak_usd / 2) / peak_usd } else { 0 }
+
+    let hist_html = ""
+    let ci: u64 = 0
+    while ci < pair.completed.len() {
+        let cy = pair.completed[ci]
+        hist_html.push(view_line("${cy.start_label} → ${cy.end_label}", "${fmt_dollars_x10000(cy.cost_x10000)} · ${fmt_compact_u64(cy.total_tokens)}"))
+        ci = ci + 1
+    }
+    let hist_det = if hist_html.len() > 0 {
+        "<details><summary><span>Completed cycles (${pair.completed.len()})</span><span class=\"pill\">History</span></summary>${hist_html}</details>"
+    } else { "" }
+
+    tag_card(view_card(CardArgs {
+        title: title.clone(),
+        contents: "${view_bar("New meter week (${cur.start_label} → ${cur.end_label})", fmt_dollars_x10000(cur.cost_x10000), cur_p, "#ff743d")}${view_bar("Prior week (first ${pair.matched_hours}h matched)", fmt_dollars_x10000(pm.cost_x10000), pm_p, "#8759dc")}${view_line("Tokens (matched prior → new)", "${fmt_compact_u64(pm.total_tokens)} → ${fmt_compact_u64(cur.total_tokens)}")}${view_line("Calls (matched prior → new)", "${fmt_commas(pm.calls)} → ${fmt_commas(cur.calls)}")}${view_line("Tasks (matched prior → new)", "${fmt_commas(pm.tasks)} → ${fmt_commas(cur.tasks)}")}${view_line("Cache hit (matched prior → new)", "${fmt_pct_x10(pm.cache_hit_x10)} → ${fmt_pct_x10(cur.cache_hit_x10)}")}${view_line("Thinking share (prior → new)", "${fmt_pct_x10(pm.thinking_share_x10)} → ${fmt_pct_x10(cur.thinking_share_x10)}")}${view_line("Full prior week total", "${fmt_dollars_x10000(pf.cost_x10000)} · ${fmt_compact_u64(pf.total_tokens)} (${fmt_commas(pf.calls)} calls)")}${hist_det}",
+        badge: "${pair.matched_hours}h matched",
+        tone: "blue",
+    }), "weeks")
+}
+
+fn render_weeks_cards(ins: AgyInsightsBundle, bridge: PeriodBridge) -> str {
+    let c_gem = render_meter_pair_card("Gemini Pool · Meter Week", ins.gemini_weeks)
+    let c_tp = render_meter_pair_card("Claude & GPT Pool · Meter Week", ins.tp_weeks)
+    let peak = if bridge.recent_cost_x10000 > bridge.prior_cost_x10000 { bridge.recent_cost_x10000 } else { bridge.prior_cost_x10000 }
+    let rp = if peak > 0 { (bridge.recent_cost_x10000 * 100 + peak / 2) / peak } else { 0 }
+    let pp = if peak > 0 { (bridge.prior_cost_x10000 * 100 + peak / 2) / peak } else { 0 }
+    let sign = if bridge.delta_cost_neg { "−" } else { "+" }
+    let c_cal = tag_card(view_card(CardArgs {
+        title: "Calendar 7 Days (Separate)",
+        contents: "${view_bar("Last 7 calendar days", fmt_dollars_x10000(bridge.recent_cost_x10000), rp, "#ff743d")}${view_bar("Prior 7 calendar days", fmt_dollars_x10000(bridge.prior_cost_x10000), pp, "#8759dc")}${view_line("Tokens (prior → recent)", "${fmt_compact_u64(bridge.prior_tokens)} → ${fmt_compact_u64(bridge.recent_tokens)}")}${view_line("Calls (prior → recent)", "${fmt_commas(bridge.prior_calls)} → ${fmt_commas(bridge.recent_calls)}")}${view_line("Cache hit (prior → recent)", "${fmt_pct_x10(bridge.prior_cache_hit_x10)} → ${fmt_pct_x10(bridge.recent_cache_hit_x10)}")}",
+        badge: "${sign}${fmt_dollars_x10000(bridge.delta_cost_abs_x10000)}",
+        tone: if bridge.delta_cost_neg { "green" } else { "amber" },
+    }), "weeks")
+    "${c_gem}${c_tp}${c_cal}"
+}
+
+// ---------------------------------------------------------------------------
+// Tab 5: More Hub (opens views 6–10 + All Report)
+// ---------------------------------------------------------------------------
+
+fn render_more_hub(ins: AgyInsightsBundle) -> str {
+    let tiles = "<div class=\"more-grid\">"
+    tiles.push("<label class=\"more-tile\" for=\"tab-models\"><b>All Models</b><small>${ins.all_variant_models.len()} model variants</small></label>")
+    tiles.push("<label class=\"more-tile\" for=\"tab-changes\"><b>Behavior Changes</b><small>Shifts + Peak vs Off-Peak</small></label>")
+    tiles.push("<label class=\"more-tile\" for=\"tab-daily\"><b>Daily Activity</b><small>28d heatmap + 14d bars</small></label>")
+    tiles.push("<label class=\"more-tile\" for=\"tab-cache\"><b>Cache &amp; Efficiency</b><small>Reuse, savings, prompt sizes</small></label>")
+    tiles.push("<label class=\"more-tile\" for=\"tab-speed\"><b>Speed &amp; Tools</b><small>TTFT, tok/s, tool failures</small></label>")
+    tiles.push("<label class=\"more-tile\" for=\"tab-capacity\"><b>Subscription Capacity</b><small>Practical limits check</small></label>")
+    tiles.push("<label class=\"more-tile\" for=\"tab-all\"><b>Full Report (All)</b><small>Every card on one scroll</small></label>")
+    tiles.push("</div>")
+    tag_card(view_card(CardArgs {
+        title: "Deep Analytics",
+        contents: tiles,
+        badge: "10 views",
+        tone: "blue",
+    }), "more")
+}
+
+// ---------------------------------------------------------------------------
+// Views 6–10: All Models, Behavior Changes, Daily, Cache, Speed, Capacity
+// ---------------------------------------------------------------------------
+
+fn render_all_models_card(ins: AgyInsightsBundle) -> str {
+    if ins.all_variant_models.len() == 0 {
+        return tag_card(view_card(CardArgs {
+            title: "All Observed Models",
+            contents: view_note("No per-model usage recorded yet."),
+            badge: "0 models",
+            tone: "amber",
+        }), "models")
+    }
+    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
+    let html = ""
+    let i: u64 = 0
+    while i < ins.all_variant_models.len() {
+        let m = ins.all_variant_models[i]
+        let share = fmt_pct_x10(pct_x10_ratio(m.calls, total_calls))
+        let body = "${view_line("Pool & dates", "${m.pool} · ${day_label(m.first_day)} – ${day_label(m.last_day)}")}${view_line("Calls & share", "${fmt_commas(m.calls)} (${share})")}${view_line("Single-model tasks", fmt_commas(m.tasks))}${view_line("Tokens", "${fmt_compact_u64(m.total_tokens)} (${fmt_compact_u64(m.avg_tokens_task)}/task)")}${view_line("Estimated API value", "${fmt_dollars_x10000(m.cost_x10000)} (${fmt_dollars_x10000(m.median_cost_task_x10000)} med/task)")}${view_line("Cache hit & saved", "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_dollars_x10000(m.cache_saved_x10000)}")}${view_line("Thinking", "${fmt_commas(m.avg_thinking_call)}/call · ${fmt_pct_x10(m.thinking_share_x10)} of output")}${view_line("Speed", "${fmt_ms_human(m.ttft_p50_ms)} TTFT · ${fmt_tps_x10(m.tok_per_sec_x10)}")}${view_line("Tools", "${fmt_x10_plain(m.tools_per_task_x10)}/task · ${fmt_pct_x10(m.tool_fail_x10)} fail")}${view_line("Weekly capacity fit", "~${fmt_commas(m.est_tasks_per_wk)} tasks/wk · ${m.capacity_label}")}"
+        html.push("<details><summary><span>${html_escape(m.name)}</span><span class=\"pill\">${fmt_commas(m.calls)} · ${fmt_dollars_x10000(m.cost_x10000)}</span></summary>${body}</details>")
+        i = i + 1
+    }
+    tag_card(view_card(CardArgs {
+        title: "Every Model & Effort Variant",
+        contents: "${html}${view_note("Tap any model to inspect its full metrics. Unpriced models stay visible with exact token counts.")}",
+        badge: "${ins.all_variant_models.len()} variants",
+        tone: "blue",
+    }), "models")
+}
+
+fn render_behavior_cards(ins: AgyInsightsBundle) -> str {
+    let shift_html = ""
+    if ins.behavior_rows.len() == 0 {
+        shift_html = view_note("Needs at least 8 calls in both the prior 7 days and recent 7 days for the same model+effort to compare shifts.")
+    } else {
+        let i: u64 = 0
+        while i < ins.behavior_rows.len() {
+            let b = ins.behavior_rows[i]
+            let th_s = if b.adj_think_neg { "−" } else { "+" }
+            let tt_s = if b.adj_ttft_neg { "−" } else { "+" }
+            let tone = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else { "blue" }
+            let inner = "${view_line("Sample (prior → recent)", "${b.prior_calls} → ${b.recent_calls} calls (${b.matched_pct}% matched)")}${view_line("Thinking median (raw)", "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)}")}${view_line("Thinking change (workload-adj)", "${th_s}${fmt_pct_x10(b.adj_think_delta_x10)}")}${view_line("TTFT median (raw)", "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)}")}${view_line("TTFT change (workload-adj)", "${tt_s}${fmt_pct_x10(b.adj_ttft_delta_x10)}")}${view_line("Output speed", "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}")}${view_line("Cache hit", "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}")}"
+            shift_html.push("<details open><summary><span>${html_escape(b.model_name)}</span><span class=\"pill pill-${tone}\">${html_escape(b.verdict)}</span></summary>${inner}</details>")
+            i = i + 1
+        }
+    }
+    let c_shift = tag_card(view_card(CardArgs {
+        title: "Model Behavior Over Time",
+        contents: "${shift_html}${view_note("Controls for workload by matching same model, same effort, and same prompt-size tier (<30k, 30–100k, 100–200k, 200k+). Flags unusual behavior signals; cannot independently prove a provider A/B test.")}",
+        badge: "7d vs prior 7d",
+        tone: "amber",
+    }), "changes")
+
+    let peak_html = ""
+    let pi: u64 = 0
+    while pi < ins.peak_bands.len() {
+        let pb = ins.peak_bands[pi]
+        peak_html.push("<div class=\"cmp-group\"><div class=\"row-between\"><b>${html_escape(pb.label)}</b><span class=\"pill\">${html_escape(pb.hours_desc)}</span></div>${view_figures3(FigPair { value: fmt_ms_human(pb.ttft_p50_ms), label: "Med TTFT" }, FigPair { value: fmt_tps_x10(pb.tps_p50_x10), label: "Med speed" }, FigPair { value: fmt_commas(pb.calls), label: "Calls" })}${view_line("Median thinking / call", fmt_commas(pb.think_p50))}</div>")
+        pi = pi + 1
+    }
+    let c_peak = tag_card(view_card(CardArgs {
+        title: "On-Peak vs. Off-Peak (IST)",
+        contents: "${peak_html}${view_note("Compares your own calls by time of day in India time. Provider server load is not logged by the CLI, so this measures observed wait time and speed.")}",
+        badge: "time bands",
+        tone: "blue",
+    }), "changes")
+
+    "${c_shift}${c_peak}"
+}
+
+fn render_daily_cards(ins: AgyInsightsBundle, daily_bars: str, win: ChartWindows) -> str {
+    let heat = "<div class=\"heat-grid\">"
+    let i: u64 = 0
+    while i < ins.heatmap_28d.len() {
+        let c = ins.heatmap_28d[i]
+        let dd = if c.day.len() == 10 { strip_leading_zero(c.day[8..10].clone()) } else { "·" }
+        let cls = if c.level == 0 { "hcell" } else { "hcell h${c.level}" }
+        let desc = html_escape("${day_label(c.day)}: ${fmt_compact_u64(c.tokens)} tokens, ${fmt_dollars_x10000(c.cost_x10000)}")
+        heat.push("<div class=\"${cls}\" title=\"${desc}\">${dd}</div>")
+        i = i + 1
+    }
+    heat.push("</div>")
+
+    let c_heat = tag_card(view_card(CardArgs {
+        title: "28-Day Activity Heatmap",
+        contents: "${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active days" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak" }, FigPair { value: day_label(ins.busiest_day), label: "Peak day" })}${view_line("Weekday avg / day", fmt_dollars_x10000(ins.weekday_avg_usd_x10000))}${view_line("Weekend avg / day", fmt_dollars_x10000(ins.weekend_avg_usd_x10000))}",
+        badge: "IST",
+        tone: "green",
+    }), "daily")
+
+    let c_bars = tag_card(view_card(CardArgs {
+        title: "Daily Spend (14 Days)",
+        contents: "<div class=\"window-strip\"><div class=\"window-chip\"><span>7 days</span><b>${html_escape(fmt_dollars_x10000(win.total_7d_x10000))}</b></div><div class=\"window-chip\"><span>14 days</span><b>${html_escape(fmt_dollars_x10000(win.total_14d_x10000))}</b></div><div class=\"window-chip\"><span>30 days</span><b>${html_escape(fmt_dollars_x10000(win.total_30d_x10000))}</b></div></div>${daily_bars}",
+        badge: win.range_label.clone(),
+        tone: "blue",
+    }), "daily")
+
+    let max_h: u64 = 0
+    let hi: u64 = 0
+    while hi < ins.hour_blocks.len() {
+        if ins.hour_blocks[hi].calls > max_h { max_h = ins.hour_blocks[hi].calls }
+        hi = hi + 1
+    }
+    let hbars = ""
+    hi = 0
+    while hi < ins.hour_blocks.len() {
+        let hb = ins.hour_blocks[hi]
+        let pct = if max_h > 0 { (hb.calls * 100 + max_h / 2) / max_h } else { 0 }
+        hbars.push(view_bar("${hb.label} IST", "${fmt_commas(hb.calls)} calls · ${fmt_compact_u64(hb.tokens)}", pct, "#8759dc"))
+        hi = hi + 1
+    }
+    let c_hours = tag_card(view_card(CardArgs {
+        title: "Activity by Hour (IST)",
+        contents: hbars,
+        badge: "24h split",
+        tone: "amber",
+    }), "daily")
+
+    "${c_heat}${c_bars}${c_hours}"
+}
+
+fn render_cache_cards(ins: AgyInsightsBundle) -> str {
+    let life = ins.lifetime
+    let in_tot = life.fresh_in + life.cache_read
+    let io_ratio = if life.out > 0 { (in_tot + life.out / 2) / life.out } else { 0 }
+    let c_over = tag_card(view_card(CardArgs {
+        title: "Context & Cache Reuse",
+        contents: "${view_figures3(FigPair { value: fmt_pct_x10(life.cache_hit_x10), label: "Cache hit" }, FigPair { value: fmt_dollars_x10000(life.cache_saved_x10000), label: "Saved" }, FigPair { value: "${io_ratio}:1", label: "Input:Out" })}${view_line("Cached input tokens", fmt_commas(life.cache_read))}${view_line("Fresh input tokens", fmt_commas(life.fresh_in))}${view_line("Avg tokens per task", fmt_compact_u64(life.avg_tokens_task))}",
+        badge: "efficiency",
+        tone: "green",
+    }), "cache")
+
+    let mbars = ""
+    let lim = if ins.top_base_models.len() < 6 { ins.top_base_models.len() } else { 6 }
+    let i: u64 = 0
+    while i < lim {
+        let m = ins.top_base_models[i]
+        let pct = (m.cache_hit_x10 + 5) / 10
+        mbars.push(view_bar(m.name, "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_dollars_x10000(m.cache_saved_x10000)}", pct, "#0d9488"))
+        i = i + 1
+    }
+    let c_mcache = tag_card(view_card(CardArgs {
+        title: "Cache Efficiency by Model",
+        contents: if mbars.len() > 0 { mbars } else { view_note("No per-model cache breakdown yet.") },
+        badge: "by model",
+        tone: "blue",
+    }), "cache")
+
+    let c_prompt = tag_card(view_card(CardArgs {
+        title: "Prompt Size Distribution",
+        contents: "<div class=\"window-strip\" style=\"grid-template-columns:repeat(2,minmax(0,1fr))\"><div class=\"window-chip\"><span>Prompt &lt;50k</span><b>${fmt_commas(ins.prompt_under_50k)}</b></div><div class=\"window-chip\"><span>Prompt 50k–100k</span><b>${fmt_commas(ins.prompt_50k_100k)}</b></div><div class=\"window-chip\"><span>Prompt 100k–200k</span><b>${fmt_commas(ins.prompt_100k_200k)}</b></div><div class=\"window-chip\"><span>Prompt 200k+</span><b>${fmt_commas(ins.prompt_over_200k)}</b></div></div>${view_note("Total input tokens per AI call (fresh + cached). Large prompts benefit most from warm cache reuse.")}",
+        badge: "call sizes",
+        tone: "amber",
+    }), "cache")
+
+    "${c_over}${c_mcache}${c_prompt}"
+}
+
+fn render_speed_cards(ins: AgyInsightsBundle) -> str {
+    let c_lat = tag_card(view_card(CardArgs {
+        title: "Response Speed & Latency",
+        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "Med TTFT" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Med speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Med call" })}${view_line("95th pct (p95) TTFT", fmt_ms_human(ins.overall_ttft_p95_ms))}${view_line("95th pct (p95) call duration", fmt_ms_human(ins.overall_wall_p95_ms))}${view_line("Context compactions", fmt_commas(ins.compactions))}${view_line("Failed AI calls", fmt_commas(ins.failed_calls))}",
+        badge: "latency",
+        tone: "blue",
+    }), "speed")
+
+    let t_html = ""
+    let ti: u64 = 0
+    while ti < ins.tool_cats.len() {
+        let tc = ins.tool_cats[ti]
+        let det = "${fmt_commas(tc.count)} · ${fmt_ms_human(tc.median_ms)}"
+        let extra = if tc.failures > 0 { " · ${tc.failures} fail (${fmt_pct_x10(tc.fail_x10)})" } else { "" }
+        t_html.push(view_line(tc.category, "${det}${extra}"))
+        ti = ti + 1
+    }
+    let fail_pct = pct_x10_ratio(ins.total_tool_failures, ins.total_tools)
+    let c_tools = tag_card(view_card(CardArgs {
+        title: "Tool Actions & Reliability",
+        contents: if t_html.len() > 0 {
+            "${view_figures2(FigPair { value: fmt_commas(ins.total_tools), label: "Tool calls" }, FigPair { value: fmt_pct_x10(fail_pct), label: "Failure rate" })}${t_html}"
+        } else {
+            view_note("No tool events recorded yet.")
+        },
+        badge: "${fmt_commas(ins.total_tools)} actions",
+        tone: "green",
+    }), "speed")
+
+    "${c_lat}${c_tools}"
+}
+
+fn render_pool_cap_card(title: str, cap: PoolCapacity) -> str {
+    let tone = if cap.verdict == "Comfortable at your pace" { "green" }
+        else if cap.verdict == "Need more cap checks" { "blue" }
+        else { "amber" }
+    let range_txt = if cap.cap_wk_min_x10000 > 0 {
+        "${fmt_dollars_x10000(cap.cap_wk_min_x10000)} – ${fmt_dollars_x10000(cap.cap_wk_max_x10000)}"
+    } else { "n/a" }
+    tag_card(view_card(CardArgs {
+        title: title.clone(),
+        contents: "${view_figures3(FigPair { value: fmt_dollars_x10000(cap.cap_5h_p50_x10000), label: "Med 5h cap" }, FigPair { value: fmt_dollars_x10000(cap.cap_wk_p50_x10000), label: "Med wk cap" }, FigPair { value: "${cap.demand_pct}%", label: "7d vs cap" })}${view_line("Weekly cap observed range", range_txt)}${view_line("Your recent 7d pool value", fmt_dollars_x10000(cap.weekly_demand_x10000))}${view_line("Comparable cap intervals", fmt_commas(cap.intervals))}${view_line("Historical exhaustion snapshots", fmt_commas(cap.exhaustions))}",
+        badge: cap.verdict.clone(),
+        tone,
+    }), "capacity")
+}
+
+fn render_capacity_cards(ins: AgyInsightsBundle) -> str {
+    let c_gem = render_pool_cap_card("Gemini Pool Capacity", ins.gemini_cap)
+    let c_tp = render_pool_cap_card("Claude & GPT Pool Capacity", ins.tp_cap)
+
+    let m_rows = ""
+    let i: u64 = 0
+    while i < ins.top_base_models.len() {
+        let m = ins.top_base_models[i]
+        m_rows.push(view_line("${m.name} (${m.pool})", "~${fmt_commas(m.est_tasks_per_wk)} tasks/wk · ${m.capacity_label}"))
+        i = i + 1
+    }
+    let c_models = tag_card(view_card(CardArgs {
+        title: "Practical Headroom by Model",
+        contents: "${m_rows}${view_note("Based on historical pool capacity and each model's median cost per task. Current remaining quota is intentionally omitted.")}",
+        badge: "headroom",
+        tone: "blue",
+    }), "capacity")
+
+    "${c_gem}${c_tp}${c_models}"
+}
+
+// ---------------------------------------------------------------------------
+// Public entry points
+// ---------------------------------------------------------------------------
 
 pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> str {
     let total = rows.len()
-    if total == 0 {
-        return view_note("No daily history recorded yet.")
-    }
+    if total == 0 { return view_note("No daily history recorded yet.") }
     let start_idx = if max_days > 0 && total > max_days { total - max_days } else { 0 }
-
     let peak: u64 = 0
     let j = start_idx
     while j < total {
         if rows[j].cost_x10000 > peak { peak = rows[j].cost_x10000 }
         j = j + 1
     }
-
     let out = ""
     let k = start_idx
     while k < total {
@@ -586,15 +934,61 @@ pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> s
         let pct = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
         let dlabel = rows[k].day.clone()
         let short_day = if dlabel.len() >= 10 { dlabel[5..10].clone() } else { dlabel }
-        if cost == 0 {
-            out.push(view_zero_bar(short_day))
-        } else {
-            out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#8959da"))
-        }
+        if cost == 0 { out.push(view_zero_bar(short_day)) }
+        else { out.push(view_bar(short_day, fmt_dollars_x10000(cost), pct, "#8759dc")) }
         k = k + 1
     }
     out
 }
+
+pub fn render_insights_dashboard(
+    s: HistorySummary,
+    d: DailySummary,
+    bridge: PeriodBridge,
+    win: ChartWindows,
+    daily_bars: str,
+    ins: AgyInsightsBundle,
+) -> str {
+    if s.rows == 0 && d.days == 0 && !ins.has_scan {
+        let empty = "<div class=\"card\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your usage and populate this dashboard.</p></div>"
+        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Tokens · last 7 days", change: "No readings", stamp: "" })
+    }
+
+    let hero_tok = if ins.recent_7d.total_tokens > 0 { ins.recent_7d.total_tokens }
+        else if bridge.recent_tokens > 0 { bridge.recent_tokens }
+        else { d.total_tokens }
+    let prior_tok = if ins.prior_7d.total_tokens > 0 { ins.prior_7d.total_tokens } else { bridge.prior_tokens }
+    let sub_lbl = if ins.recent_7d.start_day.len() == 10 {
+        "Tokens · ${period_range(ins.recent_7d)}"
+    } else {
+        "Tokens · last 7 days"
+    }
+    let hdr = ShellHeader {
+        tokens_headline: fmt_compact_u64(hero_tok),
+        sub_label: sub_lbl,
+        change: pct_delta_badge(hero_tok, prior_tok),
+        stamp: day_label(ins.coverage_day),
+    }
+
+    let body = ""
+    body.push(render_overview_cards(ins, d))
+    body.push(render_value_cards(ins, s, d))
+    body.push(render_compare_cards(ins))
+    body.push(render_weeks_cards(ins, bridge))
+    body.push(render_more_hub(ins))
+    body.push(render_all_models_card(ins))
+    body.push(render_behavior_cards(ins))
+    body.push(render_daily_cards(ins, daily_bars, win))
+    body.push(render_cache_cards(ins))
+    body.push(render_speed_cards(ins))
+    body.push(render_capacity_cards(ins))
+
+    dashboard_shell(body, hdr)
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
 
 test "fmt_compact_u64 formats small, K, M, and B values with half-up rounding" {
     assert fmt_compact_u64(0) == "0"
@@ -607,152 +1001,58 @@ test "fmt_compact_u64 formats small, K, M, and B values with half-up rounding" {
     assert fmt_compact_u64(1250000000) == "1.3B"
 }
 
-test "render_mobile_dashboard shows empty-state recovery banner when no data recorded" {
+test "Daybreak Insights renders zero-JS 10-destination dashboard with no remaining quota" {
     let s = HistorySummary {
-        rows: 0, days: 0, tok_max: 0, tok_p50: 0, tok_p95: 0,
-        latest_calls: 0, latest_life_tokens: 0, latest_life_usd_x10000: 0,
-        latest_5h_tokens: 0, latest_5h_usd_x10000: 0,
-        usd_5h_p50_x10000: 0, usd_5h_p95_x10000: 0, usd_5h_peak_x10000: 0,
+        rows: 10, days: 5, tok_max: 50000000, tok_p50: 10000000, tok_p95: 40000000,
+        latest_calls: 100, latest_life_tokens: 100000000, latest_life_usd_x10000: 500000,
+        latest_5h_tokens: 5000000, latest_5h_usd_x10000: 20000,
+        usd_5h_p50_x10000: 15000, usd_5h_p95_x10000: 30000, usd_5h_peak_x10000: 40000,
     }
     let d = DailySummary {
-        days: 0, calls_sum: 0, total_tokens: 0, cost_x10000: 0,
-        gemini_cost_x10000: 0, third_party_cost_x10000: 0, cache_saved_x10000: 0,
+        days: 14, calls_sum: 100, total_tokens: 100000000, cost_x10000: 500000,
+        gemini_cost_x10000: 480000, third_party_cost_x10000: 20000, cache_saved_x10000: 1500000,
     }
-    let c = CapSummary {
-        windows: 0, gemini_windows: 0, third_party_windows: 0,
-        gemini_spend_x10000: 0, third_party_spend_x10000: 0,
+    let br = PeriodBridge {
+        prior_days: 7, recent_days: 7, prior_calls: 40, recent_calls: 60,
+        prior_tokens: 40000000, recent_tokens: 60000000, prior_cost_x10000: 200000, recent_cost_x10000: 300000,
+        prior_cache_hit_x10: 910, recent_cache_hit_x10: 940, delta_cost_neg: false, delta_cost_abs_x10000: 100000,
     }
-    let a = DashboardAnalytics {
-        has_live_quota: false, has_gem_5h: false, has_gem_wk: false, has_tp_5h: false, has_tp_wk: false,
-        stamp: "", week_chart: "", updated_label: "",
-        gem_5h_rem_x10: 0, gem_wk_rem_x10: 0, gem_5h_reset: "", gem_wk_reset: "",
-        tp_5h_rem_x10: 0, tp_wk_rem_x10: 0, tp_5h_reset: "", tp_wk_reset: "",
-        resets: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
-        bridge: PeriodBridge { prior_days: 0, recent_days: 0, prior_calls: 0, recent_calls: 0, prior_tokens: 0, recent_tokens: 0, prior_cost_x10000: 0, recent_cost_x10000: 0, prior_cache_hit_x10: 0, recent_cache_hit_x10: 0, delta_cost_neg: false, delta_cost_abs_x10000: 0 },
-        insights: DailyInsights { days: 0, calls_sum: 0, cache_saved_x10000: 0, overall_cache_hit_x10: 0, avg_calls_per_day: 0, avg_tokens_per_call: 0, avg_cost_per_day_x10000: 0, gemini_share_pct: 0, third_party_share_pct: 0 },
-        daily_chart: "", chart_range_label: "", chart_7d_x10000: 0, chart_14d_x10000: 0, chart_14d_avg_x10000: 0, chart_30d_x10000: 0,
-        latest_5h_tokens: 0, latest_5h_usd_x10000: 0, usd_5h_p50_x10000: 0, usd_5h_p95_x10000: 0, usd_5h_peak_x10000: 0,
-        model_breakdown_html: "",
+    let win = ChartWindows { range_label: "Dec 15–28", total_7d_x10000: 300000, total_14d_x10000: 500000, avg_14d_x10000: 35714, total_30d_x10000: 500000 }
+    let p7 = PeriodSlice {
+        label: "Last 7 days", start_day: "2026-12-22", end_day: "2026-12-28", days: 7, calls: 60, tasks: 12,
+        fresh_in: 3000000, cache_read: 55000000, out: 2000000, thinking: 800000, visible: 1200000, total_tokens: 60000000,
+        cost_x10000: 300000, uncached_x10000: 1200000, cache_saved_x10000: 900000, cache_hit_x10: 948, thinking_share_x10: 400, out_share_x10: 33,
+        avg_tokens_task: 5000000, avg_cost_task_x10000: 25000,
     }
-    let html = render_mobile_dashboard_full(s, d, c, a)
-    assert html.contains("No usage recorded yet")
-    assert html.contains("agy-publish")
-    assert !html.contains("Lifetime Overview")
-}
-
-test "render_mobile_dashboard_full renders unified cards without jargon or overlapping 5h sum" {
-    let s = HistorySummary {
-        rows: 105, days: 15, tok_max: 100032027,
-        tok_p50: 25861801, tok_p95: 82655739,
-        latest_calls: 8557, latest_life_tokens: 919253260, latest_life_usd_x10000: 3772548,
-        latest_5h_tokens: 30000000, latest_5h_usd_x10000: 100000,
-        usd_5h_p50_x10000: 90000, usd_5h_p95_x10000: 250000, usd_5h_peak_x10000: 400000,
+    let ins = AgyInsightsBundle {
+        has_scan: true, coverage_day: "2026-12-28", recent_7d: p7.clone(), prior_7d: empty_period_slice("Prior 7d"),
+        rolling_30d: p7.clone(), month_mtd: p7.clone(), prev_month: empty_period_slice("Last month"), lifetime: p7,
+        live_5h_calls: 5, live_5h_tokens: 5000000, live_5h_usd_x10000: 20000, live_5h_stamp: "Dec 28 02:30",
+        top_base_models: [], all_variant_models: [], mixed_tasks: 0,
+        gemini_weeks: MeterWeekPair { pool: "gemini", has_pair: false, matched_hours: 0, current: empty_meter_cycle("gemini"), prior_full: empty_meter_cycle("gemini"), prior_matched: empty_meter_cycle("gemini"), completed: [] },
+        tp_weeks: MeterWeekPair { pool: "3p", has_pair: false, matched_hours: 0, current: empty_meter_cycle("3p"), prior_full: empty_meter_cycle("3p"), prior_matched: empty_meter_cycle("3p"), completed: [] },
+        behavior_rows: [], peak_bands: [], heatmap_28d: [], hour_blocks: [],
+        active_days: 10, longest_streak: 5, busiest_day: "2026-12-27", busiest_day_usd_x10000: 100000,
+        cheapest_day: "2026-12-26", cheapest_day_usd_x10000: 5000, weekday_avg_usd_x10000: 40000, weekend_avg_usd_x10000: 20000,
+        prompt_under_50k: 30, prompt_50k_100k: 20, prompt_100k_200k: 8, prompt_over_200k: 2,
+        overall_ttft_p50_ms: 1200, overall_ttft_p95_ms: 3500, overall_wall_p50_ms: 3000, overall_wall_p95_ms: 8000,
+        overall_tps_p50_x10: 650, compactions: 1, failed_calls: 0, tool_cats: [], total_tools: 0, total_tool_failures: 0,
+        gemini_cap: PoolCapacity { pool: "gemini", intervals: 10, cap_5h_p50_x10000: 300000, cap_wk_p50_x10000: 1200000, cap_wk_min_x10000: 1150000, cap_wk_max_x10000: 1220000, weekly_demand_x10000: 300000, demand_pct: 25, exhaustions: 0, verdict: "Comfortable at your pace" },
+        tp_cap: PoolCapacity { pool: "3p", intervals: 2, cap_5h_p50_x10000: 22200, cap_wk_p50_x10000: 44500, cap_wk_min_x10000: 44000, cap_wk_max_x10000: 45000, weekly_demand_x10000: 10000, demand_pct: 22, exhaustions: 0, verdict: "Need more cap checks" },
+        highlights: ["7-day tokens up 50.0%."],
     }
-    let d = DailySummary {
-        days: 31, calls_sum: 8557, total_tokens: 919253260, cost_x10000: 3772548,
-        gemini_cost_x10000: 3639712, third_party_cost_x10000: 132837, cache_saved_x10000: 20709500,
-    }
-    let c = CapSummary {
-        windows: 70, gemini_windows: 65, third_party_windows: 5,
-        gemini_spend_x10000: 1131100, third_party_spend_x10000: 10800,
-    }
-    let a = DashboardAnalytics {
-        has_live_quota: true, has_gem_5h: true, has_gem_wk: true, has_tp_5h: true, has_tp_wk: true,
-        stamp: "", week_chart: "",
-        updated_label: "Dec 27",
-        gem_5h_rem_x10: 918,
-        gem_wk_rem_x10: 405,
-        gem_5h_reset: "Resets Dec 27, 02:51 UTC",
-        gem_wk_reset: "Resets Dec 31, 18:36 UTC",
-        tp_5h_rem_x10: 1000,
-        tp_wk_rem_x10: 986,
-        tp_5h_reset: "Full · ready",
-        tp_wk_reset: "Resets Dec 27, 20:30 UTC",
-        resets: ResetSummary {
-            snapshots: 105,
-            gemini_refills: 0,
-            third_party_refills: 1,
-            gemini_5h_avg_cap_x10000: 287700,
-            gemini_wk_avg_cap_x10000: 1163400,
-        },
-        bridge: PeriodBridge {
-            prior_days: 7,
-            recent_days: 7,
-            prior_calls: 2274,
-            recent_calls: 1767,
-            prior_tokens: 305221237,
-            recent_tokens: 264183831,
-            prior_cost_x10000: 1108800,
-            recent_cost_x10000: 659300,
-            prior_cache_hit_x10: 944,
-            recent_cache_hit_x10: 958,
-            delta_cost_neg: true,
-            delta_cost_abs_x10000: 449500,
-        },
-        insights: DailyInsights {
-            days: 31,
-            calls_sum: 8557,
-            cache_saved_x10000: 20709500,
-            overall_cache_hit_x10: 937,
-            avg_calls_per_day: 276,
-            avg_tokens_per_call: 107427,
-            avg_cost_per_day_x10000: 121700,
-            gemini_share_pct: 96,
-            third_party_share_pct: 4,
-        },
-        daily_chart: view_zero_bar("Dec 22"),
-        chart_range_label: "Dec 14–27",
-        chart_7d_x10000: 659300,
-        chart_14d_x10000: 1768100,
-        chart_14d_avg_x10000: 126300,
-        chart_30d_x10000: 3698300,
-        latest_5h_tokens: 100032027,
-        latest_5h_usd_x10000: 122083,
-        usd_5h_p50_x10000: 86800,
-        usd_5h_p95_x10000: 230000,
-        usd_5h_peak_x10000: 305100,
-        model_breakdown_html: "",
-    }
-    let html = render_mobile_dashboard_full(s, d, c, a)
-    assert html.contains("Lifetime Overview")
-    assert html.contains("919.3M")
-    assert html.contains("Live Quota")
-    assert html.contains("91.8% left")
-    assert html.contains("7-Day Trend")
-    assert html.contains("-$44.95")
-    assert html.contains("Cache &amp; Model Mix")
-    assert html.contains("93.7%")
-    assert html.contains("Observed Gemini window spend")
-    assert html.contains("Median (p50)")
-    assert html.contains("repeat(3,minmax(0,1fr))")
-    assert html.contains(".reading+.reading")
-    assert !html.contains("$1,016.21")
-    assert !html.contains("Pure native Blood dashboard")
-    assert !html.contains("cap_history.csv")
-    assert !html.contains("fixed-point integer math")
-    assert !html.contains("Blood v1.0.0")
-}
-
-test "Daybreak renders a safe empty chart and distinguishes unavailable quota" {
-    let missing = quota_ring("Weekly", 0, "—", "No reading")
-    assert missing.contains("unavailable")
-    assert !missing.contains(">0%<")
-    let zero = day_column("2026-12-27", "$0.00", 0, false)
-    assert zero.contains("height:0%")
-    assert zero.contains("Dec 27")
-    let page = dashboard_shell("", DaybreakHeader { value: "$0.00", change: "<missing>", stamp: "" })
-    assert page.contains("&lt;missing&gt;")
-    assert page.contains("tab-home")
-    assert page.contains("theme-flip")
-    assert !page.contains("<script")
-}
-
-test "Daybreak handles an all-zero week" {
-    let rows: Vec<DailyRow> = [DailyRow {
-        day: "2026-12-27", calls: 0, fresh_in: 0, cache_read: 0, total_tokens: 0,
-        cost_x10000: 0, gemini_cost_x10000: 0, third_party_cost_x10000: 0, cache_saved_x10000: 0,
-    }]
-    assert render_week_chart(rows).contains("No API value recorded")
-    assert quota_value(false, 0) == "No reading"
-    assert quota_value(true, 0) == "0.0% left"
+    let html = render_insights_dashboard(s, d, br, win, view_zero_bar("12-26"), ins)
+    assert !html.contains("<script")
+    assert !html.contains("Quota left")
+    assert !html.contains("Live Quota")
+    assert !html.contains("% left")
+    assert html.contains("Token Breakdown")
+    assert html.contains("Top 3 Model Share")
+    assert html.contains("5 Key Metrics")
+    assert html.contains("Meter Weeks")
+    assert html.contains("Behavior Changes")
+    assert html.contains("Subscription Capacity")
+    assert html.contains("tab-overview")
+    assert html.contains("tab-capacity")
+    assert html.contains("theme-flip")
 }

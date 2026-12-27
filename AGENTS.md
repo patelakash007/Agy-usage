@@ -9,20 +9,22 @@ Read this first before making any change to `Agy-usage`.
 
 ## Architecture (`v1.0.0`, Native Blood)
 - **`agy-publish`** — the only user-facing command (symlinked to `~/.local/bin/agy-publish`). Runs `blood/agy_usage <root> <stage_dir>`, atomically moves the 5 allowlisted public files (`index.html`, `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`), commits on `main`, and pushes to GitHub Pages.
-- **`blood/`** — 5 focused modules + `package.blood`:
+- **`blood/`** — 7 focused modules + `package.blood`:
   1. `csv.blood` (`.Early`) — single RFC-4180 CSV scanner, typed table parsers (`parse_daily_table`, `parse_history_table`, `parse_cap_table`), exact integer/USD parsers, UTF-8 & display formatters.
   2. `privacy.blood` (`.Early`) — explicit per-file CSV column allowlists (`42 / 15 / 8`), zero-clone single-pass matcher for all 16 blocked payment terms, and fail-closed `sanitize_public_*_strict` helpers.
-  3. `analyze.blood` (`.Early`) — all exact integer math over parsed row vectors (`HistorySummary`, `DailySummary`, `CapSummary`, `DailyInsights`, `PeriodBridge`, `ResetSummary`, `ChartWindows`, `validate_plans_csv`).
-  4. `dashboard.blood` — zero-JS **Sketchbook × Neobrutalism** mobile HTML renderer (`render_mobile_dashboard_full` + `render_daily_bar_chart_from_rows`) with 6 CSS radio tabs (`All`, `Home`, `Quota`, `Daily`, `Trend`, `Models`), pure-CSS `◐ Theme` toggle, and all 7 cards wired.
-  5. `main.blood` — live `agy usage --json` probe (graceful offline fallback), metadata-only transcript count, deduplicated `history.csv` append, `FINDINGS.md` quick-status update, staged export, and unit tests.
-- **Intentionally excluded:** no offline `report.html`, no `blood/wasm/`, no JavaScript, no extra CLI subcommands or flags.
+  3. `scanner.blood` (`.Early`) — read-only metadata scanner over `~/.gemini/antigravity-cli/conversations/*.db` via `sqlite3 :memory:`, pure Native Blood protobuf decoder for `steps.metadata` (`step_type` 14, 15, 23, 132), verified model-enum catalog, and exact integer micro-USD pricing. Never reads prompts, replies, tool arguments, or exports raw IDs.
+  4. `analyze.blood` (`.Early`) — exact integer summaries over parsed CSV tables (`HistorySummary`, `DailySummary`, `CapSummary`, `DailyInsights`, `PeriodBridge`, `ResetSummary`, `ChartWindows`, `validate_plans_csv`).
+  5. `insights.blood` (`.Early`) — deep analytics over scanned calls + CSV history: `daily_history.csv` merge, unbiased per-model & effort stats, single-model task costs, meter-aligned weekly comparisons, workload-adjusted behavior change detection, IST on-peak vs. off-peak latency/speed, 28-day heatmap, tool reliability, and practical subscription capacity.
+  6. `dashboard.blood` — zero-JS **Daybreak Insights** mobile HTML renderer (`render_insights_dashboard`) with 10 destinations via 5 bottom nav tabs (`Overview`, `Value`, `Compare`, `Weeks`, `More` → `All Models`, `Behavior Changes`, `Daily Activity`, `Cache & Efficiency`, `Speed & Tools`, `Subscription Capacity`, plus `All` and light/dark toggle). No current remaining-quota balance is shown.
+  7. `main.blood` — scans local DBs, probes live `agy usage --json` (graceful offline fallback), updates `daily_history.csv` + deduplicated `history.csv` + `FINDINGS.md` quick status, renders `index.html`, and writes strictly sanitized files to `<stage_dir>`.
+- **Intentionally excluded:** no offline `report.html`, no `blood/wasm/`, no JavaScript, no remaining-quota balance UI, no extra CLI subcommands or flags.
 
 ## Rules (Non-Negotiable)
-- **Exact fixed-point integer math** (USD scaled by `10000`, cache hit % scaled by `10`), half-up rounding — no floats.
+- **Exact fixed-point integer math** (USD scaled by `10000` / micro-USD `1000000`, cache hit % scaled by `10`), half-up rounding — no floats.
 - **Single CSV reader:** add new columns or parsing fixes in `blood/csv.blood`; do not duplicate CSV loops.
 - **Ownership & lint:** mark small value-only structs `@derive(Copy)` (≤ 64 bytes); keep `blood lint` at **`ok: 0 lint findings`**.
-- **Privacy & safety:** never read or publish prompts, replies, IDs, payment amounts (`plans.csv`), or `FINDINGS.md` content below `<!-- end quick status -->`. Never commit `blood/agy_usage` or gitignored personal files.
-- **Keep `index.html` zero-JS** and mobile-friendly (`360px`–`390px`, light & dark mode).
+- **Privacy & safety:** never read or publish prompts, replies, tool arguments, raw IDs, payment amounts (`plans.csv`), or `FINDINGS.md` content below `<!-- end quick status -->`. Never commit `blood/agy_usage` or gitignored personal files.
+- **Keep `index.html` zero-JS**, mobile-friendly (`360px`–`390px`, light & dark mode), and free of current remaining-quota displays.
 - **Use `command -v clang`** instead of `which clang` on Termux.
 
 ## Verification Before Committing
