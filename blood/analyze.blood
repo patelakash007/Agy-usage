@@ -140,13 +140,12 @@ pub struct PlanSummary {
     pub invalid_rows: u64
 }
 
-fn day_key_str(s: str) -> u64 {
-    let bs = std.bytes.of_str(s)
+fn day_key_compact(data: [u8], start: u64, end: u64) -> u64 {
     let key: u64 = 0
-    let i: u64 = 0
+    let i = start
     let digits: u64 = 0
-    while i < bs.len() && digits < 8 {
-        let b = bs[i]
+    while i < end && digits < 8 {
+        let b = data[i]
         if b >= 48 && b <= 57 {
             key = key * 10 + (b - 48).to_u64()
             digits = digits + 1
@@ -154,6 +153,11 @@ fn day_key_str(s: str) -> u64 {
         i = i + 1
     }
     key
+}
+
+fn day_key_str(s: str) -> u64 {
+    let bs = std.bytes.of_str(s)
+    day_key_compact(bs.view_of(), 0, bs.len())
 }
 
 pub fn summarize_history_rows(rows: Vec<HistoryRow>) -> HistorySummary {
@@ -446,6 +450,24 @@ fn strip_leading_zero(dd: str) -> str {
     }
 }
 
+pub fn fmt_reset_utc(iso: str) -> str {
+    if iso.len() == 0 {
+        return ""
+    }
+    if iso.len() >= 16 && iso.byte(4) == 45 && iso.byte(7) == 45 && (iso.byte(10) == 84 || iso.byte(10) == 32) {
+        let mm = iso[5..7].clone()
+        let dd = strip_leading_zero(iso[8..10].clone())
+        let hhmm = iso[11..16].clone()
+        if iso.ends_with("Z") {
+            "Resets ${month_short(mm)} ${dd}, ${hhmm} UTC"
+        } else {
+            "Resets ${month_short(mm)} ${dd}, ${hhmm}"
+        }
+    } else {
+        "Resets ${iso}"
+    }
+}
+
 pub fn compute_chart_windows(rows: Vec<DailyRow>) -> ChartWindows {
     let total = rows.len()
     if total == 0 {
@@ -551,21 +573,6 @@ fn eq_ci_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
         i = i + 1
     }
     true
-}
-
-fn day_key_compact(data: [u8], start: u64, end: u64) -> u64 {
-    let key: u64 = 0
-    let i = start
-    let digits: u64 = 0
-    while i < end && digits < 8 {
-        let b = data[i]
-        if is_digit_b(b) {
-            key = key * 10 + (b - 48).to_u64()
-            digits = digits + 1
-        }
-        i = i + 1
-    }
-    key
 }
 
 pub fn validate_plans_csv(data: [u8]) -> PlanSummary {

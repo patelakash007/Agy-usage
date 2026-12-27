@@ -771,12 +771,12 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } 
         updated_label: updated_badge,
         gem_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_5h_x10000),
         gem_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.gemini_weekly_x10000),
-        gem_5h_reset: if active_quota.gemini_5h_reset.len() > 0 { "Resets ${active_quota.gemini_5h_reset}" } else { "" },
-        gem_wk_reset: if active_quota.gemini_weekly_reset.len() > 0 { "Resets ${active_quota.gemini_weekly_reset}" } else { "" },
+        gem_5h_reset: fmt_reset_utc(active_quota.gemini_5h_reset),
+        gem_wk_reset: fmt_reset_utc(active_quota.gemini_weekly_reset),
         tp_5h_rem_x10: frac_x10000_to_pct_x10(active_quota.third_party_5h_x10000),
         tp_wk_rem_x10: frac_x10000_to_pct_x10(active_quota.third_party_weekly_x10000),
-        tp_5h_reset: if active_quota.third_party_5h_reset.len() > 0 { "Resets ${active_quota.third_party_5h_reset}" } else { "" },
-        tp_wk_reset: if active_quota.third_party_weekly_reset.len() > 0 { "Resets ${active_quota.third_party_weekly_reset}" } else { "" },
+        tp_5h_reset: fmt_reset_utc(active_quota.third_party_5h_reset),
+        tp_wk_reset: fmt_reset_utc(active_quota.third_party_weekly_reset),
         resets,
         bridge,
         insights: ins,
@@ -874,6 +874,8 @@ test "analyze module summarizes daily, bridge, insights, and windows" {
     assert w.total_7d_x10000 == 140000
     assert w.total_14d_x10000 == 210000
     assert w.range_label == "Dec 1–8"
+    assert fmt_reset_utc("2026-12-27T02:51:49Z") == "Resets Dec 27, 02:51 UTC"
+    assert fmt_reset_utc("") == ""
 }
 
 test "plans validator accepts valid rows and rejects bad dates" {

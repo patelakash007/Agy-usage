@@ -5,23 +5,18 @@ namespace agy_usage
 // and fail-closed strict helpers for atomic snapshot staging.
 //
 // ---------------------------------------------------------------------------
-// PR 4 Atomic Shell-Staging Interface (for `blood/main.blood` & `agy-watch`)
+// Atomic Staging Interface (used by `blood/main.blood` & `agy-publish`)
 // ---------------------------------------------------------------------------
-// 1. `publish-export` in `blood/main.blood` calls the strict helpers:
+// 1. `blood/main.blood` calls the strict helpers:
 //      - `sanitize_public_csv_strict("history", h_str)`
 //      - `sanitize_public_csv_strict("daily", d_str)`
 //      - `sanitize_public_csv_strict("caps", c_str)`
 //      - `sanitize_public_findings_strict(f_str)`
-// 2. If ANY helper returns `!result.ok`, `publish-export` writes
-//    `"export error [${result.error_code}]: ${result.error_message}\n"` to stderr
-//    and aborts with a non-zero exit status before touching tracked files.
-// 3. `agy-watch`'s `publish` flow creates a temporary staging directory
-//    (e.g. `stage="$root/.publish-stage-$$"` with `trap 'rm -rf "$stage"' EXIT`),
-//    runs `"$bin" publish-export "$root" --stage-dir "$stage"` to write verified
-//    `index.html`, `examples/history.csv`, `examples/daily_history.csv`,
-//    `examples/cap_history.csv`, and `examples/FINDINGS.md` into `$stage`, and
-//    only after a zero exit status atomically moves (`mv`) each staged file into
-//    place before running `git add` / `git commit` / `git push`.
+// 2. If ANY helper returns `!result.ok`, `main.blood` writes an error to stderr
+//    and exits non-zero before touching tracked files.
+// 3. `agy-publish` creates a temporary staging directory with trap cleanup,
+//    runs `blood/agy_usage <root> <stage_dir>`, and only after exit 0 moves
+//    the 5 allowlisted files into place before committing & pushing.
 // ---------------------------------------------------------------------------
 
 // Move-only structured result for fail-closed export sanitization (no @derive(Copy)).
@@ -113,10 +108,20 @@ fn is_blocked_public_span(s: str, start: u64, end: u64) -> bool {
                 return true
             }
         } else if b == 114 {
-            // 'r': rupee, rs.
-            if match_ci_at(s, i, end, "rupee")
-                || match_ci_at(s, i, end, "rs.") {
+            // 'r': rupee, word-bounded rs.
+            if match_ci_at(s, i, end, "rupee") {
                 return true
+            }
+            if match_ci_at(s, i, end, "rs.") {
+                let prev_is_word = if i == start {
+                    false
+                } else {
+                    let pb = s.byte(i - 1)
+                    (pb >= 48 && pb <= 57) || (pb >= 65 && pb <= 90) || (pb >= 97 && pb <= 122) || pb == 95
+                }
+                if !prev_is_word {
+                    return true
+                }
             }
         } else if b == 226 {
             // 0xE2: UTF-8 lead byte for ₹ (0xE2 0x82 0xB9)
@@ -279,83 +284,6 @@ fn find_header_col(text: str, starts: Vec<u64>, ends: Vec<u64>, name: str) -> u6
         i = i + 1
     }
     std.u64.MAX
-}
-
-fn count_schema_matches(text: str, starts: Vec<u64>, ends: Vec<u64>, allow: Vec<str>) -> u64 {
-    let matches: u64 = 0
-    let k: u64 = 0
-    while k < allow.len() {
-        if find_header_col(text, starts, ends, allow[k]) != std.u64.MAX {
-            matches = matches + 1
-        }
-        k = k + 1
-    }
-    matches
-}
-
-fn infer_public_csv_kind(text: str) -> str {
-    let n = text.len()
-    if n == 0 {
-        return ""
-    }
-    let i: u64 = 0
-    if n >= 3 && text.byte(0) == 239 && text.byte(1) == 187 && text.byte(2) == 191 {
-        i = 3
-    }
-    let h_starts = std.Vec.new<u64>()
-    let h_ends = std.Vec.new<u64>()
-    let fstart = i
-    let in_quote = false
-    let done = false
-    while i <= n && !done {
-        let at_end = i == n
-        let b: u8 = if at_end { 10 } else { text.byte(i) }
-        if !at_end && in_quote {
-            if b == 34 {
-                if i + 1 < n && text.byte(i + 1) == 34 {
-                    i = i + 2
-                } else {
-                    in_quote = false
-                    i = i + 1
-                }
-            } else {
-                i = i + 1
-            }
-        } else if !at_end && b == 34 {
-            in_quote = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && text.byte(fend - 1) == 13 {
-                fend = fend - 1
-            }
-            h_starts.push(fstart)
-            h_ends.push(fend)
-            if b == 10 {
-                done = true
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            i = i + 1
-        }
-    }
-    if in_quote {
-        return ""
-    }
-    let hm = count_schema_matches(text, h_starts, h_ends, history_allowlist())
-    let dm = count_schema_matches(text, h_starts, h_ends, daily_allowlist())
-    let cm = count_schema_matches(text, h_starts, h_ends, cap_allowlist())
-    if hm == 0 && dm == 0 && cm == 0 {
-        return ""
-    }
-    if hm >= dm && hm >= cm {
-        "history"
-    } else if dm >= hm && dm >= cm {
-        "daily"
-    } else {
-        "caps"
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -640,14 +568,18 @@ test "is_blocked_public_line matches all 16 blocked terms case-insensitively" {
     assert is_blocked_public_line("Paid-Usd=20")
     assert is_blocked_public_line("cost in RuPeE")
     assert is_blocked_public_line("Rs. 1500")
+    assert is_blocked_public_line("(rs. 100)")
+    assert is_blocked_public_line("rs.")
     assert is_blocked_public_line("Plan cost: ₹1999")
     assert is_blocked_public_line("₹")
 
-    // Safe lines and near-end-of-line boundary checks
+    // Safe lines, word-boundary checks, and near-end-of-line checks
     assert !is_blocked_public_line("")
     assert !is_blocked_public_line("p")
     assert !is_blocked_public_line("pa")
     assert !is_blocked_public_line("rs")
+    assert !is_blocked_public_line("in the last 24 hours.")
+    assert !is_blocked_public_line("headers.length")
     assert !is_blocked_public_line("2026-12-27,10,1.00,Gemini 4 Neon · → $12.50")
     assert !is_blocked_public_line("timestamp_local,cli_version,lifetime_api_usd")
 }
@@ -738,17 +670,4 @@ test "sanitize_public_findings_strict validates marker and returns structured er
     assert ok_res.content.contains("Calls: 42")
     assert !ok_res.content.contains("₹")
     assert !ok_res.content.contains("Private notes")
-}
-
-// ---------------------------------------------------------------------------
-// FINDINGS.md quick-status marker check (fail closed when missing)
-// ---------------------------------------------------------------------------
-
-pub fn has_quick_status_marker(text: str) -> bool {
-    let marker = "<!-- end quick status -->"
-    let pos_opt = (try text.find(marker)).ok()
-    match pos_opt {
-        .Some(_) => true,
-        .None => false,
-    }
 }

@@ -160,7 +160,12 @@ pub fn csv_field_str(data: [u8], start: u64, end: u64) -> str {
     if end <= start {
         return ""
     }
-    std.bytes.to_str(data[start..end]) ?? ""
+    let raw = std.bytes.to_str(data[start..end]) ?? ""
+    if raw.contains("\"\"") {
+        raw.replace("\"\"", "\"")
+    } else {
+        raw
+    }
 }
 
 // Exact integer parser over an unquoted byte span.
@@ -438,6 +443,11 @@ test "csv scanner skips whitespace lines, strips CRLF, and unquotes final EOF fi
     assert csv_field_str(eof_q.view_of(), g1.start, g1.end) == "quoted_final"
     assert g1.row_end
     assert g1.eof
+
+    let dbl_q = std.bytes.of_str("h0\n\"a\"\"b\"")
+    let p3 = csv_skip_blank_rows(dbl_q.view_of(), csv_skip_header(dbl_q.view_of()))
+    let q0 = csv_next_field(dbl_q.view_of(), p3)
+    assert csv_field_str(dbl_q.view_of(), q0.start, q0.end) == "a\"b"
 }
 
 test "csv numeric parsers handle integers and 5th-digit USD rounding" {

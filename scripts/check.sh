@@ -94,12 +94,7 @@ check_shell_scripts() {
   fi
 
   for rel in agy-publish scripts/check.sh .githooks/pre-commit; do
-    allow_fallback=0
-    if [ "$rel" != "agy-watch" ]; then
-      allow_fallback=1
-    fi
-
-    if ! materialize_path "$rel" "$allow_fallback"; then
+    if ! materialize_path "$rel" 1; then
       fail "Shell script missing: $rel"
       sh_ok=0
       continue
@@ -172,7 +167,7 @@ check_forbidden_files() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Privacy scan on public files (16 blocked payment terms from public_export.blood)
+# 3. Privacy scan on public files (16 blocked payment terms from blood/privacy.blood)
 # ---------------------------------------------------------------------------
 check_privacy_terms() {
   priv_ok=1
@@ -331,7 +326,7 @@ check_csv_files() {
 # ---------------------------------------------------------------------------
 # 5. HTML dashboard smoke check
 # ---------------------------------------------------------------------------
-check_web_and_wasm() {
+check_html_dashboard() {
   if ! materialize_path "index.html" 0 || [ ! -s "$MATERIALIZED_PATH" ]; then
     fail "HTML file missing or empty: index.html"
   else
@@ -391,7 +386,7 @@ check_shell_scripts
 check_forbidden_files
 check_privacy_terms
 check_csv_files
-check_web_and_wasm
+check_html_dashboard
 check_blood
 
 if [ "$ERRORS" -gt 0 ]; then
