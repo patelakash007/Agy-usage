@@ -13,183 +13,61 @@ pub struct ResetSummary {
     pub gemini_wk_avg_cap_x10000: u64
 }
 
-fn bytes_equal(a: [u8], b: [u8]) -> bool {
-    let na = a.len()
-    if na != b.len() { return false }
-    let i: u64 = 0
-    while i < na {
-        if a[i] != b[i] { return false }
-        i = i + 1
-    }
-    true
-}
-
-pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
-    let n = hist_data.len()
-    let i: u64 = 0
-    while i < n && hist_data[i] != 10 { i = i + 1 }
-    if i < n { i = i + 1 }
-
-    let snaps: u64 = 0
+pub fn detect_bonus_resets_from_rows(hist_rows: Vec<HistoryRow>, cap_rows: Vec<CapRow>) -> ResetSummary {
+    let snaps = hist_rows.len()
     let gem_refills: u64 = 0
     let tp_refills: u64 = 0
 
     let prev_g_rem: u64 = 0
-    let prev_g_rst = std.Vec.new<u8>()
+    let prev_g_rst = ""
     let has_prev_g = false
 
     let prev_t_rem: u64 = 0
-    let prev_t_rst = std.Vec.new<u8>()
+    let prev_t_rst = ""
     let has_prev_t = false
 
-    let col: u64 = 0
-    let fstart = i
-    let in_quote = false
-    let r_g_rem: u64 = 0
-    let r_g_has = false
-    let r_g_rst = std.Vec.new<u8>()
-    let r_t_rem: u64 = 0
-    let r_t_has = false
-    let r_t_rst = std.Vec.new<u8>()
-    let has_content = false
-
-    while i <= n {
-        let at_end = i == n
-        let b: u8 = if at_end { 10 } else { hist_data[i] }
-        if !at_end && in_quote {
-            if b == 34 { in_quote = false }
-            i = i + 1
-        } else if !at_end && b == 34 {
-            in_quote = true
-            has_content = true
-            i = i + 1
-        } else if b == 44 || b == 10 {
-            let fend = i
-            if fend > fstart && hist_data[fend - 1] == 13 { fend = fend - 1 }
-            if fend > fstart {
-                has_content = true
-                if col == 3 {
-                    r_g_rem = parse_usd_x10000_bytes(hist_data, fstart, fend)
-                    r_g_has = true
-                } else if col == 5 {
-                    r_g_rst.clear()
-                    let k = fstart
-                    while k < fend { r_g_rst.push(hist_data[k]); k = k + 1 }
-                } else if col == 7 {
-                    r_t_rem = parse_usd_x10000_bytes(hist_data, fstart, fend)
-                    r_t_has = true
-                } else if col == 9 {
-                    r_t_rst.clear()
-                    let k = fstart
-                    while k < fend { r_t_rst.push(hist_data[k]); k = k + 1 }
-                }
+    let i: u64 = 0
+    while i < snaps {
+        let g_has = hist_rows[i].has_gemini_weekly_rem
+        let g_rst = hist_rows[i].gemini_weekly_reset.clone()
+        if g_has && g_rst.len() > 0 {
+            let g_rem = hist_rows[i].gemini_weekly_rem_x10000
+            if has_prev_g && g_rst == prev_g_rst && g_rem > prev_g_rem && g_rem - prev_g_rem > 20 {
+                gem_refills = gem_refills + 1
             }
-            if b == 10 {
-                if has_content {
-                    snaps = snaps + 1
-                    // Same reset timestamp & remaining quota jumped up by > 0.0020 (0.2%)
-                    if r_g_has && r_g_rst.len() > 0 {
-                        if has_prev_g && bytes_equal(r_g_rst.view_of(), prev_g_rst.view_of()) && r_g_rem > prev_g_rem && r_g_rem - prev_g_rem > 20 {
-                            gem_refills = gem_refills + 1
-                        }
-                        prev_g_rem = r_g_rem
-                        prev_g_rst.clear()
-                        let k: u64 = 0
-                        while k < r_g_rst.len() { prev_g_rst.push(r_g_rst[k]); k = k + 1 }
-                        has_prev_g = true
-                    }
-                    if r_t_has && r_t_rst.len() > 0 {
-                        if has_prev_t && bytes_equal(r_t_rst.view_of(), prev_t_rst.view_of()) && r_t_rem > prev_t_rem && r_t_rem - prev_t_rem > 20 {
-                            tp_refills = tp_refills + 1
-                        }
-                        prev_t_rem = r_t_rem
-                        prev_t_rst.clear()
-                        let k: u64 = 0
-                        while k < r_t_rst.len() { prev_t_rst.push(r_t_rst[k]); k = k + 1 }
-                        has_prev_t = true
-                    }
-                }
-                col = 0
-                r_g_rem = 0
-                r_g_has = false
-                r_g_rst.clear()
-                r_t_rem = 0
-                r_t_has = false
-                r_t_rst.clear()
-                has_content = false
-            } else {
-                col = col + 1
-            }
-            i = i + 1
-            fstart = i
-        } else {
-            if b != 13 && b != 32 && b != 9 { has_content = true }
-            i = i + 1
+            prev_g_rem = g_rem
+            prev_g_rst = g_rst
+            has_prev_g = true
         }
+
+        let t_has = hist_rows[i].has_third_party_weekly_rem
+        let t_rst = hist_rows[i].third_party_weekly_reset.clone()
+        if t_has && t_rst.len() > 0 {
+            let t_rem = hist_rows[i].third_party_weekly_rem_x10000
+            if has_prev_t && t_rst == prev_t_rst && t_rem > prev_t_rem && t_rem - prev_t_rem > 20 {
+                tp_refills = tp_refills + 1
+            }
+            prev_t_rem = t_rem
+            prev_t_rst = t_rst
+            has_prev_t = true
+        }
+        i = i + 1
     }
 
-    // Compute average Gemini 5h and weekly caps from cap_history.csv (cols 2:pool, 6:cap_5h, 7:cap_weekly)
-    let cn = cap_data.len()
-    let ci: u64 = 0
-    while ci < cn && cap_data[ci] != 10 { ci = ci + 1 }
-    if ci < cn { ci = ci + 1 }
-    let c_col: u64 = 0
-    let c_start = ci
-    let c_q = false
-    let c_is_gem = false
-    let c_5h: u64 = 0
-    let c_wk: u64 = 0
-    let c_has = false
     let g_5h_sum: u64 = 0
     let g_wk_sum: u64 = 0
     let g_5h_cnt: u64 = 0
     let g_wk_cnt: u64 = 0
-    let gem_lit = std.bytes.of_str("gemini")
-
-    while ci <= cn {
-        let at_end = ci == cn
-        let cb: u8 = if at_end { 10 } else { cap_data[ci] }
-        if !at_end && c_q {
-            if cb == 34 { c_q = false }
-            ci = ci + 1
-        } else if !at_end && cb == 34 {
-            c_q = true
-            c_has = true
-            ci = ci + 1
-        } else if cb == 44 || cb == 10 {
-            let cend = ci
-            if cend > c_start && cap_data[cend - 1] == 13 { cend = cend - 1 }
-            if cend > c_start {
-                c_has = true
-                if c_col == 2 {
-                    let s0 = if c_start < cend && cap_data[c_start] == 34 { c_start + 1 } else { c_start }
-                    let e0 = if cend > s0 && cap_data[cend - 1] == 34 { cend - 1 } else { cend }
-                    c_is_gem = bytes_equal(cap_data[s0..e0], gem_lit.view_of())
-                } else if c_col == 6 {
-                    c_5h = parse_usd_x10000_bytes(cap_data, c_start, cend)
-                } else if c_col == 7 {
-                    c_wk = parse_usd_x10000_bytes(cap_data, c_start, cend)
-                }
-            }
-            if cb == 10 {
-                if c_has && c_is_gem {
-                    if c_5h > 0 { g_5h_sum = g_5h_sum + c_5h; g_5h_cnt = g_5h_cnt + 1 }
-                    if c_wk > 0 { g_wk_sum = g_wk_sum + c_wk; g_wk_cnt = g_wk_cnt + 1 }
-                }
-                c_col = 0
-                c_is_gem = false
-                c_5h = 0
-                c_wk = 0
-                c_has = false
-            } else {
-                c_col = c_col + 1
-            }
-            ci = ci + 1
-            c_start = ci
-        } else {
-            if cb != 13 && cb != 32 && cb != 9 { c_has = true }
-            ci = ci + 1
+    let cn = cap_rows.len()
+    let ci: u64 = 0
+    while ci < cn {
+        if cap_rows[ci].pool == "gemini" {
+            let c5 = cap_rows[ci].cap_5h_x10000
+            let cw = cap_rows[ci].cap_weekly_x10000
+            if c5 > 0 { g_5h_sum = g_5h_sum + c5; g_5h_cnt = g_5h_cnt + 1 }
+            if cw > 0 { g_wk_sum = g_wk_sum + cw; g_wk_cnt = g_wk_cnt + 1 }
         }
+        ci = ci + 1
     }
 
     ResetSummary {
@@ -199,4 +77,25 @@ pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
         gemini_5h_avg_cap_x10000: if g_5h_cnt > 0 { (g_5h_sum + g_5h_cnt / 2) / g_5h_cnt } else { 0 },
         gemini_wk_avg_cap_x10000: if g_wk_cnt > 0 { (g_wk_sum + g_wk_cnt / 2) / g_wk_cnt } else { 0 },
     }
+}
+
+pub fn detect_bonus_resets(hist_data: [u8], cap_data: [u8]) -> ResetSummary {
+    detect_bonus_resets_from_rows(parse_history_table(hist_data), parse_cap_table(cap_data))
+}
+
+test "detect_bonus_resets handles refills, threshold, whitespace, and quoted EOF caps" {
+    let h = std.bytes.of_str("t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr\r\n  \t \r\n1,1,0.5,0.5000,r1,\"W1\",1.0,0.5000,a,\"T1\"\r\n2,1,0.4,0.5015,r1,\"W1\",1.0,0.8000,a,\"T1\"\r\n3,1,0.4,0.9000,r1,\"W1\",1.0,0.9500,a,\"T2\"\r\n   ")
+    let c = std.bytes.of_str("s,e,pool,rate,spend,ratio,c5,cw\r\n   \r\na,b,\"gemini\",r,1,4,30.00,120.00\r\nc,d,\"gemini\",r,1,4,40.00,\"140.00\"")
+    let r = detect_bonus_resets(h.view_of(), c.view_of())
+    let r_rows = detect_bonus_resets_from_rows(parse_history_table(h.view_of()), parse_cap_table(c.view_of()))
+    assert r.snapshots == 3
+    assert r.gemini_refills == 1
+    assert r.third_party_refills == 1
+    assert r.gemini_5h_avg_cap_x10000 == 350000
+    assert r.gemini_wk_avg_cap_x10000 == 1300000
+    assert r.snapshots == r_rows.snapshots
+    assert r.gemini_refills == r_rows.gemini_refills
+    assert r.third_party_refills == r_rows.third_party_refills
+    assert r.gemini_5h_avg_cap_x10000 == r_rows.gemini_5h_avg_cap_x10000
+    assert r.gemini_wk_avg_cap_x10000 == r_rows.gemini_wk_avg_cap_x10000
 }

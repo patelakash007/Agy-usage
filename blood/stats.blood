@@ -51,3 +51,115 @@ pub fn percentile_u64(vals: Vec<u64>, pct: u64) -> u64 {
     let idx = (n * pct) / 100
     if idx >= n { s[n - 1] } else { s[idx] }
 }
+
+// Non-overlapping 5-hour rolling window distribution (tokens and API USD).
+// Never sums overlapping 5-hour snapshots.
+pub struct Window5hStats {
+    pub count: u64
+    pub latest_tokens: u64
+    pub median_tokens: u64
+    pub p95_tokens: u64
+    pub peak_tokens: u64
+    pub latest_usd_x10000: u64
+    pub median_usd_x10000: u64
+    pub p95_usd_x10000: u64
+    pub peak_usd_x10000: u64
+}
+
+pub fn compute_5h_distribution_from_rows(rows: Vec<HistoryRow>) -> Window5hStats {
+    let n = rows.len()
+    let tok_vals = std.Vec.new<u64>()
+    let usd_vals = std.Vec.new<u64>()
+    let count: u64 = 0
+    let latest_tokens: u64 = 0
+    let peak_tokens: u64 = 0
+    let latest_usd_x10000: u64 = 0
+    let peak_usd_x10000: u64 = 0
+
+    let i: u64 = 0
+    while i < n {
+        let has_t = rows[i].has_last_5h_tokens
+        let has_u = rows[i].has_last_5h_usd
+        if has_t {
+            let t = rows[i].last_5h_tokens
+            tok_vals.push(t)
+            latest_tokens = t
+            if t > peak_tokens { peak_tokens = t }
+        }
+        if has_u {
+            let u = rows[i].last_5h_usd_x10000
+            usd_vals.push(u)
+            latest_usd_x10000 = u
+            if u > peak_usd_x10000 { peak_usd_x10000 = u }
+        }
+        if has_t || has_u {
+            count = count + 1
+        }
+        i = i + 1
+    }
+
+    Window5hStats {
+        count,
+        latest_tokens,
+        median_tokens: median_u64(tok_vals),
+        p95_tokens: percentile_u64(tok_vals, 95),
+        peak_tokens,
+        latest_usd_x10000,
+        median_usd_x10000: median_u64(usd_vals),
+        p95_usd_x10000: percentile_u64(usd_vals, 95),
+        peak_usd_x10000,
+    }
+}
+
+pub fn compute_5h_distribution(data: [u8]) -> Window5hStats {
+    compute_5h_distribution_from_rows(parse_history_table(data))
+}
+
+test "5h distribution handles empty, single-row, and multi-row history" {
+    let empty_csv = std.bytes.of_str("timestamp_local,cli_version\n   \r\n")
+    let e = compute_5h_distribution(empty_csv.view_of())
+    assert e.count == 0
+    assert e.latest_tokens == 0
+    assert e.median_tokens == 0
+    assert e.p95_tokens == 0
+    assert e.peak_tokens == 0
+    assert e.latest_usd_x10000 == 0
+    assert e.median_usd_x10000 == 0
+    assert e.p95_usd_x10000 == 0
+    assert e.peak_usd_x10000 == 0
+
+    let hdr = "t,v,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20,last_5h_tokens,last_5h_usd\n"
+    let single_csv = std.bytes.of_str("${hdr}2026-12-12 17:00:00,1.5.30,,,,,,,,,,,,,,,,,,,5000,1.2500")
+    let s1 = compute_5h_distribution(single_csv.view_of())
+    assert s1.count == 1
+    assert s1.latest_tokens == 5000
+    assert s1.median_tokens == 5000
+    assert s1.p95_tokens == 5000
+    assert s1.peak_tokens == 5000
+    assert s1.latest_usd_x10000 == 12500
+    assert s1.median_usd_x10000 == 12500
+    assert s1.p95_usd_x10000 == 12500
+    assert s1.peak_usd_x10000 == 12500
+
+    let r1 = "2026-12-12 17:00:00,1.5.30,,,,,,,,,,,,,,,,,,,1000,1.0000\r\n"
+    let r2 = "   \t\r\n"
+    let r3 = "2026-12-12 18:00:00,1.5.30,,,,,,,,,,,,,,,,,,,5000,5.0000\r\n"
+    let r4 = "2026-12-12 19:00:00,1.5.30,,,,,,,,,,,,,,,,,,,3000,3.0000\r\n"
+    let r5 = "2026-12-12 20:00:00,1.5.30,,,,,,,,,,,,,,,,,,,2000,\"2.0000\""
+    let multi_csv = std.bytes.of_str("${hdr}${r1}${r2}${r3}${r4}${r5}")
+    let rows = parse_history_table(multi_csv.view_of())
+    let m_from_rows = compute_5h_distribution_from_rows(rows)
+    let m = compute_5h_distribution(multi_csv.view_of())
+    assert m.count == 4
+    assert m.latest_tokens == 2000
+    assert m.median_tokens == 2500
+    assert m.p95_tokens == 5000
+    assert m.peak_tokens == 5000
+    assert m.latest_usd_x10000 == 20000
+    assert m.median_usd_x10000 == 25000
+    assert m.p95_usd_x10000 == 50000
+    assert m.peak_usd_x10000 == 50000
+    assert m.count == m_from_rows.count
+    assert m.median_usd_x10000 == m_from_rows.median_usd_x10000
+    assert m.peak_usd_x10000 == m_from_rows.peak_usd_x10000
+}

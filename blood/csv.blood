@@ -1,0 +1,469 @@
+namespace agy_usage
+
+// Shared RFC-4180-aware CSV field scanner, exact fixed-point parsers,
+// and single-pass typed table parsers for daily_history.csv, history.csv,
+// and cap_history.csv.
+
+@derive(Copy)
+pub struct CsvField {
+    pub start: u64
+    pub end: u64
+    pub next: u64
+    pub row_end: bool
+    pub eof: bool
+}
+
+pub struct DailyRow {
+    pub day: str
+    pub calls: u64
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub gemini_cost_x10000: u64
+    pub third_party_cost_x10000: u64
+    pub cache_saved_x10000: u64
+}
+
+pub struct HistoryRow {
+    pub timestamp_local: str
+    pub cli_version: str
+    pub gemini_weekly_rem_x10000: u64
+    pub has_gemini_weekly_rem: bool
+    pub gemini_weekly_reset: str
+    pub third_party_weekly_rem_x10000: u64
+    pub has_third_party_weekly_rem: bool
+    pub third_party_weekly_reset: str
+    pub lifetime_calls: u64
+    pub lifetime_total_tokens: u64
+    pub lifetime_api_usd_x10000: u64
+    pub last_5h_tokens: u64
+    pub has_last_5h_tokens: bool
+    pub last_5h_usd_x10000: u64
+    pub has_last_5h_usd: bool
+}
+
+pub struct CapRow {
+    pub pool: str
+    pub spend_usd_x10000: u64
+    pub cap_5h_x10000: u64
+    pub cap_weekly_x10000: u64
+}
+
+// Advances past the first header line (including its '\n').
+pub fn csv_skip_header(data: [u8]) -> u64 {
+    let n = data.len()
+    let i: u64 = 0
+    while i < n && data[i] != 10 {
+        i = i + 1
+    }
+    if i < n { i + 1 } else { n }
+}
+
+// Skips blank and whitespace-only rows (spaces, tabs, carriage returns),
+// both mid-file and at end-of-file without a trailing newline.
+pub fn csv_skip_blank_rows(data: [u8], pos: u64) -> u64 {
+    let n = data.len()
+    let p = pos
+    while p < n {
+        let j = p
+        let blank = true
+        while j < n && data[j] != 10 && blank {
+            let b = data[j]
+            if b != 32 && b != 9 && b != 13 {
+                blank = false
+            } else {
+                j = j + 1
+            }
+        }
+        if !blank {
+            return p
+        }
+        p = if j < n { j + 1 } else { n }
+    }
+    n
+}
+
+// Scans the next RFC-4180 field starting at `pos`.
+// Handles quoted commas, strips trailing CR, and unquotes surrounding
+// double quotes on every field including the final field at EOF.
+pub fn csv_next_field(data: [u8], pos: u64) -> CsvField {
+    let n = data.len()
+    let i = pos
+    let in_quote = false
+    let done = false
+    let row_end = false
+    let eof = false
+    let next_pos = n
+
+    while i < n && !done {
+        let b = data[i]
+        if in_quote {
+            if b == 34 {
+                if i + 1 < n && data[i + 1] == 34 {
+                    i = i + 2
+                } else {
+                    in_quote = false
+                    i = i + 1
+                }
+            } else {
+                i = i + 1
+            }
+        } else if b == 34 {
+            in_quote = true
+            i = i + 1
+        } else if b == 44 {
+            done = true
+            row_end = false
+            next_pos = i + 1
+        } else if b == 10 {
+            done = true
+            row_end = true
+            next_pos = i + 1
+        } else {
+            i = i + 1
+        }
+    }
+
+    if !done {
+        row_end = true
+        eof = true
+        next_pos = n
+    }
+
+    let fstart = pos
+    let fend = i
+    if fend > fstart && data[fend - 1] == 13 {
+        fend = fend - 1
+    }
+    if fend >= fstart + 2 && data[fstart] == 34 && data[fend - 1] == 34 {
+        fstart = fstart + 1
+        fend = fend - 1
+    }
+
+    CsvField {
+        start: fstart,
+        end: fend,
+        next: next_pos,
+        row_end,
+        eof,
+    }
+}
+
+pub fn csv_field_str(data: [u8], start: u64, end: u64) -> str {
+    if end <= start {
+        return ""
+    }
+    std.bytes.to_str(data[start..end]) ?? ""
+}
+
+pub fn csv_bytes_eq(data: [u8], start: u64, end: u64, lit: str) -> bool {
+    let lbs = std.bytes.of_str(lit)
+    let ln = lbs.len()
+    if end - start != ln {
+        return false
+    }
+    let i: u64 = 0
+    while i < ln {
+        if data[start + i] != lbs[i] {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// Exact integer parser over an unquoted byte span (distinct name from main.blood).
+pub fn csv_parse_u64(data: [u8], start: u64, end: u64) -> u64 {
+    let acc: u64 = 0
+    let i = start
+    while i < end {
+        let b = data[i]
+        if b >= 48 && b <= 57 {
+            acc = acc * 10 + (b - 48).to_u64()
+        }
+        i = i + 1
+    }
+    acc
+}
+
+// Exact fixed-point USD parser scaled by 10,000 with half-up rounding on the
+// 5th decimal digit and carry handling (distinct name from main.blood).
+pub fn csv_parse_usd_x10000(data: [u8], start: u64, end: u64) -> u64 {
+    let int_part: u64 = 0
+    let frac_part: u64 = 0
+    let frac_digits: u64 = 0
+    let seen_dot = false
+    let i = start
+    while i < end {
+        let b = data[i]
+        if b == 46 {
+            seen_dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_u64()
+            if !seen_dot {
+                int_part = int_part * 10 + d
+            } else if frac_digits < 4 {
+                frac_part = frac_part * 10 + d
+                frac_digits = frac_digits + 1
+            } else if frac_digits == 4 {
+                if d >= 5 { frac_part = frac_part + 1 }
+                frac_digits = 5
+            }
+        }
+        i = i + 1
+    }
+    while frac_digits < 4 {
+        frac_part = frac_part * 10
+        frac_digits = frac_digits + 1
+    }
+    let extra = frac_part / 10000
+    (int_part + extra) * 10000 + (frac_part % 10000)
+}
+
+// Single-pass parser for daily_history.csv (15 cols):
+// 0:day 3:calls 4:fresh_in 5:cache_read 9:total 11:cost 12:gemini_cost 13:3p_cost 14:cache_saved
+pub fn parse_daily_table(data: [u8]) -> Vec<DailyRow> {
+    let rows = std.Vec.new<DailyRow>()
+    let n = data.len()
+    let pos = csv_skip_blank_rows(data, csv_skip_header(data))
+
+    while pos < n {
+        let col: u64 = 0
+        let r_day = ""
+        let r_calls: u64 = 0
+        let r_fresh: u64 = 0
+        let r_cache: u64 = 0
+        let r_total: u64 = 0
+        let r_cost: u64 = 0
+        let r_gem: u64 = 0
+        let r_tp: u64 = 0
+        let r_saved: u64 = 0
+        let row_done = false
+
+        while !row_done {
+            let f = csv_next_field(data, pos)
+            if f.end > f.start {
+                if col == 0 { r_day = csv_field_str(data, f.start, f.end) }
+                else if col == 3 { r_calls = csv_parse_u64(data, f.start, f.end) }
+                else if col == 4 { r_fresh = csv_parse_u64(data, f.start, f.end) }
+                else if col == 5 { r_cache = csv_parse_u64(data, f.start, f.end) }
+                else if col == 9 { r_total = csv_parse_u64(data, f.start, f.end) }
+                else if col == 11 { r_cost = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 12 { r_gem = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 13 { r_tp = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 14 { r_saved = csv_parse_usd_x10000(data, f.start, f.end) }
+            }
+            pos = f.next
+            if f.row_end {
+                row_done = true
+            } else {
+                col = col + 1
+            }
+        }
+
+        rows.push(DailyRow {
+            day: r_day,
+            calls: r_calls,
+            fresh_in: r_fresh,
+            cache_read: r_cache,
+            total_tokens: r_total,
+            cost_x10000: r_cost,
+            gemini_cost_x10000: r_gem,
+            third_party_cost_x10000: r_tp,
+            cache_saved_x10000: r_saved,
+        })
+        pos = csv_skip_blank_rows(data, pos)
+    }
+
+    rows
+}
+
+// Single-pass parser for history.csv (42 cols):
+// 0:timestamp_local 1:cli_version 3:gemini_weekly_rem 5:gemini_weekly_reset
+// 7:3p_weekly_rem 9:3p_weekly_reset 10:lifetime_calls 11:lifetime_total_tokens
+// 18:lifetime_api_usd 21:last_5h_tokens 22:last_5h_usd
+pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
+    let rows = std.Vec.new<HistoryRow>()
+    let n = data.len()
+    let pos = csv_skip_blank_rows(data, csv_skip_header(data))
+
+    while pos < n {
+        let col: u64 = 0
+        let r_ts = ""
+        let r_ver = ""
+        let r_g_rem: u64 = 0
+        let r_g_has = false
+        let r_g_rst = ""
+        let r_t_rem: u64 = 0
+        let r_t_has = false
+        let r_t_rst = ""
+        let r_calls: u64 = 0
+        let r_life_tok: u64 = 0
+        let r_life_usd: u64 = 0
+        let r_5h_tok: u64 = 0
+        let r_5h_has_tok = false
+        let r_5h_usd: u64 = 0
+        let r_5h_has_usd = false
+        let row_done = false
+
+        while !row_done {
+            let f = csv_next_field(data, pos)
+            if f.end > f.start {
+                if col == 0 { r_ts = csv_field_str(data, f.start, f.end) }
+                else if col == 1 { r_ver = csv_field_str(data, f.start, f.end) }
+                else if col == 3 {
+                    r_g_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_g_has = true
+                } else if col == 5 { r_g_rst = csv_field_str(data, f.start, f.end) }
+                else if col == 7 {
+                    r_t_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_t_has = true
+                } else if col == 9 { r_t_rst = csv_field_str(data, f.start, f.end) }
+                else if col == 10 { r_calls = csv_parse_u64(data, f.start, f.end) }
+                else if col == 11 { r_life_tok = csv_parse_u64(data, f.start, f.end) }
+                else if col == 18 { r_life_usd = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 21 {
+                    r_5h_tok = csv_parse_u64(data, f.start, f.end)
+                    r_5h_has_tok = true
+                } else if col == 22 {
+                    r_5h_usd = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_5h_has_usd = true
+                }
+            }
+            pos = f.next
+            if f.row_end {
+                row_done = true
+            } else {
+                col = col + 1
+            }
+        }
+
+        rows.push(HistoryRow {
+            timestamp_local: r_ts,
+            cli_version: r_ver,
+            gemini_weekly_rem_x10000: r_g_rem,
+            has_gemini_weekly_rem: r_g_has,
+            gemini_weekly_reset: r_g_rst,
+            third_party_weekly_rem_x10000: r_t_rem,
+            has_third_party_weekly_rem: r_t_has,
+            third_party_weekly_reset: r_t_rst,
+            lifetime_calls: r_calls,
+            lifetime_total_tokens: r_life_tok,
+            lifetime_api_usd_x10000: r_life_usd,
+            last_5h_tokens: r_5h_tok,
+            has_last_5h_tokens: r_5h_has_tok,
+            last_5h_usd_x10000: r_5h_usd,
+            has_last_5h_usd: r_5h_has_usd,
+        })
+        pos = csv_skip_blank_rows(data, pos)
+    }
+
+    rows
+}
+
+// Single-pass parser for cap_history.csv (8 cols):
+// 0:start 1:end 2:pool 3:rate_id 4:spend_usd 5:ratio 6:cap_5h 7:cap_weekly
+pub fn parse_cap_table(data: [u8]) -> Vec<CapRow> {
+    let rows = std.Vec.new<CapRow>()
+    let n = data.len()
+    let pos = csv_skip_blank_rows(data, csv_skip_header(data))
+
+    while pos < n {
+        let col: u64 = 0
+        let r_pool = ""
+        let r_spend: u64 = 0
+        let r_5h: u64 = 0
+        let r_wk: u64 = 0
+        let row_done = false
+
+        while !row_done {
+            let f = csv_next_field(data, pos)
+            if f.end > f.start {
+                if col == 2 { r_pool = csv_field_str(data, f.start, f.end) }
+                else if col == 4 { r_spend = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 6 { r_5h = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 7 { r_wk = csv_parse_usd_x10000(data, f.start, f.end) }
+            }
+            pos = f.next
+            if f.row_end {
+                row_done = true
+            } else {
+                col = col + 1
+            }
+        }
+
+        rows.push(CapRow {
+            pool: r_pool,
+            spend_usd_x10000: r_spend,
+            cap_5h_x10000: r_5h,
+            cap_weekly_x10000: r_wk,
+        })
+        pos = csv_skip_blank_rows(data, pos)
+    }
+
+    rows
+}
+
+test "csv scanner skips whitespace lines, strips CRLF, and unquotes final EOF field" {
+    let raw = std.bytes.of_str("a,b,c\r\n   \t \r\n\"x,1\",\"y\",\"z_eof\"\r\n\t   \r")
+    let pos = csv_skip_blank_rows(raw.view_of(), csv_skip_header(raw.view_of()))
+    let f0 = csv_next_field(raw.view_of(), pos)
+    assert csv_field_str(raw.view_of(), f0.start, f0.end) == "x,1"
+    assert !f0.row_end
+    let f1 = csv_next_field(raw.view_of(), f0.next)
+    assert csv_field_str(raw.view_of(), f1.start, f1.end) == "y"
+    assert !f1.row_end
+    let f2 = csv_next_field(raw.view_of(), f1.next)
+    assert csv_field_str(raw.view_of(), f2.start, f2.end) == "z_eof"
+    assert f2.row_end
+    let after = csv_skip_blank_rows(raw.view_of(), f2.next)
+    assert after == raw.len()
+
+    let eof_q = std.bytes.of_str("h0,h1\nval0,\"quoted_final\"")
+    let p2 = csv_skip_blank_rows(eof_q.view_of(), csv_skip_header(eof_q.view_of()))
+    let g0 = csv_next_field(eof_q.view_of(), p2)
+    let g1 = csv_next_field(eof_q.view_of(), g0.next)
+    assert csv_bytes_eq(eof_q.view_of(), g0.start, g0.end, "val0")
+    assert csv_bytes_eq(eof_q.view_of(), g1.start, g1.end, "quoted_final")
+    assert g1.row_end
+    assert g1.eof
+}
+
+test "csv numeric parsers handle integers and 5th-digit USD rounding" {
+    let u = std.bytes.of_str("123456")
+    assert csv_parse_u64(u.view_of(), 0, u.len()) == 123456
+    let a = std.bytes.of_str("1.99999")
+    assert csv_parse_usd_x10000(a.view_of(), 0, a.len()) == 20000
+    let b = std.bytes.of_str("0.12344")
+    assert csv_parse_usd_x10000(b.view_of(), 0, b.len()) == 1234
+    let c = std.bytes.of_str("0.12345")
+    assert csv_parse_usd_x10000(c.view_of(), 0, c.len()) == 1235
+}
+
+test "table parsers parse daily, history, and cap tables cleanly" {
+    let d = std.bytes.of_str("day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\r\n   \r\n\"2026-12-27\",1,r1,42,10,20,30,5,25,60,50,1.25,1.00,0.25,\"2.50\"\r\n   \t")
+    let drows = parse_daily_table(d.view_of())
+    assert drows.len() == 1
+    assert drows[0].day == "2026-12-27"
+    assert drows[0].calls == 42
+    assert drows[0].cost_x10000 == 12500
+    assert drows[0].cache_saved_x10000 == 25000
+
+    let h = std.bytes.of_str("t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr,lc,lt,c12,c13,c14,c15,c16,c17,lu,c19,c20,t5h,u5h,gm\n2026-12-12 17:08:51,1.5.30,0.8,0.2500,r1,\"W1\",1.0,0.8000,,\"W2\",10,1000,,,,,,,1.5000,,,250,0.2500,\"Gemini 4, Neon\"\n  \t ")
+    let hrows = parse_history_table(h.view_of())
+    assert hrows.len() == 1
+    assert hrows[0].cli_version == "1.5.30"
+    assert hrows[0].gemini_weekly_reset == "W1"
+    assert hrows[0].third_party_weekly_reset == "W2"
+    assert hrows[0].last_5h_tokens == 250
+    assert hrows[0].last_5h_usd_x10000 == 2500
+
+    let c = std.bytes.of_str("s,e,pool,rate,spend,ratio,c5,cw\na,b,\"gemini\",r1,1.25,4.0,30.00,\"120.00\"")
+    let crows = parse_cap_table(c.view_of())
+    assert crows.len() == 1
+    assert crows[0].pool == "gemini"
+    assert crows[0].spend_usd_x10000 == 12500
+    assert crows[0].cap_5h_x10000 == 300000
+    assert crows[0].cap_weekly_x10000 == 1200000
+}
