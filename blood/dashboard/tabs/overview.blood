@@ -25,7 +25,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     ]
     let c_tokens = tag_card(view_card(CardArgs {
         title: "Lifetime Token Breakdown",
-        contents: "${view_stack(tok_segs)}<div style=\"margin-top:12px\">${view_stack(out_segs)}</div>${view_line("Avg tokens per task", fmt_compact_u64(life.avg_tokens_task))}${view_line("Avg value per task", fmt_money_ui(life.avg_cost_task_x10000))}${view_line("Total AI calls", fmt_commas(life.calls))}",
+        contents: "${view_stack(tok_segs)}<div style=\"margin-top:12px\">${view_stack(out_segs)}</div>${view_chips([FigPair { value: fmt_compact_u64(life.avg_tokens_task), label: "Avg tokens/task" }, FigPair { value: fmt_money_ui(life.avg_cost_task_x10000), label: "Avg value/task" }, FigPair { value: fmt_commas(life.calls), label: "Total AI calls" }])}",
         badge: "all time",
         tone: "green",
     }), "overview")
@@ -70,7 +70,14 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         mcache_bars.push(view_bar(short_model_name(m.name), "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_money_ui(m.cache_saved_x10000)} saved", pct, "var(--cyan)"))
         mi = mi + 1
     }
-    let cache_det = "${view_line("Lifetime cache hit rate", fmt_pct_x10(life.cache_hit_x10))}${view_line("Read vs. written ratio", "${io_ratio}× more read than written")}${view_line("Prompt sizes (<50k / 50–100k / 100–200k / 200k+)", "${fmt_commas(ins.prompt_under_50k)} / ${fmt_commas(ins.prompt_50k_100k)} / ${fmt_commas(ins.prompt_100k_200k)} / ${fmt_commas(ins.prompt_over_200k)}")}${mcache_bars}"
+    let prompt_total = ins.prompt_under_50k + ins.prompt_50k_100k + ins.prompt_100k_200k + ins.prompt_over_200k
+    let prompt_segs = [
+        StackSeg { label: "Under 50K", value: fmt_commas(ins.prompt_under_50k), pct_x10: pct_x10_ratio(ins.prompt_under_50k, prompt_total), color: "var(--yellow)" },
+        StackSeg { label: "50–100K", value: fmt_commas(ins.prompt_50k_100k), pct_x10: pct_x10_ratio(ins.prompt_50k_100k, prompt_total), color: "var(--cyan)" },
+        StackSeg { label: "100–200K", value: fmt_commas(ins.prompt_100k_200k), pct_x10: pct_x10_ratio(ins.prompt_100k_200k, prompt_total), color: "var(--pink)" },
+        StackSeg { label: "200K+", value: fmt_commas(ins.prompt_over_200k), pct_x10: pct_x10_ratio(ins.prompt_over_200k, prompt_total), color: "var(--purple)" },
+    ]
+    let cache_det = "${view_ring(RingSpec { value: fmt_pct_x10(life.cache_hit_x10), label: "Cache hit", pct: (life.cache_hit_x10 + 5) / 10, color: "var(--cyan)" })}${view_chips([FigPair { value: "${io_ratio}×", label: "Read vs written" }, FigPair { value: fmt_commas(prompt_total), label: "Prompts" }])}${view_stack(prompt_segs)}${mcache_bars}"
     let c_cache = tag_card(view_card(CardArgs {
         title: "Cache Superpower",
         contents: "${view_lead("Saved ${fmt_money_ui(l_saved)} all-time · ${fmt_money_ui(week_cur.cache_saved_x10000)} this week.")}${svg_cache_comparison(l_uncached, l_actual, l_disc)}${view_details("See cache by model & prompt sizes", fmt_pct_x10(life.cache_hit_x10), cache_det)}",
@@ -79,13 +86,13 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     }), "overview")
 
     // 7. Weekly Journey
-    let wk_rows = ""
+    let wk_chips = Vec.new<FigPair>()
     let wk_start = if ins.anchor_weeks.len() > 5 { ins.anchor_weeks.len() - 5 } else { 0 }
     let wi: u64 = wk_start
     while wi < ins.anchor_weeks.len() {
         let w = ins.anchor_weeks[wi]
         let tag = if w.is_current { " (current)" } else { "" }
-        wk_rows.push(view_line("W${w.index} · ${day_label(w.start_day)} – ${day_label(w.end_day)}${tag}", "${fmt_money_ui(w.cost_x10000)} · ${fmt_compact_u64(w.total_tokens)}"))
+        wk_chips.push(FigPair { value: fmt_money_ui(w.cost_x10000), label: "W${w.index} · ${day_label(w.start_day)}${tag}" })
         wi = wi + 1
     }
     let wk_note = if ins.anchor_weeks.len() > 0 {
@@ -95,7 +102,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     }
     let c_journey = tag_card(view_card(CardArgs {
         title: "Weekly Journey",
-        contents: "${view_lead(wk_note)}${svg_weekly_journey(ins.anchor_weeks.view_of(), ins.anchor_avg_usd_x10000)}${view_details("See week-by-week numbers", "last 5", wk_rows)}",
+        contents: "${view_lead(wk_note)}${svg_weekly_journey(ins.anchor_weeks.view_of(), ins.anchor_avg_usd_x10000)}${view_chips(wk_chips.view_of())}",
         badge: "last 5 weeks",
         tone: "amber",
     }), "overview")
@@ -116,7 +123,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     let top_tool = if ins.tool_cats.len() > 0 { ins.tool_cats[0].category.clone() } else { "—" }
     let c_speed_tools = tag_card(view_card(CardArgs {
         title: "Lifetime Speed & Tools",
-        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${view_line("Tool actions", "${fmt_commas(ins.total_tools)} · ${fmt_pct_x10(smooth_x10)} smooth")}${view_line("Tools per task", "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}")}${view_line("Most used tool", top_tool)}",
+        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${view_chips([FigPair { value: "${fmt_commas(ins.total_tools)} · ${fmt_pct_x10(smooth_x10)} smooth", label: "Tool actions" }, FigPair { value: "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}", label: "Tools/task" }, FigPair { value: top_tool, label: "Most used tool" }])}",
         badge: "all time",
         tone: "blue",
     }), "overview")

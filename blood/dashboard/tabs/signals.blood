@@ -11,18 +11,18 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let dlim = if ins.anomaly_days.len() < 2 { ins.anomaly_days.len() } else { 2 }
     while ai < dlim {
         let ad = ins.anomaly_days[ai]
-        anom_body.push(view_line("Unusual day", "${day_label(ad.day)} · ${fmt_money_ui(ad.cost_x10000)} · ${fmt_compact_u64(ad.tokens)} tokens"))
+        anom_body.push(view_anomaly_card("Unusual day", day_label(ad.day), [FigPair { value: fmt_money_ui(ad.cost_x10000), label: "API value" }, FigPair { value: fmt_compact_u64(ad.tokens), label: "Tokens" }]))
         ai = ai + 1
     }
     ai = 0
     let tlim = if ins.task_insights.anomaly_tasks.len() < 2 { ins.task_insights.anomaly_tasks.len() } else { 2 }
     while ai < tlim {
         let t = ins.task_insights.anomaly_tasks[ai]
-        anom_body.push(view_line("Unusual task", "${day_label(t.day)} · ${fmt_money_ui(t.cost_x10000)} · ${fmt_compact_u64(t.tokens)} tokens · ${t.tools} tools"))
+        anom_body.push(view_anomaly_card("Unusual task", day_label(t.day), [FigPair { value: fmt_money_ui(t.cost_x10000), label: "API value" }, FigPair { value: fmt_compact_u64(t.tokens), label: "Tokens" }, FigPair { value: "${t.tools}", label: "Tools" }]))
         ai = ai + 1
     }
     if ins.new_models.len() > 0 {
-        anom_body.push(view_line("New model", ins.new_models[0]))
+        anom_body.push(view_anomaly_card("New model", "first seen", [FigPair { value: ins.new_models[0].clone(), label: "Model" }]))
     }
     let c_anomalies = tag_card(view_card(CardArgs {
         title: "Anomalies",
@@ -53,7 +53,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let c_tools = tag_card(view_card(CardArgs {
         title: "What Agy Does for You",
         contents: if t_segs.len() > 0 {
-            "${view_note("${fmt_commas(ins.total_tools)} actions · ${fmt_pct_x10(smooth_x10)} smooth")}${view_stack(t_segs.view_of())}${view_details("See top 5 action types", "${ins.total_tool_failures} failures", t_bars)}"
+            "${view_note("${fmt_commas(ins.total_tools)} actions · ${fmt_pct_x10(smooth_x10)} smooth")}${view_stack(t_segs.view_of())}${t_bars}"
         } else {
             view_note("No tool actions recorded yet.")
         },
@@ -67,7 +67,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let g_pct = if g.demand_pct > 100 { 100 } else { g.demand_pct }
     let tp_pct = if tp.demand_pct > 100 { 100 } else { tp.demand_pct }
     let cap_verdict = worse_capacity_verdict(g.verdict, tp.verdict)
-    let cap_det = "${view_line("Gemini typical 5h / weekly cap", "${fmt_money_ui(g.cap_5h_p50_x10000)} / ${fmt_money_ui(g.cap_wk_p50_x10000)}")}${view_line("Gemini cap checks / limit hits", "${fmt_commas(g.intervals)} checks · ${fmt_commas(g.exhaustions)} hits")}${view_line("Claude & GPT 5h / weekly cap", "${fmt_money_ui(tp.cap_5h_p50_x10000)} / ${fmt_money_ui(tp.cap_wk_p50_x10000)}")}${view_line("Claude & GPT cap checks / hits", "${fmt_commas(tp.intervals)} checks · ${fmt_commas(tp.exhaustions)} hits")}${view_note("Historical plan capacity estimates only. Current remaining quota is intentionally omitted.")}"
+    let cap_det = "${view_chips([FigPair { value: "${fmt_money_ui(g.cap_5h_p50_x10000)} / ${fmt_money_ui(g.cap_wk_p50_x10000)}", label: "Gemini 5h / weekly cap" }, FigPair { value: "${fmt_commas(g.intervals)} · ${fmt_commas(g.exhaustions)} hits", label: "Gemini checks" }, FigPair { value: "${fmt_money_ui(tp.cap_5h_p50_x10000)} / ${fmt_money_ui(tp.cap_wk_p50_x10000)}", label: "Claude & GPT 5h / weekly cap" }, FigPair { value: "${fmt_commas(tp.intervals)} · ${fmt_commas(tp.exhaustions)} hits", label: "Claude & GPT checks" }])}${view_note("Historical plan capacity estimates only. Current remaining quota is intentionally omitted.")}"
     let c_cap = tag_card(view_card(CardArgs {
         title: "Plan Fit & Headroom",
         contents: "${view_bar("Gemini pool (7d)", "${fmt_money_ui(g.weekly_demand_x10000)} of ~${fmt_money_ui(g.cap_wk_p50_x10000)} (${g.demand_pct}%)", g_pct, quota_color(g_pct))}${view_bar("Claude & GPT (7d)", "${fmt_money_ui(tp.weekly_demand_x10000)} of ~${fmt_money_ui(tp.cap_wk_p50_x10000)} (${tp.demand_pct}%)", tp_pct, quota_color(tp_pct))}${view_details("See cap check details", "${g.intervals + tp.intervals} checks", cap_det)}",
@@ -79,7 +79,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let dc = ins.data_coverage
     let c_coverage = tag_card(view_card(CardArgs {
         title: "Data Coverage",
-        contents: "${view_figures3(FigPair { value: fmt_commas(dc.db_count), label: "Databases" }, FigPair { value: fmt_commas(dc.calls), label: "Calls" }, FigPair { value: fmt_commas(dc.tools), label: "Tools" })}${view_line("Days covered", "${fmt_commas(dc.days_covered)} (${fmt_commas(dc.active_days)} active)")}${view_line("Date range", "${day_label(dc.first_day)} – ${day_label(dc.last_day)}")}${view_line("Unpriced calls", fmt_commas(dc.unpriced_calls))}${view_line("Unknown models", fmt_commas(dc.unknown_models))}${view_line("Missing timing", fmt_commas(dc.missing_timing))}${view_line("Split unknown", fmt_commas(dc.split_unknown))}${view_line("User prompts counted", fmt_commas(dc.user_prompts))}${view_line("Compactions", fmt_commas(dc.compactions))}",
+        contents: "${view_figures3(FigPair { value: fmt_commas(dc.db_count), label: "Databases" }, FigPair { value: fmt_commas(dc.calls), label: "Calls" }, FigPair { value: fmt_commas(dc.tools), label: "Tools" })}${view_chips([FigPair { value: "${fmt_commas(dc.days_covered)} (${fmt_commas(dc.active_days)} active)", label: "Days covered" }, FigPair { value: "${day_label(dc.first_day)} – ${day_label(dc.last_day)}", label: "Date range" }, FigPair { value: fmt_commas(dc.unpriced_calls), label: "Unpriced calls" }, FigPair { value: fmt_commas(dc.unknown_models), label: "Unknown models" }, FigPair { value: fmt_commas(dc.missing_timing), label: "Missing timing" }, FigPair { value: fmt_commas(dc.split_unknown), label: "Split unknown" }, FigPair { value: fmt_commas(dc.user_prompts), label: "User prompts" }, FigPair { value: fmt_commas(dc.compactions), label: "Compactions" }])}",
         badge: "how complete",
         tone: "green",
     }), "signals")

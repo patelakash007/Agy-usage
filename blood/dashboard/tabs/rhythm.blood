@@ -6,16 +6,16 @@ namespace agy_usage
 
 fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     // 1. 24-Hour Rhythm
-    let h_det = ""
+    let h_chips = Vec.new<FigPair>()
     let hi: u64 = 0
     while hi < ins.hour_blocks.len() {
         let hb = ins.hour_blocks[hi]
-        h_det.push(view_line("${hb.label} IST", "${fmt_commas(hb.calls)} calls · ${fmt_compact_u64(hb.tokens)}"))
+        h_chips.push(FigPair { value: "${fmt_commas(hb.calls)} · ${fmt_compact_u64(hb.tokens)}", label: "${hb.label} IST" })
         hi = hi + 1
     }
     let c_rhythm = tag_card(view_card(CardArgs {
         title: ins.rhythm_title.clone(),
-        contents: "${view_note("Night share: ${ins.night_share_pct}% · 8 PM – 4 AM IST")}${svg_rhythm_24h(ins.hour_12_calls.view_of())}${view_details("See 4-hour blocks (IST)", "24h split", h_det)}",
+        contents: "${view_note("Night share: ${ins.night_share_pct}% · 8 PM – 4 AM IST")}${svg_rhythm_24h(ins.hour_12_calls.view_of())}${view_chips(h_chips.view_of())}",
         badge: "your rhythm",
         tone: "blue",
     }), "rhythm")
@@ -23,7 +23,7 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     // 2. Habits
     let c_habits = tag_card(view_card(CardArgs {
         title: "Habits",
-        contents: "${view_figures3(FigPair { value: fmt_commas(ins.sessions.sessions), label: "Sessions" }, FigPair { value: fmt_minutes(ins.sessions.median_session_min), label: "Typical session" }, FigPair { value: fmt_minutes(ins.sessions.median_break_min), label: "Typical break" })}${view_line("Calls per session", "${ins.sessions.calls_per_session_x10 / 10}.${ins.sessions.calls_per_session_x10 % 10}")}${view_line("Longest session", fmt_minutes(ins.sessions.longest_session_min))}${view_line("Current streak", "${ins.sessions.current_streak} days")}${view_line("Mixed-model tasks", fmt_pct_x10(ins.sessions.mixed_task_pct_x10))}${view_note("Effort mix: High ${fmt_pct_x10(ins.sessions.effort_high_x10)} · Medium ${fmt_pct_x10(ins.sessions.effort_medium_x10)} · Low ${fmt_pct_x10(ins.sessions.effort_low_x10)} · XHigh ${fmt_pct_x10(ins.sessions.effort_xhigh_x10)}")}",
+        contents: "${view_figures3(FigPair { value: fmt_commas(ins.sessions.sessions), label: "Sessions" }, FigPair { value: fmt_minutes(ins.sessions.median_session_min), label: "Typical session" }, FigPair { value: fmt_minutes(ins.sessions.median_break_min), label: "Typical break" })}${view_chips([FigPair { value: "${ins.sessions.calls_per_session_x10 / 10}.${ins.sessions.calls_per_session_x10 % 10}", label: "Calls/session" }, FigPair { value: fmt_minutes(ins.sessions.longest_session_min), label: "Longest session" }, FigPair { value: "${ins.sessions.current_streak} days", label: "Current streak" }, FigPair { value: fmt_pct_x10(ins.sessions.mixed_task_pct_x10), label: "Mixed-model tasks" }])}${view_stack([StackSeg { label: "High", value: "", pct_x10: ins.sessions.effort_high_x10, color: "var(--yellow)" }, StackSeg { label: "Medium", value: "", pct_x10: ins.sessions.effort_medium_x10, color: "var(--cyan)" }, StackSeg { label: "Low", value: "", pct_x10: ins.sessions.effort_low_x10, color: "var(--pink)" }, StackSeg { label: "XHigh", value: "", pct_x10: ins.sessions.effort_xhigh_x10, color: "var(--purple)" }])}",
         badge: "how you work",
         tone: "blue",
     }), "rhythm")
@@ -86,7 +86,7 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
         band_bars.push(view_bar("${pb.label} (${pb.hours_desc})", "${fmt_ms_human(pb.ttft_p50_ms)} wait · ${fmt_tps_x10(pb.tps_p50_x10)}", pct, bcols[pi % 3]))
         pi = pi + 1
     }
-    let lat_det = "${view_line("Slowest 1-in-20 wait (p95)", fmt_ms_human(ins.overall_ttft_p95_ms))}${view_line("Slowest 1-in-20 full reply", fmt_ms_human(ins.overall_wall_p95_ms))}${view_line("Memory cleanups", fmt_commas(ins.compactions))}${view_line("Failed AI calls", fmt_commas(ins.failed_calls))}"
+    let lat_det = view_chips([FigPair { value: fmt_ms_human(ins.overall_ttft_p95_ms), label: "Slowest 1-in-20 wait" }, FigPair { value: fmt_ms_human(ins.overall_wall_p95_ms), label: "Slowest 1-in-20 reply" }, FigPair { value: fmt_commas(ins.compactions), label: "Memory cleanups" }, FigPair { value: fmt_commas(ins.failed_calls), label: "Failed AI calls" }])
     let c_speed = tag_card(view_card(CardArgs {
         title: "Response Speed (IST)",
         contents: "${speed_note}${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${band_bars}${view_details("See latency & reliability details", "${ins.compactions} cleanups", lat_det)}",
@@ -100,24 +100,24 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     let task_fail_pct = pct_x10_ratio(ins.task_insights.failed_tasks, ins.task_insights.tasks)
     let tool_per_task_x10 = if ins.lifetime.tasks > 0 { (ins.total_tools * 10 + ins.lifetime.tasks / 2) / ins.lifetime.tasks } else { 0 }
     let slow_tools = top_tool_cats_by_median(ins, 3)
-    let slow_html = ""
+    let slow_chips = Vec.new<FigPair>()
     let si: u64 = 0
     while si < slow_tools.len() {
         let tc = slow_tools[si]
-        slow_html.push(view_line(tc.category, "${fmt_ms_human(tc.median_ms)} median · ${fmt_pct_x10(tc.fail_x10)} fail"))
+        slow_chips.push(FigPair { value: fmt_ms_human(tc.median_ms), label: "${tc.category} · ${fmt_pct_x10(tc.fail_x10)} fail" })
         si = si + 1
     }
     let unreliable = top_models_by_tool_fail(ins, 3)
-    let unr_html = ""
+    let unr_chips = Vec.new<FigPair>()
     si = 0
     while si < unreliable.len() {
         let m = unreliable[si]
-        unr_html.push(view_line(m.name, "${fmt_pct_x10(m.tool_fail_x10)} tool fail · ${fmt_commas(m.tool_failures)} of ${fmt_commas(m.tool_calls)}"))
+        unr_chips.push(FigPair { value: fmt_pct_x10(m.tool_fail_x10), label: "${m.name} · ${fmt_commas(m.tool_failures)} of ${fmt_commas(m.tool_calls)}" })
         si = si + 1
     }
     let c_reliability = tag_card(view_card(CardArgs {
         title: "Reliability",
-        contents: "${view_figures3(FigPair { value: fmt_pct_x10(failed_call_pct), label: "Failed calls" }, FigPair { value: fmt_pct_x10(tool_fail_pct), label: "Tool failures" }, FigPair { value: fmt_pct_x10(task_fail_pct), label: "Failed tasks" })}${view_line("Failed AI calls", "${fmt_commas(ins.failed_calls)} of ${fmt_commas(ins.lifetime.calls)}")}${view_line("Tool failures", "${fmt_commas(ins.total_tool_failures)} of ${fmt_commas(ins.total_tools)}")}${view_line("Tool calls per task", "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}")}${view_details("Slowest tools & least reliable models", "${slow_tools.len()} tools", "${slow_html}${unr_html}")}",
+        contents: "${view_rings3(RingSpec { value: fmt_pct_x10(failed_call_pct), label: "Failed calls", pct: (failed_call_pct + 5) / 10, color: "var(--orange)" }, RingSpec { value: fmt_pct_x10(tool_fail_pct), label: "Tool failures", pct: (tool_fail_pct + 5) / 10, color: "var(--pink)" }, RingSpec { value: fmt_pct_x10(task_fail_pct), label: "Failed tasks", pct: (task_fail_pct + 5) / 10, color: "var(--purple)" })}${view_chips([FigPair { value: "${fmt_commas(ins.failed_calls)} of ${fmt_commas(ins.lifetime.calls)}", label: "Failed AI calls" }, FigPair { value: "${fmt_commas(ins.total_tool_failures)} of ${fmt_commas(ins.total_tools)}", label: "Tool failures" }, FigPair { value: "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}", label: "Tool calls/task" }])}${view_details("Slowest tools & least reliable models", "${slow_tools.len()} tools", "${view_chips(slow_chips.view_of())}${view_chips(unr_chips.view_of())}")}",
         badge: "what breaks",
         tone: "amber",
     }), "rhythm")

@@ -23,6 +23,13 @@ pub struct StackSeg {
     pub color: str
 }
 
+pub struct RingSpec {
+    pub value: str
+    pub label: str
+    pub pct: u64
+    pub color: str
+}
+
 pub fn html_escape(text: str) -> str {
     let out = ""
     let n = text.len()
@@ -70,6 +77,31 @@ pub fn view_line(label: str, value: str) -> str {
     "<div class=\"reading\"><span>${html_escape(label)}</span><b>${html_escape(value)}</b></div>"
 }
 
+pub fn view_chips(items: [FigPair]) -> str {
+    let out = "<div class=\"stat-grid\">"
+    let i: u64 = 0
+    while i < items.len() {
+        out.push("<div class=\"stat-chip\"><b>${html_escape(items[i].value)}</b><span>${html_escape(items[i].label)}</span></div>")
+        i = i + 1
+    }
+    out.push("</div>")
+    out
+}
+
+pub fn view_ring(spec: RingSpec) -> str {
+    let p = if spec.pct > 100 { 100 } else { spec.pct }
+    let dash = (p * 201 + 50) / 100
+    "<div class=\"ring-wrap\"><svg viewBox=\"0 0 80 80\" class=\"ring\" aria-hidden=\"true\"><circle cx=\"40\" cy=\"40\" r=\"32\" fill=\"none\" stroke=\"var(--soft)\" stroke-width=\"10\"/><circle cx=\"40\" cy=\"40\" r=\"32\" fill=\"none\" stroke=\"${html_escape(spec.color)}\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-dasharray=\"${dash} 201\" transform=\"rotate(-90 40 40)\"/><text x=\"40\" y=\"46\" text-anchor=\"middle\" class=\"ring-val\">${html_escape(spec.value)}</text></svg><span class=\"ring-label\">${html_escape(spec.label)}</span></div>"
+}
+
+pub fn view_rings3(r1: RingSpec, r2: RingSpec, r3: RingSpec) -> str {
+    "<div class=\"rings\">${view_ring(r1)}${view_ring(r2)}${view_ring(r3)}</div>"
+}
+
+pub fn view_anomaly_card(title: str, badge: str, chips: [FigPair]) -> str {
+    "<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(title)}</div><span class=\"pill pill-amber\">${html_escape(badge)}</span></div>${view_chips(chips)}</div>"
+}
+
 pub fn view_bar(label: str, value_text: str, pct: u64, color: str) -> str {
     let w = if pct > 100 { 100 } else { pct }
     "<div class=\"bar-row\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>${html_escape(value_text)}</b></div><div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:${w}%;background:${html_escape(color)}\"></div></div></div>"
@@ -96,7 +128,7 @@ fn view_details(label: str, hint: str, body: str) -> str {
 
 fn view_stack(segs: [StackSeg]) -> str {
     let bar = "<div class=\"stack-bar\">"
-    let leg = "<div class=\"stack-leg\">"
+    let leg = "<div class=\"stat-grid\">"
     let i: u64 = 0
     while i < segs.len() {
         let s = segs[i]
@@ -105,7 +137,8 @@ fn view_stack(segs: [StackSeg]) -> str {
             let ww = if w == 0 { 1 } else if w > 100 { 100 } else { w }
             bar.push("<i style=\"width:${ww}%;background:${html_escape(s.color)}\"></i>")
         }
-        leg.push("<div class=\"leg-row\"><span class=\"dot\" style=\"background:${html_escape(s.color)}\"></span><span class=\"leg-name\">${html_escape(s.label)}</span><b>${html_escape(s.value)} · ${fmt_pct_x10(s.pct_x10)}</b></div>")
+        let card_val = if s.value.len() > 0 { "${s.value} · ${fmt_pct_x10(s.pct_x10)}" } else { fmt_pct_x10(s.pct_x10) }
+        leg.push("<div class=\"stat-chip\"><b>${html_escape(card_val)}</b><span>${html_escape(s.label)}</span></div>")
         i = i + 1
     }
     bar.push("</div>")
@@ -285,7 +318,7 @@ fn view_quota_pool(cap: PoolCapacity, label: str) -> str {
 
 fn view_quota_summary(ins: AgyInsightsBundle) -> str {
     let tp = ins.tp_cap
-    "${view_quota_pool(ins.gemini_cap, "Gemini pool")}${view_line("Claude & GPT", "5h ${fmt_money_ui(tp.cap_5h_p50_x10000)} · wk ${fmt_money_ui(tp.cap_wk_p50_x10000)} · mo ${fmt_money_ui(tp.month_cap_x10000)}")}${view_line("Claude & GPT used", "5h ${fmt_money_ui(tp.live_5h_x10000)} · wk ${fmt_money_ui(tp.weekly_demand_x10000)} · mo ${fmt_money_ui(tp.month_mtd_x10000)}")}"
+    "${view_quota_pool(ins.gemini_cap, "Gemini pool")}<div class=\"kpi-sub\">Claude &amp; GPT pool</div>${view_chips([FigPair { value: fmt_money_ui(tp.cap_5h_p50_x10000), label: "5h value" }, FigPair { value: fmt_money_ui(tp.cap_wk_p50_x10000), label: "weekly value" }, FigPair { value: fmt_money_ui(tp.month_cap_x10000), label: "monthly value" }, FigPair { value: fmt_money_ui(tp.live_5h_x10000), label: "5h used" }, FigPair { value: fmt_money_ui(tp.weekly_demand_x10000), label: "weekly used" }, FigPair { value: fmt_money_ui(tp.month_mtd_x10000), label: "monthly used" }])}"
 }
 
 fn view_behavior_row(b: BehaviorChangeRow) -> str {
@@ -301,7 +334,7 @@ fn view_behavior_row(b: BehaviorChangeRow) -> str {
     let cache_txt = "${b.cache_prior_x10 / 10}→${b.cache_recent_x10 / 10}%"
     let pill_t = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else if b.verdict == "Workload mix shift" { "blue" } else { "purple" }
     let plain = behavior_plain(b)
-    let det = "${view_line("Thinking median (prior → now)", "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)}")}${view_line("Prompt median (prior → now)", "${fmt_compact_u64(b.prompt_prior)} → ${fmt_compact_u64(b.prompt_recent)}")}${view_line("First word (prior → now)", "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)}")}${view_line("Task time (prior → now)", "${fmt_ms_human(b.wall_prior_ms)} → ${fmt_ms_human(b.wall_recent_ms)}")}${view_line("Typing speed (prior → now)", "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}")}${view_line("Cache hit (prior → now)", "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}")}${view_line("Reply length (prior → now)", "${fmt_commas(b.raw_out_prior)} → ${fmt_commas(b.raw_out_recent)}")}${view_line("Calls (prior → now)", "${fmt_commas(b.prior_calls)} → ${fmt_commas(b.recent_calls)}")}${view_line("Same-size match", "${b.matched_pct}%")}"
+    let det = view_chips([FigPair { value: "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)}", label: "Thinking median" }, FigPair { value: "${fmt_compact_u64(b.prompt_prior)} → ${fmt_compact_u64(b.prompt_recent)}", label: "Prompt median" }, FigPair { value: "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)}", label: "First word" }, FigPair { value: "${fmt_ms_human(b.wall_prior_ms)} → ${fmt_ms_human(b.wall_recent_ms)}", label: "Task time" }, FigPair { value: "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}", label: "Typing speed" }, FigPair { value: "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}", label: "Cache hit" }, FigPair { value: "${fmt_commas(b.raw_out_prior)} → ${fmt_commas(b.raw_out_recent)}", label: "Reply length" }, FigPair { value: "${fmt_commas(b.prior_calls)} → ${fmt_commas(b.recent_calls)}", label: "Calls" }, FigPair { value: "${b.matched_pct}%", label: "Same-size match" }])
     "<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><p class=\"kpi-sub\">${html_escape(plain)}</p><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div><div class=\"bstat\"><b>${html_escape(tps_txt)}</b><span>typing speed</span></div><div class=\"bstat\"><b>${html_escape(wall_txt)}</b><span>task time</span></div><div class=\"bstat\"><b>${html_escape(cache_txt)}</b><span>cache</span></div></div>${view_details("See the raw before/after", "${b.prior_calls} → ${b.recent_calls} calls", det)}</div>"
 }
 
@@ -465,11 +498,8 @@ fn view_task_patterns(ins: AgyInsightsBundle) -> str {
     let p95 = (ti.cost_p95_x10000 * 100 + peak / 2) / peak
     let figs = view_figures3(FigPair { value: fmt_money_ui(ti.cost_p50_x10000), label: "Typical task" }, FigPair { value: fmt_money_ui(ti.cost_max_x10000), label: "Most expensive" }, FigPair { value: fmt_commas(ti.tasks), label: "Tasks" })
     let bars = "${view_bar("Typical (p50)", fmt_money_ui(ti.cost_p50_x10000), p50, "var(--yellow)")}${view_bar("90th percentile", fmt_money_ui(ti.cost_p90_x10000), p90, "var(--cyan)")}${view_bar("95th percentile", fmt_money_ui(ti.cost_p95_x10000), p95, "var(--pink)")}${view_bar("Most expensive", fmt_money_ui(ti.cost_max_x10000), 100, "var(--orange)")}"
-    let tool_line = if ti.most_tools > 0 {
-        view_line("Most tool-heavy task", "${ti.most_tools} tools on ${day_label(ti.most_tools_day)}")
-    } else { "" }
-    let lines = "${view_line("Tasks per active day", "${ti.tasks_per_active_day_x10 / 10}.${ti.tasks_per_active_day_x10 % 10}")}${view_line("Mixed-model tasks", fmt_pct_x10(ti.mixed_pct_x10))}${view_line("Failed tasks", "${fmt_commas(ti.failed_tasks)} (${fmt_pct_x10(ti.failed_pct_x10)})")}${view_line("Longest task", "${fmt_ms_long(ti.duration_max_ms)} on ${day_label(ti.duration_max_day)}")}${tool_line}"
-    let det = "${view_line("Median calls / tokens / tools per task", "${fmt_commas(ti.calls_p50)} / ${fmt_compact_u64(ti.tokens_p50)} / ${fmt_commas(ti.tools_p50)}")}${view_line("Median task duration", fmt_ms_human(ti.duration_p50_ms))}${view_line("Top task", "${fmt_money_ui(ti.cost_max_x10000)} on ${day_label(ti.cost_max_day)} · ${fmt_compact_u64(ti.cost_max_tokens)} tokens · ${ti.cost_max_tools} tools")}"
+    let lines = view_chips([FigPair { value: "${ti.tasks_per_active_day_x10 / 10}.${ti.tasks_per_active_day_x10 % 10}", label: "Tasks/active day" }, FigPair { value: fmt_pct_x10(ti.mixed_pct_x10), label: "Mixed-model tasks" }, FigPair { value: "${fmt_commas(ti.failed_tasks)} (${fmt_pct_x10(ti.failed_pct_x10)})", label: "Failed tasks" }, FigPair { value: fmt_ms_long(ti.duration_max_ms), label: "Longest task" }, FigPair { value: "${ti.most_tools} on ${day_label(ti.most_tools_day)}", label: "Most tools in a task" }])
+    let det = view_chips([FigPair { value: "${fmt_commas(ti.calls_p50)} / ${fmt_compact_u64(ti.tokens_p50)} / ${fmt_commas(ti.tools_p50)}", label: "Median calls / tokens / tools" }, FigPair { value: fmt_ms_human(ti.duration_p50_ms), label: "Median task duration" }, FigPair { value: "${fmt_money_ui(ti.cost_max_x10000)} · ${fmt_compact_u64(ti.cost_max_tokens)}", label: "Top task on ${day_label(ti.cost_max_day)}" }])
     "${figs}${bars}${lines}${view_details("See task size & timing", "${fmt_commas(ti.tasks)} tasks", det)}"
 }
 

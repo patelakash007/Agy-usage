@@ -39,13 +39,13 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     while ai < vlim {
         let mv = ins.all_variant_models[ai]
         let ref_c = if mv.median_cost_task_x10000 > 0 { mv.median_cost_task_x10000 } else { mv.mean_cost_task_x10000 }
-        let inner = "${view_line("Pool & dates", "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}")}${view_line("Tokens & tasks", "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)} ${plural_word(mv.tasks, "task", "tasks")}")}${view_line("Typical cost / task", fmt_money_ui(ref_c))}${view_line("Cache & thinking", "${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think/call")}${view_line("Wait & speed", "${fmt_ms_human(mv.ttft_p50_ms)} wait · ${fmt_tps_x10(mv.tok_per_sec_x10)}")}"
-        all_html.push(view_details(mv.name, "${fmt_commas(mv.calls)} · ${fmt_money_ui(mv.cost_x10000)}", inner))
+        let inner = view_chips([FigPair { value: "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}", label: "Pool & dates" }, FigPair { value: "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)}", label: "Tokens & tasks" }, FigPair { value: fmt_money_ui(ref_c), label: "Typical cost/task" }, FigPair { value: "${fmt_pct_x10(mv.cache_hit_x10)} · ${fmt_commas(mv.avg_thinking_call)}", label: "Cache & think/call" }, FigPair { value: "${fmt_ms_human(mv.ttft_p50_ms)} · ${fmt_tps_x10(mv.tok_per_sec_x10)}", label: "Wait & speed" }])
+        all_html.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(mv.name)}</div><span class=\"pill\">${fmt_commas(mv.calls)} · ${fmt_money_ui(mv.cost_x10000)}</span></div>${inner}</div>")
         ai = ai + 1
     }
     let c_all = tag_card(view_card(CardArgs {
         title: "Top 5 Variants",
-        contents: view_details("Browse top 5 variants", "Expand", all_html),
+        contents: all_html,
         badge: "top 5",
         tone: "amber",
     }), "models")
