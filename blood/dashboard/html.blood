@@ -327,80 +327,33 @@ fn view_behavior_summary(ins: AgyInsightsBundle) -> str {
     out
 }
 
-fn cmp_row(label: str, vals: [str]) -> str {
-    let out = "<tr><td>${html_escape(label)}</td>"
-    let i: u64 = 0
-    while i < vals.len() {
-        out.push("<td class=\"val\">${html_escape(vals[i])}</td>")
-        i = i + 1
-    }
-    out.push("</tr>")
-    out
-}
-
-fn view_compare_table(models: [ModelStat], total_calls: u64, ins: AgyInsightsBundle) -> str {
-    if models.len() < 3 {
-        return view_note("Need at least 3 model variants for a head-to-head comparison.")
-    }
-    let total = if total_calls > 0 { total_calls } else { 1 }
-    let m0 = models[0]
-    let m1 = models[1]
-    let m2 = models[2]
-    let pc0 = if m0.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-    let pc1 = if m1.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-    let pc2 = if m2.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-    let at0 = if m0.mean_cost_task_x10000 > 0 && pc0 > 0 { pc0 / m0.mean_cost_task_x10000 } else { 0 }
-    let at1 = if m1.mean_cost_task_x10000 > 0 && pc1 > 0 { pc1 / m1.mean_cost_task_x10000 } else { 0 }
-    let at2 = if m2.mean_cost_task_x10000 > 0 && pc2 > 0 { pc2 / m2.mean_cost_task_x10000 } else { 0 }
-    let v0 = unlimited_verdict(m0, m0.mean_cost_task_x10000, at0, m0.cache_hit_x10)
-    let v1 = unlimited_verdict(m1, m1.mean_cost_task_x10000, at1, m1.cache_hit_x10)
-    let v2 = unlimited_verdict(m2, m2.mean_cost_task_x10000, at2, m2.cache_hit_x10)
-    let head = "<tr><th>Stat</th><th>${html_escape(short_model_name(m0.name))}</th><th>${html_escape(short_model_name(m1.name))}</th><th>${html_escape(short_model_name(m2.name))}</th></tr>"
-    let body = ""
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Usage</td></tr>")
-    body.push(cmp_row("Calls", [fmt_commas(m0.calls), fmt_commas(m1.calls), fmt_commas(m2.calls)]))
-    body.push(cmp_row("Share", [fmt_pct_x10(pct_x10_ratio(m0.calls, total)), fmt_pct_x10(pct_x10_ratio(m1.calls, total)), fmt_pct_x10(pct_x10_ratio(m2.calls, total))]))
-    body.push(cmp_row("Tasks", [fmt_commas(m0.tasks), fmt_commas(m1.tasks), fmt_commas(m2.tasks)]))
-    body.push(cmp_row("Tokens", [fmt_compact_u64(m0.total_tokens), fmt_compact_u64(m1.total_tokens), fmt_compact_u64(m2.total_tokens)]))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Cost</td></tr>")
-    body.push(cmp_row("API value", [fmt_money_ui(m0.cost_x10000), fmt_money_ui(m1.cost_x10000), fmt_money_ui(m2.cost_x10000)]))
-    body.push(cmp_row("Cache hit", [fmt_pct_x10(m0.cache_hit_x10), fmt_pct_x10(m1.cache_hit_x10), fmt_pct_x10(m2.cache_hit_x10)]))
-    body.push(cmp_row("Cache saved", [fmt_money_ui(m0.cache_saved_x10000), fmt_money_ui(m1.cache_saved_x10000), fmt_money_ui(m2.cache_saved_x10000)]))
-    body.push(cmp_row("Thinking share", [fmt_pct_x10(m0.thinking_share_x10), fmt_pct_x10(m1.thinking_share_x10), fmt_pct_x10(m2.thinking_share_x10)]))
-    body.push(cmp_row("Think / call", [fmt_commas(m0.avg_thinking_call), fmt_commas(m1.avg_thinking_call), fmt_commas(m2.avg_thinking_call)]))
-    body.push(cmp_row("Median task", [fmt_money_ui(m0.median_cost_task_x10000), fmt_money_ui(m1.median_cost_task_x10000), fmt_money_ui(m2.median_cost_task_x10000)]))
-    body.push(cmp_row("Avg task", [fmt_money_ui(m0.mean_cost_task_x10000), fmt_money_ui(m1.mean_cost_task_x10000), fmt_money_ui(m2.mean_cost_task_x10000)]))
-    body.push(cmp_row("Cost / 1M", [fmt_money_ui(m0.cost_per_1m_x10000), fmt_money_ui(m1.cost_per_1m_x10000), fmt_money_ui(m2.cost_per_1m_x10000)]))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Speed</td></tr>")
-    body.push(cmp_row("First word", [fmt_ms_human(m0.ttft_p50_ms), fmt_ms_human(m1.ttft_p50_ms), fmt_ms_human(m2.ttft_p50_ms)]))
-    body.push(cmp_row("Slowest 20%", [fmt_ms_human(m0.ttft_p95_ms), fmt_ms_human(m1.ttft_p95_ms), fmt_ms_human(m2.ttft_p95_ms)]))
-    body.push(cmp_row("Typing speed", [fmt_tps_x10(m0.tok_per_sec_x10), fmt_tps_x10(m1.tok_per_sec_x10), fmt_tps_x10(m2.tok_per_sec_x10)]))
-    body.push(cmp_row("Total reply", [fmt_ms_human(m0.wall_p50_ms), fmt_ms_human(m1.wall_p50_ms), fmt_ms_human(m2.wall_p50_ms)]))
-    body.push(cmp_row("Time / task", [fmt_ms_long(m0.task_dur_p50_ms), fmt_ms_long(m1.task_dur_p50_ms), fmt_ms_long(m2.task_dur_p50_ms)]))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Tools</td></tr>")
-    body.push(cmp_row("Tool calls", [fmt_commas(m0.tool_calls), fmt_commas(m1.tool_calls), fmt_commas(m2.tool_calls)]))
-    body.push(cmp_row("Tool fails", [fmt_commas(m0.tool_failures), fmt_commas(m1.tool_failures), fmt_commas(m2.tool_failures)]))
-    body.push(cmp_row("Tools / task", ["${m0.tools_per_task_x10 / 10}.${m0.tools_per_task_x10 % 10}", "${m1.tools_per_task_x10 / 10}.${m1.tools_per_task_x10 % 10}", "${m2.tools_per_task_x10 / 10}.${m2.tools_per_task_x10 % 10}"]))
-    body.push(cmp_row("Tool fail %", [fmt_pct_x10(m0.tool_fail_x10), fmt_pct_x10(m1.tool_fail_x10), fmt_pct_x10(m2.tool_fail_x10)]))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Capacity</td></tr>")
-    body.push(cmp_row("Recent 7d", [fmt_money_ui(m0.recent_7d_cost_x10000), fmt_money_ui(m1.recent_7d_cost_x10000), fmt_money_ui(m2.recent_7d_cost_x10000)]))
-    body.push(cmp_row("Tasks / wk fit", [fmt_commas(m0.est_tasks_per_wk), fmt_commas(m1.est_tasks_per_wk), fmt_commas(m2.est_tasks_per_wk)]))
-    body.push(cmp_row("Verdict", [v0, v1, v2]))
-    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead>${head}</thead><tbody>${body}</tbody></table></div>"
-}
-
-fn view_top3_compact(models: [ModelStat], total_calls: u64) -> str {
+fn view_top3_cards(ins: AgyInsightsBundle) -> str {
+    let models = ins.all_variant_models
     if models.len() == 0 { return view_note("No per-model data available yet.") }
-    let total = if total_calls > 0 { total_calls } else { 1 }
+    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
     let lim = if models.len() < 3 { models.len() } else { 3 }
-    let rows = ""
+    let out = ""
     let i: u64 = 0
     while i < lim {
         let m = models[i]
-        rows.push("<tr><td>${html_escape(short_model_name(m.name))}</td><td class=\"val\">${fmt_commas(m.calls)} · ${fmt_pct_x10(pct_x10_ratio(m.calls, total))}</td><td class=\"val\">${fmt_money_ui(m.cost_x10000)}</td><td class=\"val\">${fmt_pct_x10(m.cache_hit_x10)}</td><td class=\"val\">${fmt_ms_human(m.ttft_p50_ms)}</td></tr>")
+        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+        let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
+        let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
+        let vcolor = if verdict == "Practically unlimited" { "green" } else { "amber" }
+        let share = pct_x10_ratio(m.calls, total_calls)
+        let share_pct = (share + 5) / 10
+        let color = if i == 0 { "var(--yellow)" } else if i == 1 { "var(--cyan)" } else { "var(--pink)" }
+        let chips = ""
+        chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.calls)}</b><span>Calls</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cost_x10000)}</b><span>API value</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.cache_hit_x10)}</b><span>Cache hit</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.ttft_p50_ms)}</b><span>First word</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Typing speed</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.mean_cost_task_x10000)}</b><span>Cost/task</span></div>")
+        out.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></div>${view_bar("Share of calls", fmt_pct_x10(share), share_pct, color)}<div class=\"stat-grid\">${chips}</div></div>")
         i = i + 1
     }
-    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead><tr><th>Model</th><th>Calls</th><th>API value</th><th>Cache</th><th>First word</th></tr></thead><tbody>${rows}</tbody></table></div>"
+    out
 }
 
 fn view_model_share(models: [ModelStat], total_calls: u64, limit: u64) -> str {

@@ -13,12 +13,10 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
             tone: "amber",
         }), "models")
     }
-    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
-
-    // 1. Top 3 Head to Head
+    // 1. Model Comparison
     let c_top = tag_card(view_card(CardArgs {
-        title: "Top 3 Models — Head to Head",
-        contents: "${view_note("Ranked by calls.")}${view_compare_table(ins.all_variant_models.view_of(), total_calls, ins)}",
+        title: "Model Comparison",
+        contents: "${view_note("The 3 models selected in Unlimited, with all stats.")}${view_compare_cards(ins)}",
         badge: "all stats",
         tone: "blue",
     }), "models")

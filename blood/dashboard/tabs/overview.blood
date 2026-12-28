@@ -5,8 +5,6 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     let week_cur = if ins.meter_this_week.calls > 0 { ins.meter_this_week }
         else if ins.recent_7d.calls > 0 { ins.recent_7d }
         else { empty_period_slice("This week") }
-    let total_calls = if life.calls > 0 { life.calls } else { 1 }
-
     // 1. Task Patterns
     let c_tasks = tag_card(view_card(CardArgs {
         title: "Task Patterns",
@@ -35,7 +33,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     // 3. Top 3 Models (compact; full head-to-head lives in Models)
     let c_top3 = tag_card(view_card(CardArgs {
         title: "Top 3 Models",
-        contents: view_top3_compact(ins.all_variant_models.view_of(), total_calls),
+        contents: view_top3_cards(ins),
         badge: "by calls",
         tone: "blue",
     }), "overview")
