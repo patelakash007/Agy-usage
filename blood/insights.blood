@@ -109,6 +109,7 @@ pub struct BehaviorChangeRow {
     pub raw_think_recent: u64
     pub adj_think_delta_x10: u64
     pub adj_think_neg: bool
+    pub think_from_zero: bool
     pub raw_ttft_prior: u64
     pub raw_ttft_recent: u64
     pub adj_ttft_delta_x10: u64
@@ -279,7 +280,7 @@ fn call_tps_x10(out_toks: u64, gen_ms: u64) -> u64 {
 }
 
 fn prompt_stratum(total_in: u64) -> u64 {
-    if total_in < 30000 { 0 }
+    if total_in < 50000 { 0 }
     else if total_in < 100000 { 1 }
     else if total_in < 200000 { 2 }
     else { 3 }
@@ -391,8 +392,14 @@ pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData
         if use_old {
             if old_map.get_view(d_str) is .Some(ov) {
                 let hit = cache_hit_pct_x10(ov.fresh_in, ov.cache_read)
-                let out_tok = if ov.total_tokens >= ov.fresh_in + ov.cache_read { ov.total_tokens - ov.fresh_in - ov.cache_read } else { 0 }
-                out.push("${d_str},${stamp},20b71ec4dd3abad5,${ov.calls},${ov.fresh_in},${ov.cache_read},${out_tok},0,${out_tok},${ov.total_tokens},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(ov.cost_x10000)},${fmt_x10000_plain(ov.gemini_cost_x10000)},${fmt_x10000_plain(ov.third_party_cost_x10000)},${fmt_x10000_plain(ov.cache_saved_x10000)}\n")
+                let out_tok = if ov.out > 0 { ov.out }
+                    else if ov.total_tokens >= ov.fresh_in + ov.cache_read { ov.total_tokens - ov.fresh_in - ov.cache_read }
+                    else { 0 }
+                let th_tok = ov.thinking
+                let vis_tok = if ov.visible > 0 { ov.visible }
+                    else if out_tok >= th_tok { out_tok - th_tok }
+                    else { 0 }
+                out.push("${d_str},${stamp},20b71ec4dd3abad5,${ov.calls},${ov.fresh_in},${ov.cache_read},${out_tok},${th_tok},${vis_tok},${ov.total_tokens},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(ov.cost_x10000)},${fmt_x10000_plain(ov.gemini_cost_x10000)},${fmt_x10000_plain(ov.third_party_cost_x10000)},${fmt_x10000_plain(ov.cache_saved_x10000)}\n")
             }
         } else if by_day.get_view(d_str) is .Some(sv) {
             let hit = cache_hit_pct_x10(sv.fresh_in, sv.cache_read)
@@ -449,6 +456,72 @@ fn slice_calls(calls: [AgyCallSample], label: str, start_day: str, end_day: str,
     if s.tasks > 0 {
         s.avg_tokens_task = (s.total_tokens + s.tasks / 2) / s.tasks
         s.avg_cost_task_x10000 = (s.cost_x10000 + s.tasks / 2) / s.tasks
+    }
+    s
+}
+
+// Reconcile a scanned PeriodSlice with merged daily_history.csv so Lifetime, Monthly,
+// and 7d cards stay 100% consistent with Weekly Journey, history.csv, and FINDINGS.md
+// even when older conversation DBs were archived or deleted.
+fn reconcile_slice_with_daily(src: PeriodSlice, drows: [DailyRow]) -> PeriodSlice {
+    let s = src.clone()
+    let calls: u64 = 0
+    let fresh: u64 = 0
+    let cache: u64 = 0
+    let out_t: u64 = 0
+    let think: u64 = 0
+    let vis: u64 = 0
+    let total: u64 = 0
+    let cost: u64 = 0
+    let saved: u64 = 0
+    let i: u64 = 0
+    while i < drows.len() {
+        let r = drows[i]
+        let ok = if s.start_day == "" && s.end_day == "" {
+            true
+        } else {
+            r.day.len() == 10 && r.day >= s.start_day && r.day <= s.end_day
+        }
+        if ok {
+            calls = calls + r.calls
+            fresh = fresh + r.fresh_in
+            cache = cache + r.cache_read
+            let ov = if r.out > 0 { r.out }
+                else if r.total_tokens >= r.fresh_in + r.cache_read { r.total_tokens - r.fresh_in - r.cache_read }
+                else { 0 }
+            out_t = out_t + ov
+            think = think + r.thinking
+            vis = vis + (if r.visible > 0 { r.visible } else if ov >= r.thinking { ov - r.thinking } else { 0 })
+            total = total + r.total_tokens
+            cost = cost + r.cost_x10000
+            saved = saved + r.cache_saved_x10000
+        }
+        i = i + 1
+    }
+    if total > s.total_tokens || cost > s.cost_x10000 || calls > s.calls {
+        if calls > s.calls { s.calls = calls }
+        if total > s.total_tokens {
+            s.fresh_in = fresh
+            s.cache_read = cache
+            s.out = out_t
+            if think >= s.thinking {
+                s.thinking = think
+                s.visible = vis
+            } else if out_t >= s.thinking {
+                s.visible = out_t - s.thinking
+            }
+            s.total_tokens = total
+        }
+        if cost > s.cost_x10000 { s.cost_x10000 = cost }
+        if saved > s.cache_saved_x10000 { s.cache_saved_x10000 = saved }
+        s.uncached_x10000 = s.cost_x10000 + s.cache_saved_x10000
+        s.cache_hit_x10 = cache_hit_pct_x10(s.fresh_in, s.cache_read)
+        s.thinking_share_x10 = pct_x10_ratio(s.thinking, s.out)
+        s.out_share_x10 = pct_x10_ratio(s.out, s.total_tokens)
+        if s.tasks > 0 {
+            s.avg_tokens_task = (s.total_tokens + s.tasks / 2) / s.tasks
+            s.avg_cost_task_x10000 = (s.cost_x10000 + s.tasks / 2) / s.tasks
+        }
     }
     s
 }
@@ -827,9 +900,13 @@ fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now
     } else {
         raw_start
     }
-    let cur_obs_end = if now_sec < cur_end && now_sec > raw_start { now_sec + 1 } else { cur_end }
+    let cur_obs_end = if now_sec < cur_end {
+        if now_sec > raw_start { now_sec + 1 } else { raw_start }
+    } else {
+        cur_end
+    }
     let current = slice_meter_window(calls, pool, cur_start, cur_obs_end, now_sec >= cur_end)
-    let matched_sec = if cur_obs_end > raw_start { cur_obs_end - raw_start } else { week_sec }
+    let matched_sec = if cur_obs_end > raw_start { cur_obs_end - raw_start } else { 0 }
 
     let prior_start = if prior_end > week_sec + grace_sec { prior_end - week_sec - grace_sec } else if prior_end > week_sec { prior_end - week_sec } else { 0 }
     let prior_full = slice_meter_window(calls, pool, prior_start, prior_end, true)
@@ -966,6 +1043,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             }
 
             let matched_pct = if pc + rc > 0 { ((matched_p + matched_r) * 100) / (pc + rc) } else { 0 }
+            let think_from_zero = th_p_w == 0 && th_r_w > 0
             let adj_th_neg = th_r_w < th_p_w
             let adj_th_diff = if adj_th_neg { th_p_w - th_r_w } else { th_r_w - th_p_w }
             let adj_th_pct = if th_p_w > 0 { (adj_th_diff * 1000 + th_p_w / 2) / th_p_w } else { 0 }
@@ -979,7 +1057,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
 
             let verdict = if w_sum < 6 || matched_pct < 50 {
                 "Limited match"
-            } else if adj_th_pct >= 200 || adj_tt_pct >= 200 {
+            } else if adj_th_pct >= 200 || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
                 "Observed shift"
             } else if raw_th_pct >= 250 && adj_th_pct < 150 {
                 "Workload mix shift"
@@ -997,6 +1075,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 raw_think_recent: raw_th_r,
                 adj_think_delta_x10: adj_th_pct,
                 adj_think_neg: adj_th_neg,
+                think_from_zero,
                 raw_ttft_prior: raw_tt_p,
                 raw_ttft_recent: raw_tt_r,
                 adj_ttft_delta_x10: adj_tt_pct,
@@ -1504,12 +1583,12 @@ pub fn build_agy_insights(
     let prev_m_end = std.time.format_date(prev_m_end_date)
     let prev_m_start = "${prev_m_end[0..7]}-01"
 
-    let recent_7d = slice_calls(calls, "Last 7 days", r7_start, cov_day, 7)
-    let prior_7d = slice_calls(calls, "Prior 7 days", p7_start, p7_end, 7)
-    let rolling_30d = slice_calls(calls, "Last 30 days", r30_start, cov_day, 30)
-    let month_mtd = slice_calls(calls, "This month", mtd_start, cov_day, cov_date.day.to_u64())
-    let prev_month = slice_calls(calls, "Last month", prev_m_start, prev_m_end, prev_m_end_date.day.to_u64())
-    let lifetime = slice_calls(calls, "Lifetime", "", "", drows.len())
+    let recent_7d = reconcile_slice_with_daily(slice_calls(calls, "Last 7 days", r7_start, cov_day, 7), drows)
+    let prior_7d = reconcile_slice_with_daily(slice_calls(calls, "Prior 7 days", p7_start, p7_end, 7), drows)
+    let rolling_30d = reconcile_slice_with_daily(slice_calls(calls, "Last 30 days", r30_start, cov_day, 30), drows)
+    let month_mtd = reconcile_slice_with_daily(slice_calls(calls, "This month", mtd_start, cov_day, cov_date.day.to_u64()), drows)
+    let prev_month = reconcile_slice_with_daily(slice_calls(calls, "Last month", prev_m_start, prev_m_end, prev_m_end_date.day.to_u64()), drows)
+    let lifetime = reconcile_slice_with_daily(slice_calls(calls, "Lifetime", "", "", drows.len()), drows)
 
     // Live 5h window from scanned calls
     let live_5h_calls: u64 = 0
@@ -1625,10 +1704,11 @@ pub fn build_agy_insights(
             let prior_start = if prior_end > week_sec + grace_sec { prior_end - week_sec - grace_sec } else if prior_end > week_sec { prior_end - week_sec } else { 0 }
             let elapsed_sec = if cur_obs_end > raw_start { cur_obs_end - raw_start } else { 0 }
             let matched_sec = if elapsed_sec > week_sec { week_sec } else { elapsed_sec }
+            let prior_match_end = if prior_start + matched_sec + grace_sec < prior_end { prior_start + matched_sec + grace_sec } else { prior_end }
             uses_real_meter = true
             meter_this_week = m_cur
             meter_prior_full = slice_calls_by_epoch(calls, "Prior meter week", prior_start, prior_end)
-            meter_prior_matched = slice_calls_by_epoch(calls, "Prior matched", prior_start, prior_start + matched_sec + grace_sec)
+            meter_prior_matched = slice_calls_by_epoch(calls, "Prior matched", prior_start, prior_match_end)
             meter_matched_hours = matched_sec / 3600
             week_top_models = build_week_model_shares(calls, cur_start, cur_obs_end, true, "", "")
         }

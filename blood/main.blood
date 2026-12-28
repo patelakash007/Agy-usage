@@ -722,9 +722,10 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
 
     let drows_mid = parse_daily_table(ddata_final.view_of())
     let ds_mid = summarize_daily_rows(drows_mid)
+    let dt_mid = summarize_daily_tokens(drows_mid.view_of())
     let win_mid = compute_chart_windows(drows_mid)
 
-    // Compute live 5h/7d/30d token & USD totals from scan when available
+    // Compute live 5h/7d/30d token & USD totals from scan + merged daily history
     let live_calls = if ds_mid.calls_sum > hs_initial.latest_calls { ds_mid.calls_sum } else { hs_initial.latest_calls }
     let live_tokens = if ds_mid.total_tokens > hs_initial.latest_life_tokens { ds_mid.total_tokens } else { hs_initial.latest_life_tokens }
     let live_usd = if ds_mid.cost_x10000 > hs_initial.latest_life_usd_x10000 { ds_mid.cost_x10000 } else { hs_initial.latest_life_usd_x10000 }
@@ -748,6 +749,11 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         }
         si = si + 1
     }
+    let scan_life_tok = scan_fresh + scan_cache + scan_out
+    let life_fresh = if ds_mid.total_tokens >= scan_life_tok { dt_mid.fresh_in } else { scan_fresh }
+    let life_cache = if ds_mid.total_tokens >= scan_life_tok { dt_mid.cache_read } else { scan_cache }
+    let life_out = if ds_mid.total_tokens >= scan_life_tok { dt_mid.out } else { scan_out }
+    let life_think = if dt_mid.thinking >= scan_think { dt_mid.thinking } else { scan_think }
     let live_5h_tok = if scan.ok && scan.calls.len() > 0 { scan_5h_tok } else { hs_initial.latest_5h_tokens }
     let live_5h_usd = if scan.ok && scan.calls.len() > 0 { micro_to_x10000(scan_5h_micro) } else { hs_initial.latest_5h_usd_x10000 }
 
@@ -779,18 +785,18 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             quota: clone_quota_snapshot(live_snap),
             latest_calls: live_calls,
             latest_life_tokens: live_tokens,
-            latest_life_fresh: scan_fresh,
-            latest_life_cache: scan_cache,
-            latest_life_out: scan_out,
-            latest_life_thinking: scan_think,
+            latest_life_fresh: life_fresh,
+            latest_life_cache: life_cache,
+            latest_life_out: life_out,
+            latest_life_thinking: life_think,
             latest_life_usd_x10000: live_usd,
             latest_life_gem_usd_x10000: ds_mid.gemini_cost_x10000,
             latest_life_tp_usd_x10000: ds_mid.third_party_cost_x10000,
             last_5h_tokens: live_5h_tok,
             last_5h_usd_x10000: live_5h_usd,
-            last_7d_tokens: 0,
+            last_7d_tokens: win_mid.tokens_7d,
             last_7d_usd_x10000: win_mid.total_7d_x10000,
-            last_30d_tokens: 0,
+            last_30d_tokens: win_mid.tokens_30d,
             last_30d_usd_x10000: win_mid.total_30d_x10000,
             force_append: totals_grew,
         })
@@ -852,7 +858,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         return
     }
 
-    // 6. Build Daybreak Insights mobile dashboard (10 destinations, zero JS, no remaining quota)
+    // 6. Build Daybreak Insights visual mobile dashboard (5 tabs + All, zero JS, no remaining quota)
     let page = render_insights_dashboard(hs, ds, bridge, win, chart_html, bundle)
 
     // 7. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>

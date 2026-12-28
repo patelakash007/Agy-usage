@@ -329,7 +329,7 @@ check_csv_files() {
 check_html_dashboard() {
   if ! materialize_path "index.html" 0 || [ ! -s "$MATERIALIZED_PATH" ]; then
     fail "HTML file missing or empty: index.html"
-  elif grep -q '<script' "$MATERIALIZED_PATH"; then
+  elif grep -iq '<script' "$MATERIALIZED_PATH"; then
     fail "index.html must be zero-JS (found <script)"
   else
     pass "Zero-JS HTML dashboard smoke check passed"

@@ -42,7 +42,7 @@ blood/
   scanner.blood             Read-only Agy DB metadata scanner & protobuf decoder
   analyze.blood             CSV summaries, windows & plans.csv validator
   insights.blood            Models, tasks, meter weeks, behavior shifts, peak/off-peak & capacity
-  dashboard.blood           Daybreak Insights zero-JS HTML renderer (10 views, light & dark)
+  dashboard.blood           Daybreak Insights zero-JS HTML renderer (5 visual tabs + All, light & dark)
   main.blood                Scan, live quota probe, history refresh & staged export
 scripts/check.sh            Shell, privacy, CSV, zero-JS HTML & Blood verification suite
 .githooks/pre-commit        Runs scripts/check.sh --staged

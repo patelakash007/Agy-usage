@@ -125,12 +125,23 @@ pub struct ResetSummary {
     pub gemini_wk_avg_cap_x10000: u64
 }
 
+@derive(Copy)
+pub struct DailyTokens {
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
+}
+
 pub struct ChartWindows {
     pub range_label: str
     pub total_7d_x10000: u64
     pub total_14d_x10000: u64
     pub avg_14d_x10000: u64
     pub total_30d_x10000: u64
+    pub tokens_7d: u64
+    pub tokens_30d: u64
 }
 
 @derive(Copy)
@@ -238,6 +249,28 @@ pub fn summarize_daily_rows(rows: Vec<DailyRow>) -> DailySummary {
         third_party_cost_x10000: tp_sum,
         cache_saved_x10000: saved_sum,
     }
+}
+
+pub fn summarize_daily_tokens(rows: [DailyRow]) -> DailyTokens {
+    let fi: u64 = 0
+    let cr: u64 = 0
+    let ot: u64 = 0
+    let th: u64 = 0
+    let vi: u64 = 0
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        fi = fi + r.fresh_in
+        cr = cr + r.cache_read
+        let out_v = if r.out > 0 { r.out }
+            else if r.total_tokens >= r.fresh_in + r.cache_read { r.total_tokens - r.fresh_in - r.cache_read }
+            else { 0 }
+        ot = ot + out_v
+        th = th + r.thinking
+        vi = vi + (if r.visible > 0 { r.visible } else if out_v >= r.thinking { out_v - r.thinking } else { 0 })
+        i = i + 1
+    }
+    DailyTokens { fresh_in: fi, cache_read: cr, out: ot, thinking: th, visible: vi }
 }
 
 pub fn summarize_cap_rows(rows: Vec<CapRow>) -> CapSummary {
@@ -459,6 +492,8 @@ pub fn compute_chart_windows(rows: Vec<DailyRow>) -> ChartWindows {
             total_14d_x10000: 0,
             avg_14d_x10000: 0,
             total_30d_x10000: 0,
+            tokens_7d: 0,
+            tokens_30d: 0,
         }
     }
     let s7 = if total > 7 { total - 7 } else { 0 }
@@ -468,12 +503,16 @@ pub fn compute_chart_windows(rows: Vec<DailyRow>) -> ChartWindows {
     let sum7: u64 = 0
     let sum14: u64 = 0
     let sum30: u64 = 0
+    let tok7: u64 = 0
+    let tok30: u64 = 0
     let i: u64 = s30
     while i < total {
         let c = rows[i].cost_x10000
+        let t = rows[i].total_tokens
         sum30 = sum30 + c
+        tok30 = tok30 + t
         if i >= s14 { sum14 = sum14 + c }
-        if i >= s7 { sum7 = sum7 + c }
+        if i >= s7 { sum7 = sum7 + c; tok7 = tok7 + t }
         i = i + 1
     }
     let count14 = total - s14
@@ -501,6 +540,8 @@ pub fn compute_chart_windows(rows: Vec<DailyRow>) -> ChartWindows {
         total_14d_x10000: sum14,
         avg_14d_x10000: avg14,
         total_30d_x10000: sum30,
+        tokens_7d: tok7,
+        tokens_30d: tok30,
     }
 }
 

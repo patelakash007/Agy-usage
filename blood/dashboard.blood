@@ -74,21 +74,26 @@ pub fn fmt_money_ui(v_x10000: u64) -> str {
     "${sym}${fmt_commas(whole)}.${pad}${rem}"
 }
 
-// Compact rounded whole dollars for tight SVG bar labels ($90, $1.2K, $0)
+// Compact dollars for tight SVG bar labels ($90, $1.2K, $0.65, $0)
 fn fmt_money_short(v_x10000: u64) -> str {
     if v_x10000 == 0 { return "$0" }
     let sym = "$"
-    let dollars = (v_x10000 + 5000) / 10000
-    if dollars == 0 {
+    if v_x10000 < 10000 {
         let cents = (v_x10000 + 50) / 100
+        if cents >= 100 { return "${sym}1" }
         let pad = if cents < 10 { "0" } else { "" }
         return "${sym}0.${pad}${cents}"
     }
+    let dollars = (v_x10000 + 5000) / 10000
     if dollars >= 1000 {
         let tenths = (dollars + 50) / 100
         return "${sym}${tenths / 10}.${tenths % 10}K"
     }
     "${sym}${dollars}"
+}
+
+fn plural_word(n: u64, sing: str, plur: str) -> str {
+    if n == 1 { sing.clone() } else { plur.clone() }
 }
 
 fn fmt_ms_human(ms: u64) -> str {
@@ -298,16 +303,38 @@ fn svg_cache_comparison(uncached_x10000: u64, actual_x10000: u64, disc_x10: u64)
 }
 
 // 3. Model Mix Donut Ring (circumference 314 for r=50, 100% integer math)
+// Reserves at least 2px for every nonzero slice so small slices never vanish.
 fn svg_donut_mix(segs: [StackSeg], center_big: str, center_sub: str) -> str {
     let circ: u64 = 314
-    let svg = "<div class=\"donut-wrap\"><svg class=\"donut-svg\" viewBox=\"0 0 132 132\" width=\"126\" height=\"126\" role=\"img\" aria-label=\"Model share donut chart\">"
-    svg.push("<circle cx=\"66\" cy=\"66\" r=\"50\" fill=\"none\" stroke=\"var(--track)\" stroke-width=\"16\"/>")
-    let offset: u64 = 0
+    let lens = Vec.new<u64>()
+    let sum_len: u64 = 0
+    let max_i: u64 = 0
     let i: u64 = 0
     while i < segs.len() {
         let s = segs[i]
-        let len_raw = (s.pct_x10 * circ + 500) / 1000
-        let seg_len = if s.pct_x10 > 0 && len_raw == 0 { 2 } else if offset + len_raw > circ { circ - offset } else { len_raw }
+        let l = if s.pct_x10 == 0 { 0 } else {
+            let r = (s.pct_x10 * circ + 500) / 1000
+            if r < 2 { 2 } else { r }
+        }
+        lens.push(l)
+        sum_len = sum_len + l
+        if l > lens[max_i] { max_i = i }
+        i = i + 1
+    }
+    if sum_len > circ && lens.len() > 0 {
+        let excess = sum_len - circ
+        if lens[max_i] > excess + 2 {
+            lens[max_i] = lens[max_i] - excess
+        }
+    }
+
+    let svg = "<div class=\"donut-wrap\"><svg class=\"donut-svg\" viewBox=\"0 0 132 132\" width=\"126\" height=\"126\" role=\"img\" aria-label=\"Model share donut chart\">"
+    svg.push("<circle cx=\"66\" cy=\"66\" r=\"50\" fill=\"none\" stroke=\"var(--track)\" stroke-width=\"16\"/>")
+    let offset: u64 = 0
+    i = 0
+    while i < segs.len() {
+        let s = segs[i]
+        let seg_len = if offset + lens[i] > circ { circ - offset } else { lens[i] }
         if seg_len > 0 {
             let gap = if circ > seg_len { circ - seg_len } else { 0 }
             let dash_off = if offset == 0 { 0 } else { circ - offset }
@@ -393,42 +420,136 @@ fn svg_model_bubble_map(models: [ModelStat]) -> str {
     svg.push("<text x=\"175\" y=\"168\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"var(--soft)\">← Longer wait   ·   Faster first word →</text>")
     svg.push("<text x=\"12\" y=\"84\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"var(--soft)\" transform=\"rotate(-90 12 84)\">Cheaper ↑</text>")
 
-    let placed_x = Vec.new<u64>()
-    let placed_y = Vec.new<u64>()
+    let cxs = Vec.new<u64>()
+    let cys = Vec.new<u64>()
+    let rads = Vec.new<u64>()
     i = 0
     while i < pts.len() {
         let m = pts[i]
         let ref_c = if m.median_cost_task_x10000 > 0 { m.median_cost_task_x10000 } else { m.mean_cost_task_x10000 }
-        // Faster (lower ttft) -> further right (x: 56..288)
-        let x_off = ((max_ttft - m.ttft_p50_ms) * 230 + span_t / 2) / span_t
-        let cx = 56 + x_off
-        // Cheaper (lower cost) -> higher up (y: 42..126)
-        let y_off = ((ref_c - min_cost) * 82 + span_c / 2) / span_c
-        let cy = 42 + y_off
+        let x_off = ((max_ttft - m.ttft_p50_ms) * 224 + span_t / 2) / span_t
+        let cx = 58 + x_off
+        let y_off = ((ref_c - min_cost) * 80 + span_c / 2) / span_c
+        let cy = 44 + y_off
         let rad = 10 + ((m.calls * 14 + max_calls / 2) / max_calls)
         let col = colors[i % colors.len()]
+        cxs.push(cx)
+        cys.push(cy)
+        rads.push(rad)
         svg.push("<circle cx=\"${cx}\" cy=\"${cy}\" r=\"${rad}\" fill=\"${col}\" opacity=\"0.24\" stroke=\"${col}\" stroke-width=\"2\"/>")
         svg.push("<circle cx=\"${cx}\" cy=\"${cy}\" r=\"4\" fill=\"${col}\"/>")
-        let anchor = if cx > 235 { "end" } else if cx < 95 { "start" } else { "middle" }
-        let ly = if cy < 56 { cy + rad + 13 } else { cy - rad - 5 }
-        // Simple vertical nudge so clustered models never draw overlapping labels
-        let tries: u64 = 0
-        while tries < 6 {
-            let clash = false
+        i = i + 1
+    }
+
+    // Place labels avoiding all bubble circles AND all previously placed labels;
+    // draw a thin leader line whenever a label sits away from its bubble edge.
+    let placed_x1 = Vec.new<u64>()
+    let placed_x2 = Vec.new<u64>()
+    let placed_y = Vec.new<u64>()
+    i = 0
+    while i < pts.len() {
+        let lbl = short_model_name(pts[i].name)
+        let lw = lbl.len() * 6 + 6
+        let cx = cxs[i]
+        let cy = cys[i]
+        let rad = rads[i]
+
+        // 8 candidate anchor boxes (lx_left, ly_baseline, anchor_mode: 0=start, 1=middle, 2=end)
+        let cand_lx = Vec.new<u64>()
+        let cand_ly = Vec.new<u64>()
+        let cand_am = Vec.new<u64>()
+        // 0: above centered
+        cand_lx.push(if cx > lw / 2 { cx - lw / 2 } else { 32 })
+        cand_ly.push(if cy > rad + 18 { cy - rad - 6 } else { 30 })
+        cand_am.push(1)
+        // 1: below centered
+        cand_lx.push(if cx > lw / 2 { cx - lw / 2 } else { 32 })
+        cand_ly.push(if cy + rad + 16 <= 146 { cy + rad + 14 } else { 146 })
+        cand_am.push(1)
+        // 2: right of bubble
+        cand_lx.push(if cx + rad + 8 + lw <= 318 { cx + rad + 8 } else if 318 > lw { 318 - lw } else { 32 })
+        cand_ly.push(cy + 4)
+        cand_am.push(0)
+        // 3: left of bubble
+        cand_lx.push(if cx > rad + 8 + lw { cx - rad - 8 - lw } else { 32 })
+        cand_ly.push(cy + 4)
+        cand_am.push(2)
+        // 4: upper-left offset
+        cand_lx.push(if cx > rad + 12 + lw { cx - rad - 12 - lw } else { 32 })
+        cand_ly.push(if cy > 34 { cy - 10 } else { 30 })
+        cand_am.push(2)
+        // 5: lower-left offset
+        cand_lx.push(if cx > rad + 12 + lw { cx - rad - 12 - lw } else { 32 })
+        cand_ly.push(if cy + 20 <= 146 { cy + 20 } else { 146 })
+        cand_am.push(2)
+        // 6: lower-right offset
+        cand_lx.push(if cx + rad + 10 + lw <= 318 { cx + rad + 10 } else if 318 > lw { 318 - lw } else { 32 })
+        cand_ly.push(if cy + 20 <= 146 { cy + 20 } else { 146 })
+        cand_am.push(0)
+        // 7: far below centered
+        cand_lx.push(if cx > lw / 2 { cx - lw / 2 } else { 32 })
+        cand_ly.push(if cy + rad + 30 <= 146 { cy + rad + 28 } else { 146 })
+        cand_am.push(1)
+
+        let best_k: u64 = 0
+        let best_score: u64 = std.u64.MAX
+        let ck: u64 = 0
+        while ck < cand_lx.len() {
+            let x1 = if cand_lx[ck] < 32 { 32 } else if cand_lx[ck] + lw > 318 { if 318 > lw { 318 - lw } else { 32 } } else { cand_lx[ck] }
+            let x2 = x1 + lw
+            let ly = cand_ly[ck]
+            let y1 = if ly > 11 { ly - 11 } else { 0 }
+            let y2 = ly + 2
+            let score: u64 = ck * 2
+            // Avoid top-right quadrant legend text ("Fast & low cost" at x>215, y<34)
+            if x2 > 215 && y1 < 34 { score = score + 120 }
+            // Avoid bottom-left legend ("Slower / pricier" at x<125, y>132)
+            if x1 < 125 && y2 > 132 { score = score + 120 }
+            // Check overlap with ALL bubble circles
+            let bi: u64 = 0
+            while bi < cxs.len() {
+                let bx1 = if cxs[bi] > rads[bi] + 2 { cxs[bi] - rads[bi] - 2 } else { 0 }
+                let bx2 = cxs[bi] + rads[bi] + 2
+                let by1 = if cys[bi] > rads[bi] + 2 { cys[bi] - rads[bi] - 2 } else { 0 }
+                let by2 = cys[bi] + rads[bi] + 2
+                if x1 < bx2 && x2 > bx1 && y1 < by2 && y2 > by1 {
+                    score = score + 200
+                }
+                bi = bi + 1
+            }
+            // Check overlap with previously placed labels
             let pi2: u64 = 0
-            while pi2 < placed_x.len() {
-                let dx = if cx > placed_x[pi2] { cx - placed_x[pi2] } else { placed_x[pi2] - cx }
-                let dy = if ly > placed_y[pi2] { ly - placed_y[pi2] } else { placed_y[pi2] - ly }
-                if dx < 72 && dy < 14 { clash = true; break }
+            while pi2 < placed_x1.len() {
+                let py1 = if placed_y[pi2] > 12 { placed_y[pi2] - 12 } else { 0 }
+                let py2 = placed_y[pi2] + 3
+                if x1 < placed_x2[pi2] + 4 && x2 + 4 > placed_x1[pi2] && y1 < py2 && y2 > py1 {
+                    score = score + 300
+                }
                 pi2 = pi2 + 1
             }
-            if !clash { break }
-            ly = if ly + 15 <= 144 { ly + 15 } else if ly > 36 { ly - 15 } else { ly + 15 }
-            tries = tries + 1
+            if score < best_score {
+                best_score = score
+                best_k = ck
+            }
+            ck = ck + 1
         }
-        placed_x.push(cx)
-        placed_y.push(ly)
-        svg.push("<text x=\"${cx}\" y=\"${ly}\" text-anchor=\"${anchor}\" font-size=\"10.5\" font-weight=\"800\" fill=\"var(--ink)\">${html_escape(short_model_name(m.name))}</text>")
+
+        let fx1 = if cand_lx[best_k] < 32 { 32 } else if cand_lx[best_k] + lw > 318 { if 318 > lw { 318 - lw } else { 32 } } else { cand_lx[best_k] }
+        let fx2 = fx1 + lw
+        let fly = cand_ly[best_k]
+        let mid_x = (fx1 + fx2) / 2
+        let mid_y = if fly > 4 { fly - 4 } else { fly }
+        let dx = if mid_x > cx { mid_x - cx } else { cx - mid_x }
+        let dy = if mid_y > cy { mid_y - cy } else { cy - mid_y }
+        if dx > rad + 10 || dy > rad + 12 {
+            let tx = if mid_x < cx { fx2 + 2 } else if mid_x > cx { if fx1 > 2 { fx1 - 2 } else { fx1 } } else { mid_x }
+            svg.push("<line x1=\"${cx}\" y1=\"${cy}\" x2=\"${tx}\" y2=\"${mid_y}\" stroke=\"var(--soft)\" stroke-width=\"1\" stroke-dasharray=\"2 2\" opacity=\"0.55\"/>")
+        }
+        placed_x1.push(fx1)
+        placed_x2.push(fx2)
+        placed_y.push(fly)
+        let _am = cand_am[best_k]
+        svg.push("<text x=\"${mid_x}\" y=\"${fly}\" text-anchor=\"middle\" font-size=\"10.5\" font-weight=\"800\" fill=\"var(--ink)\">${html_escape(lbl)}</text>")
         i = i + 1
     }
     svg.push("</svg></div>")
@@ -529,8 +650,8 @@ fn dashboard_css() -> str {
     css.push("header label{min-width:44px;display:grid;place-items:center;height:44px;font-size:13px;font-weight:700}")
     css.push(".theme svg{height:21px;width:21px}")
     css.push(".all{border-radius:20px;background:#ffffff69;padding:0 12px}")
-    css.push("#tab-all:checked~.page .all{background:var(--ink);color:var(--paper)}")
     css.push("#theme-flip:checked~.page .all{background:#513c51;color:var(--ink)}")
+    css.push("#tab-all:checked~.page .all,#theme-flip:checked~#tab-all:checked~.page .all{background:var(--ink);color:var(--paper)}")
     css.push("#theme-flip:focus-visible~.page .theme,#tab-all:focus-visible~.page .all,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
     css.push(".sky{display:none;height:292px;position:relative;isolation:isolate;color:#392034}")
     css.push(".sky>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%}")
@@ -565,6 +686,7 @@ fn dashboard_css() -> str {
     css.push(".seg-bar{display:inline-flex;background:var(--track);border-radius:16px;padding:3px;gap:3px;margin-bottom:8px}.seg-bar label{padding:5px 12px;border-radius:13px;font-size:12px;font-weight:700;color:var(--soft)}")
     css.push("#mix-week:checked~.page .seg-bar [for=mix-week],#mix-life:checked~.page .seg-bar [for=mix-life]{background:var(--paper);color:var(--ink)}")
     css.push(".mix-panel{display:none}#mix-week:checked~.page .mix-week,#mix-life:checked~.page .mix-life{display:block}")
+    css.push(".mix-badge{display:none}#mix-week:checked~.page .mix-b-week,#mix-life:checked~.page .mix-b-life{display:inline-block}")
     css.push(".reading,.bar-head{font-size:14px}.reading{padding:8px 0}.reading+.reading{border-top:1px solid var(--edge)}.reading b,.bar-head b{text-align:right;flex-shrink:0}.bar-head b{white-space:nowrap}")
     css.push(".reading span,.kpi-sub{color:var(--soft)}")
     css.push(".bar-track{height:10px;background:var(--track);border-radius:12px;overflow:hidden;margin-top:5px}.bar-fill{height:100%;border-radius:12px}")
@@ -766,12 +888,8 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     donut_body.push("<div class=\"mix-panel mix-week\">${if wk_segs.len() > 0 { svg_donut_mix(wk_segs.view_of(), fmt_commas(wk_total), "week calls") } else { view_note("No calls recorded this week yet.") }}</div>")
     donut_body.push("<div class=\"mix-panel mix-life\">${if lf_segs.len() > 0 { svg_donut_mix(lf_segs.view_of(), fmt_commas(lf_total), "all calls") } else { view_note("No model data yet.") }}</div>")
     donut_body.push("<p class=\"kpi-sub\"><label for=\"tab-compare\" style=\"color:var(--plum);font-weight:700\">Tap to compare speed &amp; cost across models →</label></p>")
-    let c_mix = tag_card(view_card(CardArgs {
-        title: "Your Model Mix",
-        contents: donut_body,
-        badge: "${ins.top_base_models.len()} models",
-        tone: "blue",
-    }), "overview")
+    let mix_hdr = "<span class=\"pill pill-blue mix-badge mix-b-week\">${ins.week_top_models.len()} ${plural_word(ins.week_top_models.len(), "model", "models")}</span><span class=\"pill pill-blue mix-badge mix-b-life\">${ins.top_base_models.len()} ${plural_word(ins.top_base_models.len(), "model", "models")}</span>"
+    let c_mix = "<div class=\"card insight\" data-tab=\"overview\"><div class=\"row-between\"><h3>Your Model Mix</h3>${mix_hdr}</div>${donut_body}</div>"
 
     // 5. Lifetime Snapshot (compact 3 tiles + clean expander)
     let l_tok = if life.total_tokens > 0 { life.total_tokens } else { d.total_tokens }
@@ -930,7 +1048,7 @@ fn render_compare_cards(ins: AgyInsightsBundle) -> str {
         while vi < ins.all_variant_models.len() {
             let mv = ins.all_variant_models[vi]
             if mv.base_model == m.name {
-                eff_html.push("<div class=\"sub-row\">${view_line("${mv.effort} (${fmt_commas(mv.calls)} calls)", "${fmt_money_ui(mv.cost_x10000)} · ${fmt_pct_x10(mv.cache_hit_x10)} cache")}</div>")
+                eff_html.push("<div class=\"sub-row\">${view_line("${mv.effort} (${fmt_commas(mv.calls)} ${plural_word(mv.calls, "call", "calls")})", "${fmt_money_ui(mv.cost_x10000)} · ${fmt_pct_x10(mv.cache_hit_x10)} cache")}</div>")
             }
             vi = vi + 1
         }
@@ -952,7 +1070,7 @@ fn render_compare_cards(ins: AgyInsightsBundle) -> str {
     while ai < ins.all_variant_models.len() {
         let mv = ins.all_variant_models[ai]
         let ref_c = if mv.median_cost_task_x10000 > 0 { mv.median_cost_task_x10000 } else { mv.mean_cost_task_x10000 }
-        let inner = "${view_line("Pool & dates", "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}")}${view_line("Tokens & tasks", "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)} tasks")}${view_line("Typical cost / task", fmt_money_ui(ref_c))}${view_line("Cache & thinking", "${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think/call")}${view_line("Wait & speed", "${fmt_ms_human(mv.ttft_p50_ms)} wait · ${fmt_tps_x10(mv.tok_per_sec_x10)}")}"
+        let inner = "${view_line("Pool & dates", "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}")}${view_line("Tokens & tasks", "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)} ${plural_word(mv.tasks, "task", "tasks")}")}${view_line("Typical cost / task", fmt_money_ui(ref_c))}${view_line("Cache & thinking", "${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think/call")}${view_line("Wait & speed", "${fmt_ms_human(mv.ttft_p50_ms)} wait · ${fmt_tps_x10(mv.tok_per_sec_x10)}")}"
         all_html.push(view_details(mv.name, "${fmt_commas(mv.calls)} · ${fmt_money_ui(mv.cost_x10000)}", inner))
         ai = ai + 1
     }
@@ -986,20 +1104,37 @@ fn render_daily_cards(ins: AgyInsightsBundle) -> str {
         tone: "blue",
     }), "daily")
 
-    // 2. Last 7 Days Pulse (SVG vertical bars)
-    let wd_note = if ins.weekend_avg_usd_x10000 > ins.weekday_avg_usd_x10000 {
-        "Slightly heavier on weekends (${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day) than weekdays (${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day)."
+    // 2. Last 7 Days Pulse (SVG vertical bars with true 7-day lead summary)
+    let act7: u64 = 0
+    let rest7: u64 = 0
+    let peak7_usd: u64 = 0
+    let peak7_day = ""
+    let d7k: u64 = 0
+    while d7k < ins.daily_recent_7.len() {
+        let cell = ins.daily_recent_7[d7k]
+        if cell.calls > 0 {
+            act7 = act7 + 1
+            if cell.cost_x10000 > peak7_usd { peak7_usd = cell.cost_x10000; peak7_day = cell.day.clone() }
+        } else {
+            rest7 = rest7 + 1
+        }
+        d7k = d7k + 1
+    }
+    let pulse_note = if act7 == 0 {
+        "No AI calls recorded in the last 7 days."
+    } else if rest7 > 0 {
+        "${act7} active ${plural_word(act7, "day", "days")} and ${rest7} rest ${plural_word(rest7, "day", "days")} — peaked at ${fmt_money_ui(peak7_usd)} on ${day_label(peak7_day)}."
     } else {
-        "Weekday pace averages ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day on weekends."
+        "Active all ${act7} days — peaked at ${fmt_money_ui(peak7_usd)} on ${day_label(peak7_day)}."
     }
     let c_7d = tag_card(view_card(CardArgs {
         title: "Last 7 Days Pulse",
-        contents: "${view_lead(wd_note)}${svg_recent_7d_bars(ins.daily_recent_7.view_of())}",
+        contents: "${view_lead(pulse_note)}${svg_recent_7d_bars(ins.daily_recent_7.view_of())}",
         badge: "daily bars",
         tone: "amber",
     }), "daily")
 
-    // 3. 28-Day Calendar Heatmap (aligned to Mon..Sun + color legend!)
+    // 3. 28-Day Calendar Heatmap (aligned to Mon..Sun + color legend + all-time weekday/weekend note)
     let heat = "<div class=\"heat-wd\"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class=\"heat-grid\">"
     let pad: u64 = 0
     while pad < ins.heatmap_start_wd {
@@ -1017,10 +1152,15 @@ fn render_daily_cards(ins: AgyInsightsBundle) -> str {
     }
     heat.push("</div>")
     heat.push("<div class=\"heat-leg\"><span>Less</span><i class=\"hsq\" style=\"background:var(--track)\"></i><i class=\"hsq h1\"></i><i class=\"hsq h2\"></i><i class=\"hsq h3\"></i><i class=\"hsq h4\"></i><span>More</span></div>")
+    let wd_note = if ins.weekend_avg_usd_x10000 > ins.weekday_avg_usd_x10000 {
+        "All-time pace: weekends average ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day on weekdays."
+    } else {
+        "All-time pace: weekdays average ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day on weekends."
+    }
 
     let c_heat = tag_card(view_card(CardArgs {
         title: "28-Day Activity Calendar",
-        contents: "${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active (all time)" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day" })}",
+        contents: "${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active (all time)" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day" })}${view_note(wd_note)}",
         badge: "Mon – Sun",
         tone: "green",
     }), "daily")
@@ -1055,13 +1195,18 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
             let plain = if b.verdict == "Steady" {
                 "Replying normally across ${fmt_commas(b.recent_calls)} recent calls (${b.matched_pct}% same-size match)."
             } else if b.verdict == "Observed shift" {
-                "Noticeable shift vs last week: thinking ${th_s}${fmt_pct_x10(b.adj_think_delta_x10)}, first-word wait ${tt_s}${fmt_pct_x10(b.adj_ttft_delta_x10)}."
+                if b.think_from_zero {
+                    "Thinking started this week (${fmt_commas(b.raw_think_recent)}/call vs 0 before), first-word wait ${tt_s}${fmt_pct_x10(b.adj_ttft_delta_x10)}."
+                } else {
+                    "Noticeable shift vs last week: thinking ${th_s}${fmt_pct_x10(b.adj_think_delta_x10)}, first-word wait ${tt_s}${fmt_pct_x10(b.adj_ttft_delta_x10)}."
+                }
             } else if b.verdict == "Workload mix shift" {
                 "Raw numbers moved because prompt sizes changed — same-size calls stayed steady."
             } else {
                 "Only ${b.matched_pct}% same-size calls matched — keep watching."
             }
-            let proof = "${view_line("Thinking median (prior → now)", "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)} (${th_s}${fmt_pct_x10(b.adj_think_delta_x10)} adj)")}${view_line("Wait for first word (prior → now)", "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)} (${tt_s}${fmt_pct_x10(b.adj_ttft_delta_x10)} adj)")}${view_line("Typing speed", "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}")}${view_line("Cache hit", "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}")}"
+            let th_adj_lbl = if b.think_from_zero { "new" } else { "${th_s}${fmt_pct_x10(b.adj_think_delta_x10)} adj" }
+            let proof = "${view_line("Thinking median (prior → now)", "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)} (${th_adj_lbl})")}${view_line("Wait for first word (prior → now)", "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)} (${tt_s}${fmt_pct_x10(b.adj_ttft_delta_x10)} adj)")}${view_line("Typing speed", "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}")}${view_line("Cache hit", "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}")}"
             bh_body.push("<div class=\"verdict-row\"><div><b>${html_escape(b.model_name)}</b><small>${html_escape(plain)}</small></div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div>${view_details("See shift proof", "${b.prior_calls} → ${b.recent_calls}", proof)}")
             i = i + 1
         }
@@ -1287,7 +1432,7 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
         prior_tokens: 40000000, recent_tokens: 60000000, prior_cost_x10000: 200000, recent_cost_x10000: 300000,
         prior_cache_hit_x10: 910, recent_cache_hit_x10: 940, delta_cost_neg: false, delta_cost_abs_x10000: 100000,
     }
-    let win = ChartWindows { range_label: "Dec 15–28", total_7d_x10000: 300000, total_14d_x10000: 500000, avg_14d_x10000: 35714, total_30d_x10000: 500000 }
+    let win = ChartWindows { range_label: "Dec 15–28", total_7d_x10000: 300000, total_14d_x10000: 500000, avg_14d_x10000: 35714, total_30d_x10000: 500000, tokens_7d: 60000000, tokens_30d: 100000000 }
     let p7 = PeriodSlice {
         label: "This meter week", start_day: "2026-12-25", end_day: "2026-12-28", days: 4, calls: 60, tasks: 12,
         fresh_in: 3000000, cache_read: 55000000, out: 2000000, thinking: 800000, visible: 1200000, total_tokens: 60000000,

@@ -532,7 +532,8 @@ pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
     let i: u64 = 0
     while i < lines.len() {
         let ln = lines[i]
-        if is_blocked_public_line(ln) {
+        let trimmed = ln.trim()
+        if is_blocked_public_line(ln) || trimmed.starts_with("- **Quota left:**") {
             dropped_rows = dropped_rows + 1
         } else {
             if ln.trim().len() > 0 {

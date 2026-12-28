@@ -18,6 +18,9 @@ pub struct DailyRow {
     pub calls: u64
     pub fresh_in: u64
     pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
     pub total_tokens: u64
     pub cost_x10000: u64
     pub gemini_cost_x10000: u64
@@ -217,7 +220,7 @@ pub fn csv_parse_usd_x10000(data: [u8], start: u64, end: u64) -> u64 {
 }
 
 // Single-pass parser for daily_history.csv (15 cols):
-// 0:day 3:calls 4:fresh_in 5:cache_read 9:total 11:cost 12:gemini_cost 13:3p_cost 14:cache_saved
+// 0:day 3:calls 4:fresh_in 5:cache_read 6:out 7:thinking 8:visible 9:total 11:cost 12:gemini_cost 13:3p_cost 14:cache_saved
 pub fn parse_daily_table(data: [u8]) -> Vec<DailyRow> {
     let rows = std.Vec.new<DailyRow>()
     let n = data.len()
@@ -229,6 +232,9 @@ pub fn parse_daily_table(data: [u8]) -> Vec<DailyRow> {
         let r_calls: u64 = 0
         let r_fresh: u64 = 0
         let r_cache: u64 = 0
+        let r_out: u64 = 0
+        let r_think: u64 = 0
+        let r_vis: u64 = 0
         let r_total: u64 = 0
         let r_cost: u64 = 0
         let r_gem: u64 = 0
@@ -243,6 +249,9 @@ pub fn parse_daily_table(data: [u8]) -> Vec<DailyRow> {
                 else if col == 3 { r_calls = csv_parse_u64(data, f.start, f.end) }
                 else if col == 4 { r_fresh = csv_parse_u64(data, f.start, f.end) }
                 else if col == 5 { r_cache = csv_parse_u64(data, f.start, f.end) }
+                else if col == 6 { r_out = csv_parse_u64(data, f.start, f.end) }
+                else if col == 7 { r_think = csv_parse_u64(data, f.start, f.end) }
+                else if col == 8 { r_vis = csv_parse_u64(data, f.start, f.end) }
                 else if col == 9 { r_total = csv_parse_u64(data, f.start, f.end) }
                 else if col == 11 { r_cost = csv_parse_usd_x10000(data, f.start, f.end) }
                 else if col == 12 { r_gem = csv_parse_usd_x10000(data, f.start, f.end) }
@@ -262,6 +271,9 @@ pub fn parse_daily_table(data: [u8]) -> Vec<DailyRow> {
             calls: r_calls,
             fresh_in: r_fresh,
             cache_read: r_cache,
+            out: r_out,
+            thinking: r_think,
+            visible: r_vis,
             total_tokens: r_total,
             cost_x10000: r_cost,
             gemini_cost_x10000: r_gem,
