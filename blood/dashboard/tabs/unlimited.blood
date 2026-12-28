@@ -30,8 +30,50 @@ fn unlimited_passed(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x1
     n
 }
 
+fn unlimited_low_data(m: ModelStat) -> bool {
+    m.calls < 50 || m.tasks < 10
+}
+
 fn unlimited_verdict(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
+    if unlimited_low_data(m) { return "Not enough data" }
     if unlimited_passed(m, cost_task_x10000, tasks_wk, cache_x10) == 11 { "Practically unlimited" } else { "Not yet" }
+}
+
+fn verdict_color(verdict: str) -> str {
+    if verdict == "Practically unlimited" { "green" } else if verdict == "Not enough data" { "gray" } else { "amber" }
+}
+
+fn unlimited_needs(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
+    if unlimited_low_data(m) { return "Not enough usage yet — use it a bit more." }
+    if unlimited_passed(m, cost_task_x10000, tasks_wk, cache_x10) == 11 {
+        return "Yes — cache ${fmt_pct_x10(cache_x10)}, speed ${fmt_tps_x10(m.tok_per_sec_x10)}, ${fmt_money_ui(cost_task_x10000)}/task, ${fmt_commas(tasks_wk)} tasks/wk."
+    }
+    let calls_per_task_x10 = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
+    let fresh_call = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
+    let context_call = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
+    let parts = Vec.new<str>()
+    if cache_x10 < 900 { parts.push("cache ≥90% (now ${fmt_pct_x10(cache_x10)})") }
+    if cost_task_x10000 > 5000 { parts.push("cost/task ≤$0.50 (now ${fmt_money_ui(cost_task_x10000)})") }
+    if tasks_wk < 250 { parts.push("fit ≥250 tasks/wk (now ${fmt_commas(tasks_wk)})") }
+    if calls_per_task_x10 > 50 { parts.push("calls/task ≤5 (now ${calls_per_task_x10 / 10}.${calls_per_task_x10 % 10})") }
+    if m.thinking_share_x10 > 500 { parts.push("thinking ≤50% (now ${fmt_pct_x10(m.thinking_share_x10)})") }
+    if fresh_call > 50000 { parts.push("fresh input ≤50K/call (now ${fmt_compact_u64(fresh_call)})") }
+    if context_call > 200000 { parts.push("context ≤200K/call (now ${fmt_compact_u64(context_call)})") }
+    if m.tok_per_sec_x10 < 1000 { parts.push("speed ≥100 tok/s (now ${fmt_tps_x10(m.tok_per_sec_x10)})") }
+    if m.ttft_p50_ms > 6500 { parts.push("first word ≤6.5s (now ${fmt_ms_human(m.ttft_p50_ms)})") }
+    if m.wall_p50_ms > 30000 { parts.push("time/call ≤30s (now ${fmt_ms_human(m.wall_p50_ms)})") }
+    if m.task_dur_p50_ms > 60000 { parts.push("time/task ≤60s (now ${fmt_ms_long(m.task_dur_p50_ms)})") }
+    let out = "Needs: "
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < parts.len() && n < 2 {
+        if n > 0 { out.push(", ") }
+        out.push(parts[i])
+        n = n + 1
+        i = i + 1
+    }
+    if parts.len() > 2 { out.push(" …") }
+    out
 }
 
 fn what_if_model(m: ModelStat, target_x10: u64, pool_cap: u64) -> WhatIfResult {
@@ -75,28 +117,17 @@ fn view_unlimited_cards(ins: AgyInsightsBundle) -> str {
             let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
             let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
             let passed = unlimited_passed(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
-            let calls_pt = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
-            let fresh_c = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
-            let context_c = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
-            let sentence = if passed == 11 {
+            let low = unlimited_low_data(m)
+            let sentence = if low {
+                "Not enough usage yet to judge — use it a bit more and check again."
+            } else if passed == 11 {
                 "Yes — based on your average cache hit ${fmt_pct_x10(m.cache_hit_x10)}, speed ${fmt_tps_x10(m.tok_per_sec_x10)}, time/task ${fmt_ms_long(m.task_dur_p50_ms)}, cost/task ${fmt_money_ui(m.mean_cost_task_x10000)}, and workload ${fmt_commas(avg_tasks)} tasks/week."
             } else {
-                "No — ${11 - passed} criteria off. See the orange chips."
+                "No — based on your average usage, it needs a few changes."
             }
-            let chips = ""
-            chips.push("<div class=\"crit-chip ${if avg_tasks >= 250 { "crit-pass" } else { "crit-fail" }}\"><b>${if avg_tasks >= 250 { "✓" } else { "✗" }} ${fmt_commas(avg_tasks)}</b><span>Tasks/wk</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.cache_hit_x10 >= 900 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.cache_hit_x10 >= 900 { "✓" } else { "✗" }} ${fmt_pct_x10(m.cache_hit_x10)}</b><span>Cache</span></div>")
-            chips.push("<div class=\"crit-chip ${if calls_pt <= 50 { "crit-pass" } else { "crit-fail" }}\"><b>${if calls_pt <= 50 { "✓" } else { "✗" }} ${calls_pt / 10}.${calls_pt % 10}</b><span>Calls/task</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.thinking_share_x10 <= 500 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.thinking_share_x10 <= 500 { "✓" } else { "✗" }} ${fmt_pct_x10(m.thinking_share_x10)}</b><span>Think</span></div>")
-            chips.push("<div class=\"crit-chip ${if fresh_c <= 50000 { "crit-pass" } else { "crit-fail" }}\"><b>${if fresh_c <= 50000 { "✓" } else { "✗" }} ${fmt_compact_u64(fresh_c)}</b><span>Fresh/call</span></div>")
-            chips.push("<div class=\"crit-chip ${if context_c <= 200000 { "crit-pass" } else { "crit-fail" }}\"><b>${if context_c <= 200000 { "✓" } else { "✗" }} ${fmt_compact_u64(context_c)}</b><span>Context</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.tok_per_sec_x10 >= 1000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.tok_per_sec_x10 >= 1000 { "✓" } else { "✗" }} ${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Speed</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.ttft_p50_ms <= 6500 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.ttft_p50_ms <= 6500 { "✓" } else { "✗" }} ${fmt_ms_human(m.ttft_p50_ms)}</b><span>First word</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.wall_p50_ms <= 30000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.wall_p50_ms <= 30000 { "✓" } else { "✗" }} ${fmt_ms_human(m.wall_p50_ms)}</b><span>Time/call</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.task_dur_p50_ms <= 60000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.task_dur_p50_ms <= 60000 { "✓" } else { "✗" }} ${fmt_ms_long(m.task_dur_p50_ms)}</b><span>Time/task</span></div>")
-            chips.push("<div class=\"crit-chip ${if m.mean_cost_task_x10000 <= 5000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.mean_cost_task_x10000 <= 5000 { "✓" } else { "✗" }} ${fmt_money_ui(m.mean_cost_task_x10000)}</b><span>Cost/task</span></div>")
-            let score_bar = view_bar("Criteria passed", "${passed}/11", (passed * 100 + 5) / 11, if passed == 11 { "var(--lime)" } else { "var(--orange)" })
-            out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"verdict-big ${if passed == 11 { "verdict-yes" } else { "verdict-no" }}\">${if passed == 11 { "YES" } else { "NO" }}</span></div><p class=\"verdict-sentence\">${html_escape(sentence)}</p>${score_bar}<div class=\"crit-grid\">${chips}</div></div>")
+            let badge = if low { "?" } else if passed == 11 { "YES" } else { "NO" }
+            let badge_class = if low { "verdict-low" } else if passed == 11 { "verdict-yes" } else { "verdict-no" }
+            out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"verdict-big ${badge_class}\">${badge}</span></div><p class=\"verdict-sentence\">${html_escape(sentence)}</p></div>")
             i = i + 1
         }
         slot = slot + 1
@@ -117,7 +148,7 @@ fn view_compare_cards(ins: AgyInsightsBundle) -> str {
             let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
             let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
             let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
-            let vcolor = if verdict == "Practically unlimited" { "green" } else { "amber" }
+            let vcolor = verdict_color(verdict)
             let chips = ""
             chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.calls)}</b><span>Calls</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(pct_x10_ratio(m.calls, total_calls))}</b><span>Share</span></div>")
@@ -142,7 +173,6 @@ fn view_compare_cards(ins: AgyInsightsBundle) -> str {
             chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.tool_fail_x10)}</b><span>Tool fail %</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.recent_7d_cost_x10000)}</b><span>Recent 7d</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_commas(avg_tasks)}</b><span>Tasks/wk fit</span></div>")
-            chips.push("<div class=\"stat-chip\"><b><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></b><span>Verdict</span></div>")
             out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></div><div class=\"stat-grid\">${chips}</div></div>")
             i = i + 1
         }
@@ -169,7 +199,7 @@ fn view_what_if_cards(ins: AgyInsightsBundle, target_x10: u64, label: str) -> st
         let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
         let r = what_if_model(m, target_x10, pool_cap)
         let pct = (r.saved_x10000 * 100 + max_saved / 2) / max_saved
-        let vcolor = if r.verdict == "Practically unlimited" { "green" } else { "amber" }
+        let vcolor = verdict_color(r.verdict)
         let cache_txt = if m.cache_hit_x10 >= target_x10 {
             "${fmt_pct_x10(m.cache_hit_x10)} (above)"
         } else {
@@ -192,7 +222,7 @@ fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
     // 1. Practically Unlimited (YES/NO cards for the 3 selected models)
     let c_unlim = tag_card(view_card(CardArgs {
         title: "Practically Unlimited",
-        contents: "${view_note("Based on your average cache hit, speed, time, and workload. Pick any 3 models in Compare 3 Models.")}${view_unlimited_cards(ins)}",
+        contents: "${view_note("Based on your average usage for each model. Pick any 3 models in Compare 3 Models.")}${view_unlimited_cards(ins)}",
         badge: "yes / no",
         tone: "green",
     }), "unlimited")

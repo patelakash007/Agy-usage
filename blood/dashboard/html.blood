@@ -339,7 +339,8 @@ fn view_top3_cards(ins: AgyInsightsBundle) -> str {
         let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
         let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
         let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
-        let vcolor = if verdict == "Practically unlimited" { "green" } else { "amber" }
+        let vcolor = verdict_color(verdict)
+        let needs = unlimited_needs(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
         let share = pct_x10_ratio(m.calls, total_calls)
         let share_pct = (share + 5) / 10
         let color = if i == 0 { "var(--yellow)" } else if i == 1 { "var(--cyan)" } else { "var(--pink)" }
@@ -350,7 +351,7 @@ fn view_top3_cards(ins: AgyInsightsBundle) -> str {
         chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.ttft_p50_ms)}</b><span>First word</span></div>")
         chips.push("<div class=\"stat-chip\"><b>${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Typing speed</span></div>")
         chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.mean_cost_task_x10000)}</b><span>Cost/task</span></div>")
-        out.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></div>${view_bar("Share of calls", fmt_pct_x10(share), share_pct, color)}<div class=\"stat-grid\">${chips}</div></div>")
+        out.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></div><p class=\"verdict-needs\">${html_escape(needs)}</p>${view_bar("Share of calls", fmt_pct_x10(share), share_pct, color)}<div class=\"stat-grid\">${chips}</div></div>")
         i = i + 1
     }
     out

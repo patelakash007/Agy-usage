@@ -101,7 +101,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     }
     let win = ChartWindows { range_label: "Dec 15–28", total_7d_x10000: 300000, total_14d_x10000: 500000, avg_14d_x10000: 35714, total_30d_x10000: 500000, tokens_7d: 60000000, tokens_30d: 100000000 }
     let p7 = PeriodSlice {
-        label: "This meter week", start_day: "2026-12-25", end_day: "2026-12-28", days: 4, calls: 60, tasks: 12,
+        label: "This meter week", start_day: "2026-12-25", end_day: "2026-12-28", days: 4, calls: 120, tasks: 12,
         fresh_in: 3000000, cache_read: 55000000, out: 2000000, thinking: 800000, visible: 1200000, total_tokens: 60000000,
         cost_x10000: 300000, uncached_x10000: 1200000, cache_saved_x10000: 900000, cache_hit_x10: 948, thinking_share_x10: 400, out_share_x10: 33,
         avg_tokens_task: 5000000, avg_cost_task_x10000: 25000,
@@ -114,7 +114,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
         ModelStat {
             name: "Gemini 4 Neon (High)", base_model: "Gemini 4 Neon", effort: "High", pool: "gemini",
             rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000,
-            calls: 30, tasks: 15, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
+            calls: 60, tasks: 15, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 300000, cache_saved_x10000: 300000, unpriced: 0,
             cache_hit_x10: 950, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
             median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000, task_dur_p50_ms: 20000,
@@ -126,7 +126,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
         ModelStat {
             name: "Gemini 4 Neon (Medium)", base_model: "Gemini 4 Neon", effort: "Medium", pool: "gemini",
             rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000,
-            calls: 20, tasks: 10, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
+            calls: 50, tasks: 10, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 200000, cache_saved_x10000: 200000, unpriced: 0,
             cache_hit_x10: 930, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
             median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000, task_dur_p50_ms: 20000,
@@ -273,8 +273,9 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert html.contains("Compare 3 Models")
     assert html.contains("Cache What-If")
     assert html.contains("Choose 3 models")
-    assert html.contains("Criteria")
+    assert html.contains("Not enough data")
     assert html.contains("Not yet")
+    assert html.contains("Needs:")
     assert html.contains("Time/task")
     assert html.contains("all 3")
     assert html.contains("pick-a-0")
