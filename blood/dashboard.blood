@@ -201,6 +201,84 @@ fn short_model_name(name: str) -> str {
     name.clone()
 }
 
+fn delta_text(cur: u64, base: u64) -> str {
+    if base == 0 {
+        if cur > 0 { return "New activity" }
+        return "No activity"
+    }
+    let neg = cur < base
+    let diff = if neg { base - cur } else { cur - base }
+    let pct = pct_x10_ratio(diff, base)
+    if pct == 0 { return "Steady" }
+    let sign = if neg { "−" } else { "+" }
+    "${sign}${fmt_pct_x10(pct)}"
+}
+
+fn days_in_month(day: str) -> u64 {
+    if day.len() < 10 { return 30 }
+    let y = (try std.num.parse_u64(day[0..4])).ok() ?? 0
+    let m = (try std.num.parse_u64(day[5..7])).ok() ?? 0
+    if m == 2 {
+        let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+        if leap { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
+}
+
+fn fmt_minutes(min: u64) -> str {
+    if min >= 120 {
+        let tenths = (min * 10 + 30) / 60
+        "${tenths / 10}.${tenths % 10}h"
+    } else {
+        "${min}m"
+    }
+}
+
+fn top_tool_cats_by_median(ins: AgyInsightsBundle, limit: u64) -> Vec<ToolCatStat> {
+    let raw = ins.tool_cats
+    let out = Vec.new<ToolCatStat>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() && k < limit {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].median_ms > raw[best].median_ms) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    out
+}
+
+fn top_models_by_tool_fail(ins: AgyInsightsBundle, limit: u64) -> Vec<ModelStat> {
+    let raw = ins.top_base_models
+    let out = Vec.new<ModelStat>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() && k < limit {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].tool_fail_x10 > raw[best].tool_fail_x10) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------
 // Inline SVG Visualizations (100% exact integer math, zero JS)
 // ---------------------------------------------------------------------------
@@ -688,6 +766,7 @@ fn dashboard_css() -> str {
     css.push(".h1{background:#ffd7bf;color:#6c2d14}.h2{background:#ffaa7c;color:#4a1b0a}.h3{background:#ff743d;color:#fff}.h4{background:#8759dc;color:#fff}")
     css.push("#theme-flip:checked~.page .h1{background:#4f352e;color:#ffd2b8}#theme-flip:checked~.page .h2{background:#7d4430;color:#ffe5d6}")
     css.push(".heat-leg{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-size:11px;font-weight:650;color:var(--soft);margin-bottom:8px}.hsq{width:13px;height:13px;border-radius:4px;display:inline-block}")
+    css.push(".trend-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;font-size:11px;margin-top:8px}.trend-head{font-weight:700;color:var(--soft)}.trend-week{font-weight:700;text-align:left}.trend-cell{font-weight:650;text-align:right}")
     css.push("details{border-top:1px solid var(--edge);padding:8px 0 2px;margin-top:8px}summary{cursor:pointer;font-weight:700;font-size:13.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;list-style:none;color:var(--soft)}summary::-webkit-details-marker{display:none}")
     css.push(".det-body{padding-top:4px}.sub-row{padding:4px 0 2px 10px;border-left:2px solid var(--edge);margin-top:4px}")
     css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--nav);border-top:1px solid var(--edge);padding:5px 8px calc(5px + env(safe-area-inset-bottom))}")
@@ -830,6 +909,16 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "green",
     }), "overview")
 
+    // 3. Task Insights
+    let ti = ins.task_insights
+    let task_det = "${view_line("Longest task", "${fmt_ms_human(ti.duration_max_ms)} on ${day_label(ti.duration_max_day)}")}${view_line("Most tool-heavy task", "${ti.most_tools} tools on ${day_label(ti.most_tools_day)}")}${view_line("Median calls / tokens / tools per task", "${fmt_commas(ti.calls_p50)} / ${fmt_compact_u64(ti.tokens_p50)} / ${fmt_commas(ti.tools_p50)}")}${view_line("Median task duration", fmt_ms_human(ti.duration_p50_ms))}${view_line("90th percentile task cost", fmt_money_ui(ti.cost_p90_x10000))}${view_line("95th percentile task cost", fmt_money_ui(ti.cost_p95_x10000))}"
+    let c_tasks = tag_card(view_card(CardArgs {
+        title: "Task Insights",
+        contents: "${view_figures3(FigPair { value: fmt_money_ui(ti.cost_p50_x10000), label: "Typical task" }, FigPair { value: fmt_money_ui(ti.cost_max_x10000), label: "Most expensive" }, FigPair { value: fmt_commas(ti.tasks), label: "Tasks" })}${view_line("Tasks per active day", "${ti.tasks_per_active_day_x10 / 10}.${ti.tasks_per_active_day_x10 % 10}")}${view_line("Costliest task", "${fmt_money_ui(ti.cost_max_x10000)} on ${day_label(ti.cost_max_day)} · ${fmt_compact_u64(ti.cost_max_tokens)} tokens · ${ti.cost_max_tools} tools")}${view_line("Mixed-model tasks", fmt_pct_x10(ti.mixed_pct_x10))}${view_line("Failed tasks", "${fmt_commas(ti.failed_tasks)} (${fmt_pct_x10(ti.failed_pct_x10)})")}${view_details("See task size & timing", "${fmt_commas(ti.tasks)} tasks", task_det)}",
+        badge: "all time",
+        tone: "blue",
+    }), "overview")
+
     // 3. Lifetime Model Mix (default Lifetime; This week is still available)
     let m_colors = ["#ff743d", "#8759dc", "#0d9488", "#94a3b8"]
     let wk_segs = Vec.new<StackSeg>()
@@ -926,6 +1015,27 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "amber",
     }), "overview")
 
+    // 6. Weekly Trends
+    let trend_html = "<div class=\"trend-grid\"><span class=\"trend-head\">Week</span><span class=\"trend-head\">Cache</span><span class=\"trend-head\">First word</span><span class=\"trend-head\">Speed</span><span class=\"trend-head\">Fail</span>"
+    let t_start = if ins.week_trends.len() > 8 { ins.week_trends.len() - 8 } else { 0 }
+    let t_i = t_start
+    while t_i < ins.week_trends.len() {
+        let w = ins.week_trends[t_i]
+        trend_html.push("<span class=\"trend-week\">W${w.index}</span><span class=\"trend-cell\">${fmt_pct_x10(w.cache_hit_x10)}</span><span class=\"trend-cell\">${fmt_ms_human(w.ttft_p50_ms)}</span><span class=\"trend-cell\">${w.tps_p50_x10 / 10}.${w.tps_p50_x10 % 10}</span><span class=\"trend-cell\">${fmt_pct_x10(w.failure_x10)}</span>")
+        t_i = t_i + 1
+    }
+    trend_html.push("</div>")
+    let c_trends = tag_card(view_card(CardArgs {
+        title: "Weekly Trends",
+        contents: if ins.week_trends.len() > 0 {
+            "${view_lead("Cache hit, first-word wait, typing speed, and failure rate by week.")}${trend_html}"
+        } else {
+            view_note("No weekly trends yet.")
+        },
+        badge: "last 8 weeks",
+        tone: "amber",
+    }), "overview")
+
     // 6. Monthly Trend
     let c_mo = tag_card(view_card(CardArgs {
         title: "Monthly Trend",
@@ -977,7 +1087,61 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: if cap_verdict == "Comfortable at your pace" { "green" } else { "amber" },
     }), "overview")
 
-    "${c_story}${c_tokens}${c_mix}${c_cache}${c_journey}${c_mo}${c_rhythm}${c_speed}${c_tools}${c_cap}"
+    // 11. Efficiency
+    let cost_per_active_day = if ins.active_days > 0 { ins.lifetime.cost_x10000 / ins.active_days } else { 0 }
+    let cost_per_task = if ins.lifetime.tasks > 0 { ins.lifetime.cost_x10000 / ins.lifetime.tasks } else { 0 }
+    let cost_per_tool = if ins.total_tools > 0 { ins.lifetime.cost_x10000 / ins.total_tools } else { 0 }
+    let tokens_per_task = if ins.lifetime.tasks > 0 { ins.lifetime.total_tokens / ins.lifetime.tasks } else { 0 }
+    let eff_in = ins.lifetime.fresh_in + ins.lifetime.cache_read
+    let out_ratio_x10 = pct_x10_ratio(ins.lifetime.out, eff_in)
+    let cost_per_1m = if ins.lifetime.total_tokens > 0 { (ins.lifetime.cost_x10000 * 1000000) / ins.lifetime.total_tokens } else { 0 }
+    let c_efficiency = tag_card(view_card(CardArgs {
+        title: "Efficiency",
+        contents: "${view_figures3(FigPair { value: fmt_money_ui(cost_per_active_day), label: "Per active day" }, FigPair { value: fmt_money_ui(cost_per_task), label: "Per task" }, FigPair { value: fmt_money_ui(cost_per_tool), label: "Per tool action" })}${view_line("Tokens per task", fmt_compact_u64(tokens_per_task))}${view_line("Output / input", fmt_pct_x10(out_ratio_x10))}${view_line("Thinking share", fmt_pct_x10(ins.lifetime.thinking_share_x10))}${view_line("Cache share", fmt_pct_x10(ins.lifetime.cache_hit_x10))}${view_line("Cost per 1M tokens", fmt_money_ui(cost_per_1m))}",
+        badge: "all time",
+        tone: "green",
+    }), "overview")
+
+    // 12. Anomalies
+    let anom_body = ""
+    let ai: u64 = 0
+    while ai < ins.anomaly_days.len() {
+        let ad = ins.anomaly_days[ai]
+        anom_body.push(view_line("Unusual day", "${day_label(ad.day)} · ${fmt_money_ui(ad.cost_x10000)} · ${fmt_compact_u64(ad.tokens)} tokens"))
+        ai = ai + 1
+    }
+    ai = 0
+    while ai < ins.task_insights.anomaly_tasks.len() {
+        let t = ins.task_insights.anomaly_tasks[ai]
+        anom_body.push(view_line("Unusual task", "${day_label(t.day)} · ${fmt_money_ui(t.cost_x10000)} · ${fmt_compact_u64(t.tokens)} tokens · ${t.tools} tools"))
+        ai = ai + 1
+    }
+    ai = 0
+    while ai < ins.new_models.len() {
+        anom_body.push(view_line("New model", ins.new_models[ai]))
+        ai = ai + 1
+    }
+    let peak_hb = ""
+    let peak_hb_calls: u64 = 0
+    ai = 0
+    while ai < ins.hour_blocks.len() {
+        if ins.hour_blocks[ai].calls > peak_hb_calls {
+            peak_hb_calls = ins.hour_blocks[ai].calls
+            peak_hb = ins.hour_blocks[ai].label.clone()
+        }
+        ai = ai + 1
+    }
+    if peak_hb_calls > 0 {
+        anom_body.push(view_line("Busiest 4-hour block", "${peak_hb} IST · ${fmt_commas(peak_hb_calls)} calls"))
+    }
+    let c_anomalies = tag_card(view_card(CardArgs {
+        title: "Anomalies",
+        contents: if anom_body.len() > 0 { anom_body } else { view_note("Nothing unusual yet.") },
+        badge: "what's unusual",
+        tone: "amber",
+    }), "overview")
+
+    "${c_story}${c_tokens}${c_tasks}${c_mix}${c_cache}${c_journey}${c_trends}${c_mo}${c_rhythm}${c_speed}${c_tools}${c_cap}${c_efficiency}${c_anomalies}"
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,6 +1169,28 @@ fn render_pace_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         title: "This Week’s Story",
         contents: "<div class=\"story-h\">${html_escape(ins.story_headline)}</div>${view_lead(ins.story_body)}${view_figures3(FigPair { value: fmt_money_ui(cur.cost_x10000), label: "API value" }, FigPair { value: fmt_money_ui(cur.cache_saved_x10000), label: "Cache saved" }, FigPair { value: fmt_commas(cur.tasks), label: "Tasks" })}${view_details("See token & reply split", "${fmt_pct_x10(cur.cache_hit_x10)} cache · ${fmt_pct_x10(cur.thinking_share_x10)} think", tok_det)}",
         badge: story_badge,
+        tone: "blue",
+    }), "weeks")
+
+    // 2. This Week vs Your Average
+    let today_cost = if ins.daily_recent_7.len() > 0 { ins.daily_recent_7[ins.daily_recent_7.len() - 1].cost_x10000 } else { 0 }
+    let avg_day_cost = if ins.lifetime.days > 0 { ins.lifetime.cost_x10000 / ins.lifetime.days } else { 0 }
+    let best_week: u64 = 0
+    let best_week_idx: u64 = 0
+    let worst_week: u64 = std.u64.MAX
+    let worst_week_idx: u64 = 0
+    let wi: u64 = 0
+    while wi < ins.anchor_weeks.len() {
+        let w = ins.anchor_weeks[wi]
+        if w.cost_x10000 > best_week { best_week = w.cost_x10000; best_week_idx = w.index }
+        if w.cost_x10000 < worst_week { worst_week = w.cost_x10000; worst_week_idx = w.index }
+        wi = wi + 1
+    }
+    if worst_week == std.u64.MAX { worst_week = 0 }
+    let c_compare = tag_card(view_card(CardArgs {
+        title: "This Week vs Your Average",
+        contents: "${view_figures3(FigPair { value: fmt_money_ui(ins.recent_7d.cost_x10000), label: "This week" }, FigPair { value: fmt_money_ui(ins.anchor_avg_usd_x10000), label: "Average week" }, FigPair { value: fmt_money_ui(today_cost), label: "Today" })}${view_line("This week vs average", delta_text(ins.recent_7d.cost_x10000, ins.anchor_avg_usd_x10000))}${view_line("Today vs average day", delta_text(today_cost, avg_day_cost))}${view_line("Best week", "${fmt_money_ui(best_week)} (W${best_week_idx})")}${view_line("Worst week", "${fmt_money_ui(worst_week)} (W${worst_week_idx})")}${view_line("Current streak", "${ins.sessions.current_streak} days")}",
+        badge: "vs your normal",
         tone: "blue",
     }), "weeks")
 
@@ -1116,7 +1302,35 @@ fn render_pace_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         tone: "amber",
     }), "weeks")
 
-    "${c_story}${c_gem}${c_tp}${c_5h}${c_7d}"
+    // 7. Plan Patterns
+    let g = ins.gemini_cap
+    let tp = ins.tp_cap
+    let tighter_name = if g.demand_pct >= tp.demand_pct { "Gemini" } else { "Claude & GPT" }
+    let tighter_pct = if g.demand_pct >= tp.demand_pct { g.demand_pct } else { tp.demand_pct }
+    let c_plan_patterns = tag_card(view_card(CardArgs {
+        title: "Plan Patterns",
+        contents: "${view_line("Tighter pool", "${tighter_name} (${tighter_pct}% of weekly cap)")}${view_line("Gemini limit hits", "${fmt_commas(g.exhaustions)} of ${fmt_commas(g.intervals)} checks")}${view_line("Claude & GPT limit hits", "${fmt_commas(tp.exhaustions)} of ${fmt_commas(tp.intervals)} checks")}${view_line("Completed Gemini cycles", fmt_commas(ins.gemini_weeks.completed.len()))}${view_line("Completed Claude & GPT cycles", fmt_commas(ins.tp_weeks.completed.len()))}${view_line("Burn rate", "Gemini ${g.demand_pct}% · Claude & GPT ${tp.demand_pct}%")}",
+        badge: "how you use the allowance",
+        tone: "amber",
+    }), "weeks")
+
+    // 8. Forecast
+    let dim = days_in_month(ins.coverage_day)
+    let projected_month = if ins.month_mtd.days > 0 { ins.month_mtd.cost_x10000 * dim / ins.month_mtd.days } else { 0 }
+    let projected_week = if ins.uses_real_meter && ins.meter_matched_hours > 0 {
+        ins.meter_this_week.cost_x10000 * 168 / ins.meter_matched_hours
+    } else { ins.recent_7d.cost_x10000 }
+    let projected_tasks = if ins.uses_real_meter && ins.meter_matched_hours > 0 {
+        ins.meter_this_week.tasks * 168 / ins.meter_matched_hours
+    } else { ins.recent_7d.tasks }
+    let c_forecast = tag_card(view_card(CardArgs {
+        title: "Forecast",
+        contents: "${view_figures3(FigPair { value: fmt_money_ui(projected_month), label: "This month" }, FigPair { value: fmt_money_ui(projected_week), label: "This week" }, FigPair { value: fmt_commas(projected_tasks), label: "Tasks this week" })}${view_note("Projected from your current pace. Not a bill.")}",
+        badge: "at this pace",
+        tone: "green",
+    }), "weeks")
+
+    "${c_story}${c_compare}${c_gem}${c_tp}${c_5h}${c_7d}${c_plan_patterns}${c_forecast}"
 }
 
 // ---------------------------------------------------------------------------
@@ -1224,6 +1438,14 @@ fn render_daily_cards(ins: AgyInsightsBundle) -> str {
         tone: "blue",
     }), "daily")
 
+    // 2. Habits
+    let c_habits = tag_card(view_card(CardArgs {
+        title: "Habits",
+        contents: "${view_figures3(FigPair { value: fmt_commas(ins.sessions.sessions), label: "Sessions" }, FigPair { value: fmt_minutes(ins.sessions.median_session_min), label: "Typical session" }, FigPair { value: fmt_minutes(ins.sessions.median_break_min), label: "Typical break" })}${view_line("Calls per session", "${ins.sessions.calls_per_session_x10 / 10}.${ins.sessions.calls_per_session_x10 % 10}")}${view_line("Longest session", fmt_minutes(ins.sessions.longest_session_min))}${view_line("Current streak", "${ins.sessions.current_streak} days")}${view_line("Mixed-model tasks", fmt_pct_x10(ins.sessions.mixed_task_pct_x10))}${view_note("Effort mix: High ${fmt_pct_x10(ins.sessions.effort_high_x10)} · Medium ${fmt_pct_x10(ins.sessions.effort_medium_x10)} · Low ${fmt_pct_x10(ins.sessions.effort_low_x10)} · XHigh ${fmt_pct_x10(ins.sessions.effort_xhigh_x10)}")}",
+        badge: "how you work",
+        tone: "blue",
+    }), "daily")
+
     // 2. 28-Day Calendar Heatmap (aligned to Mon..Sun + color legend + all-time weekday/weekend note)
     let heat = "<div class=\"heat-wd\"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class=\"heat-grid\">"
     let pad: u64 = 0
@@ -1260,7 +1482,7 @@ fn render_daily_cards(ins: AgyInsightsBundle) -> str {
         tone: "green",
     }), "daily")
 
-    "${c_rhythm}${c_heat}"
+    "${c_rhythm}${c_habits}${c_heat}"
 }
 
 // ---------------------------------------------------------------------------
@@ -1398,7 +1620,44 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
         tone: if cap_verdict == "Comfortable at your pace" { "green" } else { "amber" },
     }), "more")
 
-    "${c_behav}${c_speed}${c_tools}${c_cap}"
+    // 5. Reliability
+    let failed_call_pct = pct_x10_ratio(ins.failed_calls, ins.lifetime.calls)
+    let tool_fail_pct = pct_x10_ratio(ins.total_tool_failures, ins.total_tools)
+    let task_fail_pct = pct_x10_ratio(ins.task_insights.failed_tasks, ins.task_insights.tasks)
+    let tool_per_task_x10 = if ins.lifetime.tasks > 0 { (ins.total_tools * 10 + ins.lifetime.tasks / 2) / ins.lifetime.tasks } else { 0 }
+    let slow_tools = top_tool_cats_by_median(ins, 3)
+    let slow_html = ""
+    let si: u64 = 0
+    while si < slow_tools.len() {
+        let tc = slow_tools[si]
+        slow_html.push(view_line(tc.category, "${fmt_ms_human(tc.median_ms)} median · ${fmt_pct_x10(tc.fail_x10)} fail"))
+        si = si + 1
+    }
+    let unreliable = top_models_by_tool_fail(ins, 3)
+    let unr_html = ""
+    si = 0
+    while si < unreliable.len() {
+        let m = unreliable[si]
+        unr_html.push(view_line(m.name, "${fmt_pct_x10(m.tool_fail_x10)} tool fail · ${fmt_commas(m.tool_failures)} of ${fmt_commas(m.tool_calls)}"))
+        si = si + 1
+    }
+    let c_reliability = tag_card(view_card(CardArgs {
+        title: "Reliability",
+        contents: "${view_figures3(FigPair { value: fmt_pct_x10(failed_call_pct), label: "Failed calls" }, FigPair { value: fmt_pct_x10(tool_fail_pct), label: "Tool failures" }, FigPair { value: fmt_pct_x10(task_fail_pct), label: "Failed tasks" })}${view_line("Failed AI calls", "${fmt_commas(ins.failed_calls)} of ${fmt_commas(ins.lifetime.calls)}")}${view_line("Tool failures", "${fmt_commas(ins.total_tool_failures)} of ${fmt_commas(ins.total_tools)}")}${view_line("Tool calls per task", "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}")}${view_details("Slowest tools & least reliable models", "${slow_tools.len()} tools", "${slow_html}${unr_html}")}",
+        badge: "what breaks",
+        tone: "amber",
+    }), "more")
+
+    // 6. Data Coverage
+    let dc = ins.data_coverage
+    let c_coverage = tag_card(view_card(CardArgs {
+        title: "Data Coverage",
+        contents: "${view_figures3(FigPair { value: fmt_commas(dc.db_count), label: "Databases" }, FigPair { value: fmt_commas(dc.calls), label: "Calls" }, FigPair { value: fmt_commas(dc.tools), label: "Tools" })}${view_line("Days covered", "${fmt_commas(dc.days_covered)} (${fmt_commas(dc.active_days)} active)")}${view_line("Date range", "${day_label(dc.first_day)} – ${day_label(dc.last_day)}")}${view_line("Unpriced calls", fmt_commas(dc.unpriced_calls))}${view_line("Unknown models", fmt_commas(dc.unknown_models))}${view_line("Missing timing", fmt_commas(dc.missing_timing))}${view_line("Split unknown", fmt_commas(dc.split_unknown))}${view_line("User prompts counted", fmt_commas(dc.user_prompts))}${view_line("Compactions", fmt_commas(dc.compactions))}",
+        badge: "how complete",
+        tone: "green",
+    }), "more")
+
+    "${c_behav}${c_speed}${c_tools}${c_cap}${c_reliability}${c_coverage}"
 }
 
 // ---------------------------------------------------------------------------
@@ -1539,6 +1798,12 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
         daily_recent_7: [],
         story_headline: "More work, lower cost",
         story_body: "Tokens up while cost went down.",
+        task_insights: empty_task_insights(),
+        week_trends: [],
+        data_coverage: empty_data_coverage(),
+        sessions: empty_session_stats(),
+        anomaly_days: [],
+        new_models: [],
     }
     let html = render_insights_dashboard(s, d, br, win, view_zero_bar("12-26"), ins)
     assert !html.contains("<script")
@@ -1579,4 +1844,16 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
     assert html.contains("Need more cap checks")
     assert html.contains("id=\"mix-life\" aria-label=\"Lifetime models\" checked")
     assert !html.contains("id=\"mix-week\" aria-label=\"This week models\" checked")
+    assert html.contains("Task Insights")
+    assert html.contains("Weekly Trends")
+    assert html.contains("Efficiency")
+    assert html.contains("Anomalies")
+    assert html.contains("This Week vs Your Average")
+    assert html.contains("Plan Patterns")
+    assert html.contains("Forecast")
+    assert html.contains("Habits")
+    assert html.contains("Reliability")
+    assert html.contains("Data Coverage")
+    assert html.contains("No weekly trends yet.")
+    assert html.contains("Nothing unusual yet.")
 }

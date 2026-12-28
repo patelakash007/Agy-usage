@@ -178,6 +178,84 @@ pub struct PoolCapacity {
     pub verdict: str
 }
 
+pub struct TaskAnomaly {
+    pub day: str
+    pub cost_x10000: u64
+    pub tokens: u64
+    pub tools: u64
+    pub models: u64
+}
+
+pub struct TaskInsights {
+    pub tasks: u64
+    pub tasks_per_active_day_x10: u64
+    pub cost_p50_x10000: u64
+    pub cost_p90_x10000: u64
+    pub cost_p95_x10000: u64
+    pub cost_max_x10000: u64
+    pub cost_max_day: str
+    pub cost_max_tokens: u64
+    pub cost_max_tools: u64
+    pub cost_max_models: u64
+    pub calls_p50: u64
+    pub tokens_p50: u64
+    pub tools_p50: u64
+    pub models_p50: u64
+    pub duration_p50_ms: u64
+    pub duration_max_ms: u64
+    pub duration_max_day: str
+    pub mixed_pct_x10: u64
+    pub failed_tasks: u64
+    pub failed_pct_x10: u64
+    pub longest_calls: u64
+    pub most_tools: u64
+    pub most_tools_day: str
+    pub anomaly_tasks: Vec<TaskAnomaly>
+}
+
+pub struct WeekTrend {
+    pub index: u64
+    pub start_day: str
+    pub end_day: str
+    pub calls: u64
+    pub cache_hit_x10: u64
+    pub ttft_p50_ms: u64
+    pub tps_p50_x10: u64
+    pub failure_x10: u64
+}
+
+pub struct DataCoverage {
+    pub db_count: u64
+    pub pb_count: u64
+    pub calls: u64
+    pub tools: u64
+    pub user_prompts: u64
+    pub compactions: u64
+    pub unpriced_calls: u64
+    pub unknown_models: u64
+    pub missing_timing: u64
+    pub split_unknown: u64
+    pub days_covered: u64
+    pub active_days: u64
+    pub first_day: str
+    pub last_day: str
+}
+
+pub struct SessionStats {
+    pub sessions: u64
+    pub calls_per_session_x10: u64
+    pub median_session_min: u64
+    pub median_break_min: u64
+    pub longest_session_min: u64
+    pub current_streak: u64
+    pub mixed_task_pct_x10: u64
+    pub effort_high_x10: u64
+    pub effort_medium_x10: u64
+    pub effort_low_x10: u64
+    pub effort_xhigh_x10: u64
+    pub effort_other_x10: u64
+}
+
 pub struct AgyInsightsBundle {
     pub has_scan: bool
     pub coverage_day: str
@@ -241,6 +319,12 @@ pub struct AgyInsightsBundle {
     pub daily_recent_7: Vec<DayHeatCell>
     pub story_headline: str
     pub story_body: str
+    pub task_insights: TaskInsights
+    pub week_trends: Vec<WeekTrend>
+    pub data_coverage: DataCoverage
+    pub sessions: SessionStats
+    pub anomaly_days: Vec<DayHeatCell>
+    pub new_models: Vec<str>
 }
 
 pub fn empty_period_slice(label: str) -> PeriodSlice {
@@ -1515,6 +1599,400 @@ fn date_weekday_mon0(day: str) -> u64 {
     } else { 0 }
 }
 
+struct TaskAccum {
+    calls: u64
+    cost_micro: u64
+    tokens: u64
+    tools: u64
+    failed: bool
+    first_ts: u64
+    last_ts: u64
+    day: str
+    first_model: u64
+    mixed: bool
+}
+
+fn build_task_insights(calls: [AgyCallSample], tools: [AgyToolSample], active_days: u64) -> TaskInsights {
+    let tool_counts = Map.new<u64, u64>()
+    let ti: u64 = 0
+    while ti < tools.len() {
+        let t = tools[ti]
+        if t.task_id > 0 {
+            let prev = tool_counts.lookup(t.task_id) ?? 0
+            tool_counts.insert(t.task_id, prev + 1)
+        }
+        ti = ti + 1
+    }
+
+    let tasks = Map.new<u64, TaskAccum>()
+    let ci: u64 = 0
+    while ci < calls.len() {
+        let c = calls[ci]
+        if c.task_id > 0 {
+            let acc = tasks.remove(c.task_id) ?? TaskAccum {
+                calls: 0, cost_micro: 0, tokens: 0, tools: tool_counts.lookup(c.task_id) ?? 0,
+                failed: false, first_ts: c.ts_sec, last_ts: c.ts_sec, day: c.day_local.clone(),
+                first_model: c.model_eid, mixed: false,
+            }
+            acc.calls = acc.calls + 1
+            acc.cost_micro = acc.cost_micro + c.cost_micro
+            acc.tokens = acc.tokens + c.total
+            if c.failed { acc.failed = true }
+            if c.ts_sec > 0 {
+                if acc.first_ts == 0 || c.ts_sec < acc.first_ts { acc.first_ts = c.ts_sec }
+                if c.ts_sec > acc.last_ts { acc.last_ts = c.ts_sec }
+            }
+            if c.model_eid != acc.first_model { acc.mixed = true }
+            tasks.insert(c.task_id, acc)
+        }
+        ci = ci + 1
+    }
+
+    let task_costs = Vec.new<u64>()
+    let task_calls = Vec.new<u64>()
+    let task_tokens = Vec.new<u64>()
+    let task_tools = Vec.new<u64>()
+    let task_models = Vec.new<u64>()
+    let task_durations = Vec.new<u64>()
+    let mixed_tasks: u64 = 0
+    let failed_tasks: u64 = 0
+    let max_cost: u64 = 0
+    let max_cost_day = ""
+    let max_cost_tokens: u64 = 0
+    let max_cost_tools: u64 = 0
+    let max_cost_models: u64 = 0
+    let max_dur: u64 = 0
+    let max_dur_day = ""
+    let max_calls: u64 = 0
+    let max_tools: u64 = 0
+    let max_tools_day = ""
+
+    for tid in tasks.keys_view() {
+        if tasks.get_view(tid) is .Some(a) {
+            let cost = micro_to_x10000(a.cost_micro)
+            task_costs.push(cost)
+            task_calls.push(a.calls)
+            task_tokens.push(a.tokens)
+            task_tools.push(a.tools)
+            task_models.push(if a.mixed { 2 } else { 1 })
+            let dur = if a.last_ts > a.first_ts { (a.last_ts - a.first_ts) * 1000 } else { 0 }
+            task_durations.push(dur)
+            if a.mixed { mixed_tasks = mixed_tasks + 1 }
+            if a.failed { failed_tasks = failed_tasks + 1 }
+            if cost > max_cost {
+                max_cost = cost
+                max_cost_day = a.day.clone()
+                max_cost_tokens = a.tokens
+                max_cost_tools = a.tools
+                max_cost_models = if a.mixed { 2 } else { 1 }
+            }
+            if dur > max_dur { max_dur = dur; max_dur_day = a.day.clone() }
+            if a.calls > max_calls { max_calls = a.calls }
+            if a.tools > max_tools { max_tools = a.tools; max_tools_day = a.day.clone() }
+        }
+    }
+
+    let task_count = tasks.len()
+    let cost_p95 = percentile_u64(task_costs, 95)
+    let anomaly_tasks = Vec.new<TaskAnomaly>()
+    for tid in tasks.keys_view() {
+        if tasks.get_view(tid) is .Some(a) {
+            let cost = micro_to_x10000(a.cost_micro)
+            if cost > cost_p95 && cost > 0 {
+                anomaly_tasks.push(TaskAnomaly {
+                    day: a.day.clone(),
+                    cost_x10000: cost,
+                    tokens: a.tokens,
+                    tools: a.tools,
+                    models: if a.mixed { 2 } else { 1 },
+                })
+            }
+        }
+    }
+    let top_anomalies = Vec.new<TaskAnomaly>()
+    let used = Vec.filled<bool>(anomaly_tasks.len(), false)
+    let k: u64 = 0
+    while k < anomaly_tasks.len() && k < 3 {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < anomaly_tasks.len() {
+            if !used[j] && (best == std.u64.MAX || anomaly_tasks[j].cost_x10000 > anomaly_tasks[best].cost_x10000) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            top_anomalies.push(anomaly_tasks[best].clone())
+        }
+        k = k + 1
+    }
+
+    TaskInsights {
+        tasks: task_count,
+        tasks_per_active_day_x10: if active_days > 0 { (task_count * 10 + active_days / 2) / active_days } else { 0 },
+        cost_p50_x10000: median_u64(task_costs),
+        cost_p90_x10000: percentile_u64(task_costs, 90),
+        cost_p95_x10000: cost_p95,
+        cost_max_x10000: max_cost,
+        cost_max_day: max_cost_day,
+        cost_max_tokens: max_cost_tokens,
+        cost_max_tools: max_cost_tools,
+        cost_max_models: max_cost_models,
+        calls_p50: median_u64(task_calls),
+        tokens_p50: median_u64(task_tokens),
+        tools_p50: median_u64(task_tools),
+        models_p50: median_u64(task_models),
+        duration_p50_ms: median_u64(task_durations),
+        duration_max_ms: max_dur,
+        duration_max_day: max_dur_day,
+        mixed_pct_x10: pct_x10_ratio(mixed_tasks, task_count),
+        failed_tasks,
+        failed_pct_x10: pct_x10_ratio(failed_tasks, task_count),
+        longest_calls: max_calls,
+        most_tools: max_tools,
+        most_tools_day: max_tools_day,
+        anomaly_tasks: top_anomalies,
+    }
+}
+
+fn build_week_trends(calls: [AgyCallSample], weeks: [AnchorWeek]) -> Vec<WeekTrend> {
+    let out = Vec.new<WeekTrend>()
+    let wi: u64 = 0
+    while wi < weeks.len() {
+        let w = weeks[wi]
+        let n_calls: u64 = 0
+        let fresh: u64 = 0
+        let cache: u64 = 0
+        let failed: u64 = 0
+        let ttfts = Vec.new<u64>()
+        let tps_vals = Vec.new<u64>()
+        let ci: u64 = 0
+        while ci < calls.len() {
+            let c = calls[ci]
+            if c.day_local.len() == 10 && c.day_local >= w.start_day && c.day_local <= w.end_day {
+                n_calls = n_calls + 1
+                fresh = fresh + c.fresh_in
+                cache = cache + c.cache_read
+                if c.failed { failed = failed + 1 }
+                if c.has_timing {
+                    if c.ttft_ms > 0 { ttfts.push(c.ttft_ms) }
+                    let tps = call_tps_x10(c.out, c.gen_ms)
+                    if tps > 0 { tps_vals.push(tps) }
+                }
+            }
+            ci = ci + 1
+        }
+        out.push(WeekTrend {
+            index: w.index,
+            start_day: w.start_day.clone(),
+            end_day: w.end_day.clone(),
+            calls: n_calls,
+            cache_hit_x10: cache_hit_pct_x10(fresh, cache),
+            ttft_p50_ms: median_u64(ttfts),
+            tps_p50_x10: median_u64(tps_vals),
+            failure_x10: pct_x10_ratio(failed, n_calls),
+        })
+        wi = wi + 1
+    }
+    out
+}
+
+fn build_data_coverage(scan: AgyScanData, drows: [DailyRow], active_days: u64) -> DataCoverage {
+    let unpriced: u64 = 0
+    let unknown: u64 = 0
+    let missing_timing: u64 = 0
+    let split_unknown: u64 = 0
+    let i: u64 = 0
+    while i < scan.calls.len() {
+        let c = scan.calls[i]
+        if !c.known_price { unpriced = unpriced + 1 }
+        let info = agy_model_by_enum(c.model_eid)
+        if info.base_model == "Unknown" { unknown = unknown + 1 }
+        if !c.has_timing { missing_timing = missing_timing + 1 }
+        if !c.split_known { split_unknown = split_unknown + 1 }
+        i = i + 1
+    }
+    let first_day = if drows.len() > 0 { drows[0].day.clone() } else { "" }
+    let last_day = if drows.len() > 0 { drows[drows.len() - 1].day.clone() } else { "" }
+    DataCoverage {
+        db_count: scan.db_count,
+        pb_count: scan.pb_count,
+        calls: scan.calls.len(),
+        tools: scan.tools.len(),
+        user_prompts: scan.user_prompts,
+        compactions: scan.compactions,
+        unpriced_calls: unpriced,
+        unknown_models: unknown,
+        missing_timing,
+        split_unknown,
+        days_covered: drows.len(),
+        active_days,
+        first_day,
+        last_day,
+    }
+}
+
+fn build_session_stats(calls: [AgyCallSample], drows: [DailyRow], mixed_tasks: u64, tasks: u64) -> SessionStats {
+    let ts = Vec.new<u64>()
+    let i: u64 = 0
+    while i < calls.len() {
+        if calls[i].ts_sec > 0 { ts.push(calls[i].ts_sec) }
+        i = i + 1
+    }
+    ts.sort()
+    let sessions: u64 = 0
+    let session_lens = Vec.new<u64>()
+    let breaks = Vec.new<u64>()
+    let cur_start: u64 = 0
+    let cur_end: u64 = 0
+    let prev_ts: u64 = 0
+    let has_prev = false
+    let j: u64 = 0
+    while j < ts.len() {
+        let t = ts[j]
+        if !has_prev {
+            cur_start = t
+            cur_end = t
+            has_prev = true
+        } else if t > prev_ts && t - prev_ts <= 1800 {
+            cur_end = t
+        } else {
+            session_lens.push(if cur_end > cur_start { cur_end - cur_start } else { 0 })
+            sessions = sessions + 1
+            if t > prev_ts { breaks.push(t - prev_ts) }
+            cur_start = t
+            cur_end = t
+        }
+        prev_ts = t
+        j = j + 1
+    }
+    if has_prev {
+        session_lens.push(if cur_end > cur_start { cur_end - cur_start } else { 0 })
+        sessions = sessions + 1
+    }
+    let valid_calls = ts.len()
+    let current_streak: u64 = 0
+    let si = drows.len()
+    while si > 0 {
+        si = si - 1
+        if drows[si].calls > 0 { current_streak = current_streak + 1 } else { break }
+    }
+    let high: u64 = 0
+    let medium: u64 = 0
+    let low: u64 = 0
+    let xhigh: u64 = 0
+    let other: u64 = 0
+    i = 0
+    while i < calls.len() {
+        let info = agy_model_by_enum(calls[i].model_eid)
+        if info.effort == "High" { high = high + 1 }
+        else if info.effort == "Medium" { medium = medium + 1 }
+        else if info.effort == "Low" { low = low + 1 }
+        else if info.effort == "XHigh" { xhigh = xhigh + 1 }
+        else { other = other + 1 }
+        i = i + 1
+    }
+    let max_s: u64 = 0
+    let k: u64 = 0
+    while k < session_lens.len() {
+        if session_lens[k] > max_s { max_s = session_lens[k] }
+        k = k + 1
+    }
+    let total_calls = calls.len()
+    SessionStats {
+        sessions,
+        calls_per_session_x10: if sessions > 0 { (valid_calls * 10 + sessions / 2) / sessions } else { 0 },
+        median_session_min: median_u64(session_lens) / 60,
+        median_break_min: median_u64(breaks) / 60,
+        longest_session_min: max_s / 60,
+        current_streak,
+        mixed_task_pct_x10: pct_x10_ratio(mixed_tasks, tasks),
+        effort_high_x10: pct_x10_ratio(high, total_calls),
+        effort_medium_x10: pct_x10_ratio(medium, total_calls),
+        effort_low_x10: pct_x10_ratio(low, total_calls),
+        effort_xhigh_x10: pct_x10_ratio(xhigh, total_calls),
+        effort_other_x10: pct_x10_ratio(other, total_calls),
+    }
+}
+
+fn build_anomaly_days(drows: [DailyRow]) -> Vec<DayHeatCell> {
+    let costs = Vec.new<u64>()
+    let i: u64 = 0
+    while i < drows.len() {
+        if drows[i].cost_x10000 > 0 { costs.push(drows[i].cost_x10000) }
+        i = i + 1
+    }
+    let p95 = percentile_u64(costs, 95)
+    let raw = Vec.new<DayHeatCell>()
+    i = 0
+    while i < drows.len() {
+        let r = drows[i]
+        if r.cost_x10000 > p95 && r.cost_x10000 > 0 {
+            raw.push(DayHeatCell { day: r.day.clone(), tokens: r.total_tokens, cost_x10000: r.cost_x10000, calls: r.calls, level: 0 })
+        }
+        i = i + 1
+    }
+    let out = Vec.new<DayHeatCell>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() && k < 3 {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].cost_x10000 > raw[best].cost_x10000) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    out
+}
+
+fn build_new_models(models: [ModelStat], recent_start: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < models.len() {
+        let m = models[i]
+        if m.first_day.len() == 10 && m.first_day >= recent_start {
+            out.push(m.name.clone())
+        }
+        i = i + 1
+    }
+    out
+}
+
+fn empty_task_insights() -> TaskInsights {
+    TaskInsights {
+        tasks: 0, tasks_per_active_day_x10: 0, cost_p50_x10000: 0, cost_p90_x10000: 0, cost_p95_x10000: 0,
+        cost_max_x10000: 0, cost_max_day: "", cost_max_tokens: 0, cost_max_tools: 0, cost_max_models: 0,
+        calls_p50: 0, tokens_p50: 0, tools_p50: 0, models_p50: 0, duration_p50_ms: 0, duration_max_ms: 0,
+        duration_max_day: "", mixed_pct_x10: 0, failed_tasks: 0, failed_pct_x10: 0, longest_calls: 0, most_tools: 0,
+        most_tools_day: "", anomaly_tasks: [],
+    }
+}
+
+fn empty_data_coverage() -> DataCoverage {
+    DataCoverage {
+        db_count: 0, pb_count: 0, calls: 0, tools: 0, user_prompts: 0, compactions: 0,
+        unpriced_calls: 0, unknown_models: 0, missing_timing: 0, split_unknown: 0,
+        days_covered: 0, active_days: 0, first_day: "", last_day: "",
+    }
+}
+
+fn empty_session_stats() -> SessionStats {
+    SessionStats {
+        sessions: 0, calls_per_session_x10: 0, median_session_min: 0, median_break_min: 0,
+        longest_session_min: 0, current_streak: 0, mixed_task_pct_x10: 0,
+        effort_high_x10: 0, effort_medium_x10: 0, effort_low_x10: 0, effort_xhigh_x10: 0, effort_other_x10: 0,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Master Insights Builder
 // ---------------------------------------------------------------------------
@@ -1570,6 +2048,12 @@ pub fn build_agy_insights(
             daily_recent_7: [],
             story_headline: "No activity yet",
             story_body: "",
+            task_insights: empty_task_insights(),
+            week_trends: [],
+            data_coverage: empty_data_coverage(),
+            sessions: empty_session_stats(),
+            anomaly_days: [],
+            new_models: [],
         }
     }
 
@@ -1827,6 +2311,13 @@ pub fn build_agy_insights(
         highlights.push("Behavior check on ${br.model_name}: ${br.verdict} (${br.matched_pct}% workload-matched across ${br.recent_calls} recent calls).")
     }
 
+    let task_insights = build_task_insights(calls, tools, active_days)
+    let week_trends = build_week_trends(calls, anchor_weeks.view_of())
+    let data_coverage = build_data_coverage(scan, drows, active_days)
+    let sessions = build_session_stats(calls, drows, mixed_tasks, lifetime.tasks)
+    let anomaly_days = build_anomaly_days(drows)
+    let new_models = build_new_models(top_base_models.view_of(), r7_start)
+
     AgyInsightsBundle {
         has_scan: scan.ok && calls.len() > 0,
         coverage_day: cov_day,
@@ -1890,6 +2381,12 @@ pub fn build_agy_insights(
         daily_recent_7,
         story_headline,
         story_body,
+        task_insights,
+        week_trends,
+        data_coverage,
+        sessions,
+        anomaly_days,
+        new_models,
     }
 }
 
