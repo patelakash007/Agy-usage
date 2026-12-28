@@ -693,7 +693,12 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let stage = if args.len() >= 2 { args[1] } else { root }
     let ts = current_timestamp_local()
     let now_wall = std.sys.Clock.wall()
-    let now_sec = (now_wall.ns / 1000000000).to_u64()
+    let env_now_sec: str = (try std.os.env("AGY_NOW_SEC")).ok() ?? ""
+    let now_sec = if env_now_sec.trim().len() > 0 {
+        (try std.num.parse_u64(env_now_sec.trim())).ok() ?? (now_wall.ns / 1000000000).to_u64()
+    } else {
+        (now_wall.ns / 1000000000).to_u64()
+    }
     let today_str = if ts.len() >= 10 { ts[0..10].clone() } else {
         let dt = (try std.time.local(now_wall)).ok() ?? std.time.utc(now_wall)
         std.time.format_date(dt.date)
