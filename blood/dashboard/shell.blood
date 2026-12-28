@@ -5,7 +5,7 @@ namespace agy_usage
 // Zero-JS radio tabs, light/dark toggle, chunky borders and hard shadows.
 // ---------------------------------------------------------------------------
 
-fn dashboard_css() -> str {
+fn dashboard_css(pick_count: u64) -> str {
     let css = ""
     css.push("*{box-sizing:border-box}")
     css.push("html{-webkit-text-size-adjust:100%}")
@@ -114,6 +114,15 @@ fn dashboard_css() -> str {
     css.push(".spark-bars{flex:1;display:flex;align-items:flex-end;gap:3px;height:26px;border-bottom:2px solid var(--line)}")
     css.push(".spark-bar{flex:1;border:1.5px solid var(--line);border-bottom:0;border-radius:4px 4px 0 0;min-height:2px}")
     css.push(".spark-val{width:64px;text-align:right;font-family:ui-monospace,'Courier New',monospace;font-size:11px;font-weight:900;flex:none}")
+    css.push(".pick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}")
+    css.push(".pick-label{border:2px solid var(--line);border-radius:10px;padding:6px 4px;font-size:10px;font-weight:800;text-align:center;background:var(--paper);box-shadow:2px 2px 0 var(--line);cursor:pointer;line-height:1.15}")
+    css.push(".pick-val,.pick-head{display:none}")
+    css.push(".target-row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}")
+    css.push(".target-label{border:2px solid var(--line);border-radius:10px;padding:6px 10px;font-size:11px;font-weight:900;background:var(--paper);box-shadow:2px 2px 0 var(--line);cursor:pointer}")
+    css.push(".target-panel{display:none}")
+    css.push(".meter{position:relative;height:16px;border:2px solid var(--line);border-radius:8px;background:var(--soft);overflow:hidden;margin:6px 0}")
+    css.push(".meter-fill{height:100%;border-right:2px solid var(--line)}")
+    css.push(".meter-mark{position:absolute;top:-2px;bottom:-2px;left:25%;width:2px;background:var(--line)}")
     css.push(".heat-wd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:8px;text-align:center;font-size:10px;font-weight:900;color:var(--muted)}")
     css.push(".heat-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:6px 0 10px}")
     css.push(".hcell{border:2px solid var(--line);border-radius:8px;padding:7px 2px;text-align:center;font-size:10px;font-weight:900;background:var(--paper);color:var(--ink)}")
@@ -129,12 +138,12 @@ fn dashboard_css() -> str {
     css.push(".trend-week{font-weight:900;text-align:left}")
     css.push(".trend-cell{font-weight:800;text-align:right;font-family:ui-monospace,'Courier New',monospace}")
     css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--paper);border-top:2.5px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px}")
-    css.push("nav label{flex:1;text-align:center;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.2px;color:var(--ink);padding:5px 0;border:2px solid transparent;border-radius:12px;min-height:48px;cursor:pointer}")
-    css.push("nav svg{display:block;margin:0 auto 2px;width:20px;height:20px}")
+    css.push("nav label{flex:1;text-align:center;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.1px;color:var(--ink);padding:5px 0;border:2px solid transparent;border-radius:12px;min-height:48px;cursor:pointer}")
+    css.push("nav svg{display:block;margin:0 auto 2px;width:18px;height:18px}")
     css.push("@media(max-width:370px){main{padding-left:12px;padding-right:12px}.card{padding:14px 12px}.hero{margin-left:12px;margin-right:12px;padding:14px}header{padding:12px 12px 8px}.quota-grid,.behav-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}")
     css.push("@media(prefers-reduced-motion:no-preference){.bar-fill{animation:grow .3s ease-out;transform-origin:left}@keyframes grow{from{transform:scaleX(0)}}}")
 
-    let tabs = ["overview", "quota", "models", "rhythm", "signals"]
+    let tabs = ["overview", "quota", "models", "rhythm", "signals", "unlimited"]
     let ti: u64 = 0
     while ti < tabs.len() {
         let t = tabs[ti]
@@ -143,6 +152,20 @@ fn dashboard_css() -> str {
         ti = ti + 1
     }
     css.push("#tab-overview:checked~.page .hero{display:block}")
+    let pi: u64 = 0
+    while pi < pick_count {
+        css.push("#pick-a-${pi}:checked~.page .pick-a-${pi},#pick-b-${pi}:checked~.page .pick-b-${pi},#pick-c-${pi}:checked~.page .pick-c-${pi}{display:inline}")
+        css.push("#pick-a-${pi}:checked~.page label[for=pick-a-${pi}],#pick-b-${pi}:checked~.page label[for=pick-b-${pi}],#pick-c-${pi}:checked~.page label[for=pick-c-${pi}]{background:var(--yellow);color:var(--on-bright)}")
+        pi = pi + 1
+    }
+    let targets = ["95", "96", "97", "98", "99"]
+    let ti: u64 = 0
+    while ti < targets.len() {
+        let t = targets[ti]
+        css.push("#target-${t}:checked~.page .target-${t}{display:block}")
+        css.push("#target-${t}:checked~.page label[for=target-${t}]{background:var(--yellow);color:var(--on-bright)}")
+        ti = ti + 1
+    }
     css
 }
 
@@ -155,8 +178,8 @@ struct ShellHeader {
     stamp: str
 }
 
-fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
-    let css = dashboard_css()
+fn dashboard_shell(body_html: str, hdr: ShellHeader, extra_inputs: str, pick_count: u64) -> str {
+    let css = dashboard_css(pick_count)
     let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 20 L6 14 L16 4 L20 8 L10 18 Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M14 6 L18 10\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M4 20 L6 18\" stroke=\"currentColor\" stroke-width=\"2\"/></svg><h1>Agy Usage</h1><span class=\"stamp\">${html_escape(hdr.stamp)}</span><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M12 3a9 9 0 0 0 0 18Z\" fill=\"currentColor\"/></svg></label>"
     let hero = "<div class=\"hero\"><div class=\"hero-label\">${html_escape(hdr.sub_label)}</div><div class=\"hero-number\">${html_escape(hdr.tokens_headline)}</div><div class=\"hero-unit\">tokens</div><div class=\"hero-chips\"><span class=\"chip chip-cyan\">${html_escape(hdr.cost)} API value</span><span class=\"chip chip-pink\">${html_escape(hdr.tasks)} tasks</span><span class=\"chip chip-lime\">${html_escape(hdr.cache)} cache</span></div><svg class=\"hero-doodle\" viewBox=\"0 0 100 100\" aria-hidden=\"true\"><path d=\"M18 78 L26 54 L66 14 L84 32 L44 72 Z\" fill=\"#fffdf5\" stroke=\"#171717\" stroke-width=\"4\" stroke-linejoin=\"round\"/><path d=\"M26 54 L44 72\" stroke=\"#171717\" stroke-width=\"4\"/><path d=\"M66 14 L84 32\" stroke=\"#171717\" stroke-width=\"4\"/><path d=\"M18 78 L23 62 L34 73 Z\" fill=\"#171717\"/><path d=\"M70 10 L88 28\" stroke=\"#171717\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg></div>"
     let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage · Pencil Dashboard</title><style>${css}</style></head><body>"
@@ -166,11 +189,14 @@ fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
     page.push("<input type=\"radio\" name=\"tab\" id=\"tab-models\" aria-label=\"Models\">")
     page.push("<input type=\"radio\" name=\"tab\" id=\"tab-rhythm\" aria-label=\"Rhythm\">")
     page.push("<input type=\"radio\" name=\"tab\" id=\"tab-signals\" aria-label=\"Signals\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-unlimited\" aria-label=\"Unlimited\">")
+    page.push("${extra_inputs}")
     page.push("<div class=\"page\"><header><div class=\"brand\">${brand}</div></header>${hero}<main>")
     page.push("<h2 class=\"heading\" data-tab=\"quota\">Quota &amp; Value</h2>")
     page.push("<h2 class=\"heading\" data-tab=\"models\">Models &amp; Behavior</h2>")
     page.push("<h2 class=\"heading\" data-tab=\"rhythm\">Your Rhythm</h2>")
     page.push("<h2 class=\"heading\" data-tab=\"signals\">Signals &amp; Health</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"unlimited\">Unlimited &amp; What If</h2>")
     page.push("${body_html}</main>")
     page.push("<nav aria-label=\"Dashboard\">")
     page.push("<label for=\"tab-overview\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 11 L12 3 L21 11 V21 H15 V14 H9 V21 H3 Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>Overview</label>")
@@ -178,6 +204,7 @@ fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
     page.push("<label for=\"tab-models\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 L21 8 V16 L12 21 L3 16 V8 Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M3 8 L12 13 L21 8 M12 13 V21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>Models</label>")
     page.push("<label for=\"tab-rhythm\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M12 7 V12 L15 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>Rhythm</label>")
     page.push("<label for=\"tab-signals\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12 H7 L10 5 L14 19 L17 12 H21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Signals</label>")
+    page.push("<label for=\"tab-unlimited\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 12 C7 9 9 8 11 10 L13 14 C15 16 17 15 17 12 C17 9 15 8 13 10 L11 14 C9 16 7 15 7 12 Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>Unlimited</label>")
     page.push("</nav></div></body></html>")
     page
 }

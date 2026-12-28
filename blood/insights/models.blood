@@ -9,6 +9,9 @@ struct ModelAccum {
     base_model: str
     effort: str
     pool: str
+    rate_fresh_x10000: u64
+    rate_cache_x10000: u64
+    rate_out_x10000: u64
     calls: u64
     fresh_in: u64
     cache_read: u64
@@ -33,6 +36,9 @@ fn new_model_accum(key: str, info: AgyModelInfo, by_base: bool) -> ModelAccum {
         base_model: info.base_model.clone(),
         effort: if by_base { "All" } else { info.effort.clone() },
         pool: info.pool.clone(),
+        rate_fresh_x10000: info.rate_fresh_x10000,
+        rate_cache_x10000: info.rate_cache_x10000,
+        rate_out_x10000: info.rate_out_x10000,
         calls: 0, fresh_in: 0, cache_read: 0, out: 0, thinking: 0, visible: 0,
         total_tokens: 0, cost_micro: 0, uncached_micro: 0, recent_7d_micro: 0, unpriced: 0,
         ttfts: Vec.new<u64>(), walls: Vec.new<u64>(), tps_vals: Vec.new<u64>(),
@@ -201,6 +207,9 @@ fn build_model_stats(
                 base_model: a.base_model.clone(),
                 effort: a.effort.clone(),
                 pool: a.pool.clone(),
+                rate_fresh_x10000: a.rate_fresh_x10000,
+                rate_cache_x10000: a.rate_cache_x10000,
+                rate_out_x10000: a.rate_out_x10000,
                 calls: a.calls,
                 tasks,
                 fresh_in: a.fresh_in,

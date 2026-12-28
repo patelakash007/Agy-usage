@@ -533,3 +533,14 @@ fn view_model_timeline(ins: AgyInsightsBundle) -> str {
     }
     out
 }
+
+fn first_n_models(models: [ModelStat], n: u64) -> Vec<ModelStat> {
+    let out = Vec.new<ModelStat>()
+    let lim = if models.len() < n { models.len() } else { n }
+    let i: u64 = 0
+    while i < lim {
+        out.push(models[i].clone())
+        i = i + 1
+    }
+    out
+}

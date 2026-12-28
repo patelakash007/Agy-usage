@@ -37,7 +37,7 @@ pub fn render_insights_dashboard(
 ) -> str {
     if s.rows == 0 && d.days == 0 && !ins.has_scan {
         let empty = "<div class=\"card\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your usage and populate this dashboard.</p></div>"
-        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Lifetime", cost: "—", tasks: "—", cache: "—", stamp: "" })
+        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Lifetime", cost: "—", tasks: "—", cache: "—", stamp: "" }, "", 0)
     }
 
     let life = ins.lifetime
@@ -53,14 +53,34 @@ pub fn render_insights_dashboard(
         stamp: day_label(ins.coverage_day),
     }
 
+    let pick_lim = if ins.all_variant_models.len() < 15 { ins.all_variant_models.len() } else { 15 }
+    let b_default = if pick_lim > 1 { 1 } else { 0 }
+    let c_default = if pick_lim > 2 { 2 } else { 0 }
+    let extra_inputs = ""
+    let pi: u64 = 0
+    while pi < pick_lim {
+        extra_inputs.push("<input type=\"radio\" name=\"pick-a\" id=\"pick-a-${pi}\"${if pi == 0 { " checked" } else { "" }}>")
+        extra_inputs.push("<input type=\"radio\" name=\"pick-b\" id=\"pick-b-${pi}\"${if pi == b_default { " checked" } else { "" }}>")
+        extra_inputs.push("<input type=\"radio\" name=\"pick-c\" id=\"pick-c-${pi}\"${if pi == c_default { " checked" } else { "" }}>")
+        pi = pi + 1
+    }
+    let targets = ["95", "96", "97", "98", "99"]
+    let ti: u64 = 0
+    while ti < targets.len() {
+        let t = targets[ti]
+        extra_inputs.push("<input type=\"radio\" name=\"cache-target\" id=\"target-${t}\"${if ti == 0 { " checked" } else { "" }}>")
+        ti = ti + 1
+    }
+
     let body = ""
     body.push(render_overview_cards(ins, d))
     body.push(render_quota_cards(ins, s))
     body.push(render_models_cards(ins))
     body.push(render_rhythm_cards(ins))
     body.push(render_signals_cards(ins))
+    body.push(render_unlimited_cards(ins))
 
-    dashboard_shell(body, hdr)
+    dashboard_shell(body, hdr, extra_inputs, pick_lim)
 }
 
 test "Pencil dashboard renders zero-JS lifetime-first cards with model variants" {
@@ -93,6 +113,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     let variants: Vec<ModelStat> = [
         ModelStat {
             name: "Gemini 4 Neon (High)", base_model: "Gemini 4 Neon", effort: "High", pool: "gemini",
+            rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000,
             calls: 30, tasks: 15, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 300000, cache_saved_x10000: 300000, unpriced: 0,
             cache_hit_x10: 950, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
@@ -104,6 +125,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
         },
         ModelStat {
             name: "Gemini 4 Neon (Medium)", base_model: "Gemini 4 Neon", effort: "Medium", pool: "gemini",
+            rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000,
             calls: 20, tasks: 10, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 200000, cache_saved_x10000: 200000, unpriced: 0,
             cache_hit_x10: 930, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
@@ -115,6 +137,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
         },
         ModelStat {
             name: "Gemini Helium (High)", base_model: "Gemini Helium", effort: "High", pool: "gemini",
+            rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000,
             calls: 10, tasks: 5, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 100000, cache_saved_x10000: 100000, unpriced: 0,
             cache_hit_x10: 900, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
@@ -204,6 +227,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert html.contains("tab-models")
     assert html.contains("tab-rhythm")
     assert html.contains("tab-signals")
+    assert html.contains("tab-unlimited")
     assert html.contains("theme-flip")
     assert html.contains("Task Patterns")
     assert html.contains("Lifetime Token Breakdown")
@@ -244,6 +268,14 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert html.contains("What Agy Does for You")
     assert html.contains("Plan Fit &amp; Headroom")
     assert html.contains("Data Coverage")
+    assert html.contains("Unlimited")
+    assert html.contains("Practically Unlimited")
+    assert html.contains("Headroom")
+    assert html.contains("Compare 3 Models")
+    assert html.contains("Cache What-If")
+    assert html.contains("Choose 3 models")
+    assert html.contains("pick-a-0")
+    assert html.contains("target-95")
     assert html.contains("Gemini 4 Neon (High)")
     assert html.contains("Gemini 4 Neon (Medium)")
     assert html.contains("Gemini Helium (High)")

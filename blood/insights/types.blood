@@ -10,6 +10,9 @@ pub struct ModelStat {
     pub base_model: str
     pub effort: str
     pub pool: str
+    pub rate_fresh_x10000: u64
+    pub rate_cache_x10000: u64
+    pub rate_out_x10000: u64
     pub calls: u64
     pub tasks: u64
     pub fresh_in: u64
