@@ -1,7 +1,7 @@
 namespace agy_usage
 
 // ---------------------------------------------------------------------------
-// Tab 6: Unlimited (criteria-based verdict, all-model picker, cache what-if)
+// Tab 6: Unlimited (YES/NO cards, all-model picker, cache what-if cards)
 // ---------------------------------------------------------------------------
 
 struct WhatIfResult {
@@ -11,22 +11,27 @@ struct WhatIfResult {
     verdict: str
 }
 
-fn unlimited_verdict(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
+fn unlimited_passed(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> u64 {
     let calls_per_task_x10 = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
     let fresh_call = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
     let context_call = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
-    let ok = tasks_wk >= 250
-        && cache_x10 >= 900
-        && calls_per_task_x10 <= 50
-        && m.thinking_share_x10 <= 500
-        && fresh_call <= 50000
-        && context_call <= 200000
-        && m.tok_per_sec_x10 >= 1000
-        && m.ttft_p50_ms <= 6500
-        && m.wall_p50_ms <= 30000
-        && m.task_dur_p50_ms <= 60000
-        && cost_task_x10000 <= 5000
-    if ok { "Practically unlimited" } else { "Not yet" }
+    let n: u64 = 0
+    if tasks_wk >= 250 { n = n + 1 }
+    if cache_x10 >= 900 { n = n + 1 }
+    if calls_per_task_x10 <= 50 { n = n + 1 }
+    if m.thinking_share_x10 <= 500 { n = n + 1 }
+    if fresh_call <= 50000 { n = n + 1 }
+    if context_call <= 200000 { n = n + 1 }
+    if m.tok_per_sec_x10 >= 1000 { n = n + 1 }
+    if m.ttft_p50_ms <= 6500 { n = n + 1 }
+    if m.wall_p50_ms <= 30000 { n = n + 1 }
+    if m.task_dur_p50_ms <= 60000 { n = n + 1 }
+    if cost_task_x10000 <= 5000 { n = n + 1 }
+    n
+}
+
+fn unlimited_verdict(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
+    if unlimited_passed(m, cost_task_x10000, tasks_wk, cache_x10) == 11 { "Practically unlimited" } else { "Not yet" }
 }
 
 fn what_if_model(m: ModelStat, target_x10: u64, pool_cap: u64) -> WhatIfResult {
@@ -58,230 +63,95 @@ fn what_if_model(m: ModelStat, target_x10: u64, pool_cap: u64) -> WhatIfResult {
     }
 }
 
-fn pick_cell(vals: [str], slot: str) -> str {
-    let out = "<td class=\"val\">"
-    let i: u64 = 0
-    while i < vals.len() {
-        out.push("<span class=\"pick-val pick-${slot}-${i}\">${html_escape(vals[i])}</span>")
-        i = i + 1
+fn view_unlimited_cards(ins: AgyInsightsBundle) -> str {
+    let models = ins.all_variant_models
+    let out = ""
+    let slot: u64 = 0
+    while slot < 3 {
+        let slot_name = if slot == 0 { "a" } else if slot == 1 { "b" } else { "c" }
+        let i: u64 = 0
+        while i < models.len() {
+            let m = models[i]
+            let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+            let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
+            let passed = unlimited_passed(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
+            let calls_pt = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
+            let fresh_c = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
+            let context_c = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
+            let sentence = if passed == 11 {
+                "Yes — based on your average cache hit ${fmt_pct_x10(m.cache_hit_x10)}, speed ${fmt_tps_x10(m.tok_per_sec_x10)}, time/task ${fmt_ms_long(m.task_dur_p50_ms)}, cost/task ${fmt_money_ui(m.mean_cost_task_x10000)}, and workload ${fmt_commas(avg_tasks)} tasks/week."
+            } else {
+                "No — ${11 - passed} criteria off. See the orange chips."
+            }
+            let chips = ""
+            chips.push("<div class=\"crit-chip ${if avg_tasks >= 250 { "crit-pass" } else { "crit-fail" }}\"><b>${if avg_tasks >= 250 { "✓" } else { "✗" }} ${fmt_commas(avg_tasks)}</b><span>Tasks/wk</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.cache_hit_x10 >= 900 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.cache_hit_x10 >= 900 { "✓" } else { "✗" }} ${fmt_pct_x10(m.cache_hit_x10)}</b><span>Cache</span></div>")
+            chips.push("<div class=\"crit-chip ${if calls_pt <= 50 { "crit-pass" } else { "crit-fail" }}\"><b>${if calls_pt <= 50 { "✓" } else { "✗" }} ${calls_pt / 10}.${calls_pt % 10}</b><span>Calls/task</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.thinking_share_x10 <= 500 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.thinking_share_x10 <= 500 { "✓" } else { "✗" }} ${fmt_pct_x10(m.thinking_share_x10)}</b><span>Think</span></div>")
+            chips.push("<div class=\"crit-chip ${if fresh_c <= 50000 { "crit-pass" } else { "crit-fail" }}\"><b>${if fresh_c <= 50000 { "✓" } else { "✗" }} ${fmt_compact_u64(fresh_c)}</b><span>Fresh/call</span></div>")
+            chips.push("<div class=\"crit-chip ${if context_c <= 200000 { "crit-pass" } else { "crit-fail" }}\"><b>${if context_c <= 200000 { "✓" } else { "✗" }} ${fmt_compact_u64(context_c)}</b><span>Context</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.tok_per_sec_x10 >= 1000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.tok_per_sec_x10 >= 1000 { "✓" } else { "✗" }} ${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Speed</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.ttft_p50_ms <= 6500 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.ttft_p50_ms <= 6500 { "✓" } else { "✗" }} ${fmt_ms_human(m.ttft_p50_ms)}</b><span>First word</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.wall_p50_ms <= 30000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.wall_p50_ms <= 30000 { "✓" } else { "✗" }} ${fmt_ms_human(m.wall_p50_ms)}</b><span>Time/call</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.task_dur_p50_ms <= 60000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.task_dur_p50_ms <= 60000 { "✓" } else { "✗" }} ${fmt_ms_long(m.task_dur_p50_ms)}</b><span>Time/task</span></div>")
+            chips.push("<div class=\"crit-chip ${if m.mean_cost_task_x10000 <= 5000 { "crit-pass" } else { "crit-fail" }}\"><b>${if m.mean_cost_task_x10000 <= 5000 { "✓" } else { "✗" }} ${fmt_money_ui(m.mean_cost_task_x10000)}</b><span>Cost/task</span></div>")
+            let score_bar = view_bar("Criteria passed", "${passed}/11", (passed * 100 + 5) / 11, if passed == 11 { "var(--lime)" } else { "var(--orange)" })
+            out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"verdict-big ${if passed == 11 { "verdict-yes" } else { "verdict-no" }}\">${if passed == 11 { "YES" } else { "NO" }}</span></div><p class=\"verdict-sentence\">${html_escape(sentence)}</p>${score_bar}<div class=\"crit-grid\">${chips}</div></div>")
+            i = i + 1
+        }
+        slot = slot + 1
     }
-    out.push("</td>")
     out
 }
 
-fn pick_head(vals: [str], slot: str) -> str {
-    let out = "<th>"
-    let i: u64 = 0
-    while i < vals.len() {
-        out.push("<span class=\"pick-head pick-${slot}-${i}\">${html_escape(vals[i])}</span>")
-        i = i + 1
+fn view_compare_cards(ins: AgyInsightsBundle) -> str {
+    let models = ins.all_variant_models
+    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
+    let out = ""
+    let slot: u64 = 0
+    while slot < 3 {
+        let slot_name = if slot == 0 { "a" } else if slot == 1 { "b" } else { "c" }
+        let i: u64 = 0
+        while i < models.len() {
+            let m = models[i]
+            let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+            let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
+            let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
+            let vcolor = if verdict == "Practically unlimited" { "green" } else { "amber" }
+            let chips = ""
+            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.calls)}</b><span>Calls</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(pct_x10_ratio(m.calls, total_calls))}</b><span>Share</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.tasks)}</b><span>Tasks</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_compact_u64(m.total_tokens)}</b><span>Tokens</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cost_x10000)}</b><span>API value</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.cache_hit_x10)}</b><span>Cache hit</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cache_saved_x10000)}</b><span>Cache saved</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.thinking_share_x10)}</b><span>Thinking share</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.avg_thinking_call)}</b><span>Think/call</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.median_cost_task_x10000)}</b><span>Median task</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.mean_cost_task_x10000)}</b><span>Avg task</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cost_per_1m_x10000)}</b><span>Cost/1M</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.ttft_p50_ms)}</b><span>First word</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.ttft_p95_ms)}</b><span>Slowest 20%</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Typing speed</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.wall_p50_ms)}</b><span>Total reply</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_ms_long(m.task_dur_p50_ms)}</b><span>Time/task</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.tool_calls)}</b><span>Tool calls</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.tool_failures)}</b><span>Tool fails</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${m.tools_per_task_x10 / 10}.${m.tools_per_task_x10 % 10}</b><span>Tools/task</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.tool_fail_x10)}</b><span>Tool fail %</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.recent_7d_cost_x10000)}</b><span>Recent 7d</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(avg_tasks)}</b><span>Tasks/wk fit</span></div>")
+            chips.push("<div class=\"stat-chip\"><b><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></b><span>Verdict</span></div>")
+            out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></div><div class=\"stat-grid\">${chips}</div></div>")
+            i = i + 1
+        }
+        slot = slot + 1
     }
-    out.push("</th>")
     out
 }
 
-fn pick_row(label: str, a: [str], b: [str], c: [str]) -> str {
-    "<tr><td>${html_escape(label)}</td>${pick_cell(a, "a")}${pick_cell(b, "b")}${pick_cell(c, "c")}</tr>"
-}
-
-fn pick_verdict_cell(vals: [str], colors: [str], slot: str) -> str {
-    let out = "<td>"
-    let i: u64 = 0
-    while i < vals.len() {
-        out.push("<span class=\"pick-val pick-${slot}-${i}\"><span class=\"pill pill-${colors[i]}\">${html_escape(vals[i])}</span></span>")
-        i = i + 1
-    }
-    out.push("</td>")
-    out
-}
-
-fn pick_verdict_row(label: str, vals: [str], colors: [str]) -> str {
-    "<tr><td>${html_escape(label)}</td>${pick_verdict_cell(vals, colors, "a")}${pick_verdict_cell(vals, colors, "b")}${pick_verdict_cell(vals, colors, "c")}</tr>"
-}
-
-fn view_criteria_table(models: [ModelStat], ins: AgyInsightsBundle) -> str {
-    let n = models.len()
-    if n == 0 { return view_note("No models yet.") }
-    let names = Vec.new<str>()
-    let verdicts = Vec.new<str>()
-    let vcolors = Vec.new<str>()
-    let tasks_wk = Vec.new<str>()
-    let cache = Vec.new<str>()
-    let calls_task = Vec.new<str>()
-    let think = Vec.new<str>()
-    let fresh_call = Vec.new<str>()
-    let context_call = Vec.new<str>()
-    let speed = Vec.new<str>()
-    let first = Vec.new<str>()
-    let time_call = Vec.new<str>()
-    let time_task = Vec.new<str>()
-    let cost_task = Vec.new<str>()
-    let think_call = Vec.new<str>()
-    let c1m = Vec.new<str>()
-    let tools_task = Vec.new<str>()
-    let tool_fail = Vec.new<str>()
-    let i: u64 = 0
-    while i < n {
-        let m = models[i]
-        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-        let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
-        let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
-        let calls_pt = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
-        let fresh_c = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
-        let context_c = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
-        names.push(short_model_name(m.name))
-        verdicts.push(verdict.clone())
-        vcolors.push(if verdict == "Practically unlimited" { "green" } else { "amber" })
-        tasks_wk.push("${if avg_tasks >= 250 { "✓" } else { "✗" }} ${fmt_commas(avg_tasks)}")
-        cache.push("${if m.cache_hit_x10 >= 900 { "✓" } else { "✗" }} ${fmt_pct_x10(m.cache_hit_x10)}")
-        calls_task.push("${if calls_pt <= 50 { "✓" } else { "✗" }} ${calls_pt / 10}.${calls_pt % 10}")
-        think.push("${if m.thinking_share_x10 <= 500 { "✓" } else { "✗" }} ${fmt_pct_x10(m.thinking_share_x10)}")
-        fresh_call.push("${if fresh_c <= 50000 { "✓" } else { "✗" }} ${fmt_compact_u64(fresh_c)}")
-        context_call.push("${if context_c <= 200000 { "✓" } else { "✗" }} ${fmt_compact_u64(context_c)}")
-        speed.push("${if m.tok_per_sec_x10 >= 1000 { "✓" } else { "✗" }} ${fmt_tps_x10(m.tok_per_sec_x10)}")
-        first.push("${if m.ttft_p50_ms <= 6500 { "✓" } else { "✗" }} ${fmt_ms_human(m.ttft_p50_ms)}")
-        time_call.push("${if m.wall_p50_ms <= 30000 { "✓" } else { "✗" }} ${fmt_ms_human(m.wall_p50_ms)}")
-        time_task.push("${if m.task_dur_p50_ms <= 60000 { "✓" } else { "✗" }} ${fmt_ms_long(m.task_dur_p50_ms)}")
-        cost_task.push("${if m.mean_cost_task_x10000 <= 5000 { "✓" } else { "✗" }} ${fmt_money_ui(m.mean_cost_task_x10000)}")
-        think_call.push(fmt_commas(m.avg_thinking_call))
-        c1m.push(fmt_money_ui(m.cost_per_1m_x10000))
-        tools_task.push("${m.tools_per_task_x10 / 10}.${m.tools_per_task_x10 % 10}")
-        tool_fail.push(fmt_pct_x10(m.tool_fail_x10))
-        i = i + 1
-    }
-    let head = "<tr><th>Criteria</th>${pick_head(names.view_of(), "a")}${pick_head(names.view_of(), "b")}${pick_head(names.view_of(), "c")}</tr>"
-    let body = ""
-    body.push(pick_verdict_row("Verdict", verdicts.view_of(), vcolors.view_of()))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Criteria</td></tr>")
-    body.push(pick_row("Tasks/wk ≥250", tasks_wk.view_of(), tasks_wk.view_of(), tasks_wk.view_of()))
-    body.push(pick_row("Cache ≥90%", cache.view_of(), cache.view_of(), cache.view_of()))
-    body.push(pick_row("Calls/task ≤5", calls_task.view_of(), calls_task.view_of(), calls_task.view_of()))
-    body.push(pick_row("Think ≤50%", think.view_of(), think.view_of(), think.view_of()))
-    body.push(pick_row("Fresh/call ≤50K", fresh_call.view_of(), fresh_call.view_of(), fresh_call.view_of()))
-    body.push(pick_row("Context ≤200K", context_call.view_of(), context_call.view_of(), context_call.view_of()))
-    body.push(pick_row("Speed ≥100", speed.view_of(), speed.view_of(), speed.view_of()))
-    body.push(pick_row("First word ≤6.5s", first.view_of(), first.view_of(), first.view_of()))
-    body.push(pick_row("Time/call ≤30s", time_call.view_of(), time_call.view_of(), time_call.view_of()))
-    body.push(pick_row("Time/task ≤60s", time_task.view_of(), time_task.view_of(), time_task.view_of()))
-    body.push(pick_row("Cost/task ≤$0.50", cost_task.view_of(), cost_task.view_of(), cost_task.view_of()))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Info</td></tr>")
-    body.push(pick_row("Think/call", think_call.view_of(), think_call.view_of(), think_call.view_of()))
-    body.push(pick_row("Cost/1M", c1m.view_of(), c1m.view_of(), c1m.view_of()))
-    body.push(pick_row("Tools/task", tools_task.view_of(), tools_task.view_of(), tools_task.view_of()))
-    body.push(pick_row("Tool fail %", tool_fail.view_of(), tool_fail.view_of(), tool_fail.view_of()))
-    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead>${head}</thead><tbody>${body}</tbody></table></div>"
-}
-
-fn view_pick_table(models: [ModelStat], total_calls: u64, ins: AgyInsightsBundle) -> str {
-    let n = models.len()
-    if n == 0 { return view_note("No models yet.") }
-    let total = if total_calls > 0 { total_calls } else { 1 }
-    let names = Vec.new<str>()
-    let calls = Vec.new<str>()
-    let shares = Vec.new<str>()
-    let tasks = Vec.new<str>()
-    let tokens = Vec.new<str>()
-    let api = Vec.new<str>()
-    let cache = Vec.new<str>()
-    let saved = Vec.new<str>()
-    let think = Vec.new<str>()
-    let think_call = Vec.new<str>()
-    let med = Vec.new<str>()
-    let avg = Vec.new<str>()
-    let c1m = Vec.new<str>()
-    let first = Vec.new<str>()
-    let slow = Vec.new<str>()
-    let tps = Vec.new<str>()
-    let reply = Vec.new<str>()
-    let time_task = Vec.new<str>()
-    let tcalls = Vec.new<str>()
-    let tfails = Vec.new<str>()
-    let ttools = Vec.new<str>()
-    let tfailp = Vec.new<str>()
-    let r7 = Vec.new<str>()
-    let twk = Vec.new<str>()
-    let verdict = Vec.new<str>()
-    let i: u64 = 0
-    while i < n {
-        let m = models[i]
-        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-        let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
-        names.push(short_model_name(m.name))
-        calls.push(fmt_commas(m.calls))
-        shares.push(fmt_pct_x10(pct_x10_ratio(m.calls, total)))
-        tasks.push(fmt_commas(m.tasks))
-        tokens.push(fmt_compact_u64(m.total_tokens))
-        api.push(fmt_money_ui(m.cost_x10000))
-        cache.push(fmt_pct_x10(m.cache_hit_x10))
-        saved.push(fmt_money_ui(m.cache_saved_x10000))
-        think.push(fmt_pct_x10(m.thinking_share_x10))
-        think_call.push(fmt_commas(m.avg_thinking_call))
-        med.push(fmt_money_ui(m.median_cost_task_x10000))
-        avg.push(fmt_money_ui(m.mean_cost_task_x10000))
-        c1m.push(fmt_money_ui(m.cost_per_1m_x10000))
-        first.push(fmt_ms_human(m.ttft_p50_ms))
-        slow.push(fmt_ms_human(m.ttft_p95_ms))
-        tps.push(fmt_tps_x10(m.tok_per_sec_x10))
-        reply.push(fmt_ms_human(m.wall_p50_ms))
-        time_task.push(fmt_ms_long(m.task_dur_p50_ms))
-        tcalls.push(fmt_commas(m.tool_calls))
-        tfails.push(fmt_commas(m.tool_failures))
-        ttools.push("${m.tools_per_task_x10 / 10}.${m.tools_per_task_x10 % 10}")
-        tfailp.push(fmt_pct_x10(m.tool_fail_x10))
-        r7.push(fmt_money_ui(m.recent_7d_cost_x10000))
-        twk.push(fmt_commas(avg_tasks))
-        verdict.push(unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10))
-        i = i + 1
-    }
-    let head = "<tr><th>Stat</th>${pick_head(names.view_of(), "a")}${pick_head(names.view_of(), "b")}${pick_head(names.view_of(), "c")}</tr>"
-    let body = ""
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Usage</td></tr>")
-    body.push(pick_row("Calls", calls.view_of(), calls.view_of(), calls.view_of()))
-    body.push(pick_row("Share", shares.view_of(), shares.view_of(), shares.view_of()))
-    body.push(pick_row("Tasks", tasks.view_of(), tasks.view_of(), tasks.view_of()))
-    body.push(pick_row("Tokens", tokens.view_of(), tokens.view_of(), tokens.view_of()))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Cost</td></tr>")
-    body.push(pick_row("API value", api.view_of(), api.view_of(), api.view_of()))
-    body.push(pick_row("Cache hit", cache.view_of(), cache.view_of(), cache.view_of()))
-    body.push(pick_row("Cache saved", saved.view_of(), saved.view_of(), saved.view_of()))
-    body.push(pick_row("Thinking share", think.view_of(), think.view_of(), think.view_of()))
-    body.push(pick_row("Think / call", think_call.view_of(), think_call.view_of(), think_call.view_of()))
-    body.push(pick_row("Median task", med.view_of(), med.view_of(), med.view_of()))
-    body.push(pick_row("Avg task", avg.view_of(), avg.view_of(), avg.view_of()))
-    body.push(pick_row("Cost / 1M", c1m.view_of(), c1m.view_of(), c1m.view_of()))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Speed</td></tr>")
-    body.push(pick_row("First word", first.view_of(), first.view_of(), first.view_of()))
-    body.push(pick_row("Slowest 20%", slow.view_of(), slow.view_of(), slow.view_of()))
-    body.push(pick_row("Typing speed", tps.view_of(), tps.view_of(), tps.view_of()))
-    body.push(pick_row("Total reply", reply.view_of(), reply.view_of(), reply.view_of()))
-    body.push(pick_row("Time / task", time_task.view_of(), time_task.view_of(), time_task.view_of()))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Tools</td></tr>")
-    body.push(pick_row("Tool calls", tcalls.view_of(), tcalls.view_of(), tcalls.view_of()))
-    body.push(pick_row("Tool fails", tfails.view_of(), tfails.view_of(), tfails.view_of()))
-    body.push(pick_row("Tools / task", ttools.view_of(), ttools.view_of(), ttools.view_of()))
-    body.push(pick_row("Tool fail %", tfailp.view_of(), tfailp.view_of(), tfailp.view_of()))
-    body.push("<tr class=\"sec\"><td colspan=\"4\">Capacity</td></tr>")
-    body.push(pick_row("Recent 7d", r7.view_of(), r7.view_of(), r7.view_of()))
-    body.push(pick_row("Tasks / wk fit", twk.view_of(), twk.view_of(), twk.view_of()))
-    body.push(pick_row("Verdict", verdict.view_of(), verdict.view_of(), verdict.view_of()))
-    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead>${head}</thead><tbody>${body}</tbody></table></div>"
-}
-
-fn view_what_if_table(ins: AgyInsightsBundle, target_x10: u64) -> str {
-    let lim = if ins.all_variant_models.len() < 3 { ins.all_variant_models.len() } else { 3 }
-    let rows = ""
-    let i: u64 = 0
-    while i < lim {
-        let m = ins.all_variant_models[i]
-        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-        let r = what_if_model(m, target_x10, pool_cap)
-        rows.push("<tr><td>${html_escape(short_model_name(m.name))}</td><td class=\"val\">${fmt_money_ui(r.new_cost_x10000)}</td><td class=\"val\">${fmt_money_ui(r.saved_x10000)}</td><td class=\"val\">${fmt_commas(r.new_est_tasks_wk)}</td><td class=\"val\">${html_escape(r.verdict)}</td></tr>")
-        i = i + 1
-    }
-    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead><tr><th>Model</th><th>New cost</th><th>Savings</th><th>Tasks/wk</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>"
-}
-
-fn view_what_if_panel(ins: AgyInsightsBundle, target_x10: u64, label: str) -> str {
+fn view_what_if_cards(ins: AgyInsightsBundle, target_x10: u64, label: str) -> str {
     let lim = if ins.all_variant_models.len() < 3 { ins.all_variant_models.len() } else { 3 }
     let max_saved: u64 = 1
     let i: u64 = 0
@@ -292,32 +162,42 @@ fn view_what_if_panel(ins: AgyInsightsBundle, target_x10: u64, label: str) -> st
         if r.saved_x10000 > max_saved { max_saved = r.saved_x10000 }
         i = i + 1
     }
-    let bars = ""
+    let cards = ""
     i = 0
     while i < lim {
         let m = ins.all_variant_models[i]
         let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
         let r = what_if_model(m, target_x10, pool_cap)
         let pct = (r.saved_x10000 * 100 + max_saved / 2) / max_saved
-        bars.push(view_bar(short_model_name(m.name), "${fmt_money_ui(r.saved_x10000)} saved", pct, "var(--lime)"))
+        let vcolor = if r.verdict == "Practically unlimited" { "green" } else { "amber" }
+        let cache_txt = if m.cache_hit_x10 >= target_x10 {
+            "${fmt_pct_x10(m.cache_hit_x10)} (above)"
+        } else {
+            "${fmt_pct_x10(m.cache_hit_x10)} → ${fmt_pct_x10(target_x10)}"
+        }
+        let chips = ""
+        chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(r.new_cost_x10000)}</b><span>New cost</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_commas(r.new_est_tasks_wk)}</b><span>Tasks/wk</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${cache_txt}</b><span>Cache</span></div>")
+        chips.push("<div class=\"stat-chip\"><b><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></b><span>Verdict</span></div>")
+        cards.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(short_model_name(m.name))}</div><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></div><div class=\"savings-big\">${fmt_money_ui(r.saved_x10000)} saved</div>${view_bar("Savings", fmt_money_ui(r.saved_x10000), pct, "var(--lime)")}<div class=\"stat-grid\">${chips}</div></div>")
         i = i + 1
     }
-    "<div class=\"target-panel target-${label}\">${bars}${view_what_if_table(ins, target_x10)}</div>"
+    "<div class=\"target-panel target-${label}\">${cards}</div>"
 }
 
 fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
     let pick_models = ins.all_variant_models
-    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
 
-    // 1. Practically Unlimited (criteria for the 3 selected models)
+    // 1. Practically Unlimited (YES/NO cards for the 3 selected models)
     let c_unlim = tag_card(view_card(CardArgs {
         title: "Practically Unlimited",
-        contents: "${view_note("A model is practically unlimited when it passes all 11 criteria below. Pick any 3 models in Compare 3 Models.")}${view_criteria_table(pick_models.view_of(), ins)}",
-        badge: "criteria",
+        contents: "${view_note("Based on your average cache hit, speed, time, and workload. Pick any 3 models in Compare 3 Models.")}${view_unlimited_cards(ins)}",
+        badge: "yes / no",
         tone: "green",
     }), "unlimited")
 
-    // 2. Compare 3 Models (all variants picker + all-stats table)
+    // 2. Compare 3 Models (all variants picker + card-based stats)
     let picker = "<details id=\"pick-details\"><summary><span>Choose 3 models</span><span class=\"pill\">all ${pick_models.len()}</span></summary><div class=\"det-body\">"
     picker.push("<div class=\"kpi-sub\">Model A</div><div class=\"pick-grid\">")
     let i: u64 = 0
@@ -340,12 +220,12 @@ fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
     picker.push("</div></div></details>")
     let c_pick = tag_card(view_card(CardArgs {
         title: "Compare 3 Models",
-        contents: "${picker}${view_pick_table(pick_models.view_of(), total_calls, ins)}",
+        contents: "${picker}${view_compare_cards(ins)}",
         badge: "pick any 3",
         tone: "blue",
     }), "unlimited")
 
-    // 3. Cache What-If (top 3 by calls)
+    // 3. Cache What-If (top 3 by calls, card-based)
     let targets = ["95", "96", "97", "98", "99"]
     let target_labels = "<div class=\"target-row\">"
     let panels = ""
@@ -354,7 +234,7 @@ fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
         let t = targets[ti]
         target_labels.push("<label for=\"target-${t}\" class=\"target-label\">${t}%</label>")
         let tx = 950 + ti * 10
-        panels.push(view_what_if_panel(ins, tx, t))
+        panels.push(view_what_if_cards(ins, tx, t))
         ti = ti + 1
     }
     target_labels.push("</div>")

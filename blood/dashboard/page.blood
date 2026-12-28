@@ -270,7 +270,6 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert html.contains("Data Coverage")
     assert html.contains("Unlimited")
     assert html.contains("Practically Unlimited")
-    assert html.contains("Headroom")
     assert html.contains("Compare 3 Models")
     assert html.contains("Cache What-If")
     assert html.contains("Choose 3 models")

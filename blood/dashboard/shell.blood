@@ -123,6 +123,24 @@ fn dashboard_css(pick_count: u64) -> str {
     css.push(".meter{position:relative;height:16px;border:2px solid var(--line);border-radius:8px;background:var(--soft);overflow:hidden;margin:6px 0}")
     css.push(".meter-fill{height:100%;border-right:2px solid var(--line)}")
     css.push(".meter-mark{position:absolute;top:-2px;bottom:-2px;left:25%;width:2px;background:var(--line)}")
+    css.push(".pick-card{display:none}")
+    css.push(".verdict-card{border:2px solid var(--line);border-radius:16px 12px 18px 14px;padding:12px;margin:10px 0;background:var(--soft);box-shadow:3px 3px 0 var(--line)}")
+    css.push(".verdict-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}")
+    css.push(".verdict-name{font-size:14px;font-weight:900;line-height:1.2}")
+    css.push(".verdict-big{font-size:22px;font-weight:900;line-height:1;border:2px solid var(--line);border-radius:12px;padding:4px 10px;box-shadow:2px 2px 0 var(--line);color:var(--on-bright)}")
+    css.push(".verdict-yes{background:var(--lime)}.verdict-no{background:var(--orange)}")
+    css.push(".verdict-sentence{font-size:12px;font-weight:700;margin:6px 0}")
+    css.push(".crit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}")
+    css.push(".crit-chip{border:2px solid var(--line);border-radius:10px;padding:6px;background:var(--paper);box-shadow:2px 2px 0 var(--line);display:flex;flex-direction:column;gap:2px}")
+    css.push(".crit-chip b{font-family:ui-monospace,'Courier New',monospace;font-size:11px;font-weight:900}")
+    css.push(".crit-chip span{font-size:9px;font-weight:900;text-transform:uppercase;color:var(--muted)}")
+    css.push(".crit-pass{background:var(--lime);color:var(--on-bright)}.crit-fail{background:var(--orange);color:var(--on-bright)}")
+    css.push(".crit-pass span,.crit-fail span{color:var(--on-bright)}")
+    css.push(".stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}")
+    css.push(".stat-chip{border:2px solid var(--line);border-radius:10px;padding:6px;background:var(--paper);box-shadow:2px 2px 0 var(--line);display:flex;flex-direction:column;gap:2px}")
+    css.push(".stat-chip b{font-family:ui-monospace,'Courier New',monospace;font-size:11px;font-weight:900}")
+    css.push(".stat-chip span{font-size:9px;font-weight:900;text-transform:uppercase;color:var(--muted)}")
+    css.push(".savings-big{font-family:ui-monospace,'Courier New',monospace;font-size:22px;font-weight:900;margin:4px 0}")
     css.push(".heat-wd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:8px;text-align:center;font-size:10px;font-weight:900;color:var(--muted)}")
     css.push(".heat-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:6px 0 10px}")
     css.push(".hcell{border:2px solid var(--line);border-radius:8px;padding:7px 2px;text-align:center;font-size:10px;font-weight:900;background:var(--paper);color:var(--ink)}")
@@ -155,6 +173,7 @@ fn dashboard_css(pick_count: u64) -> str {
     let pi: u64 = 0
     while pi < pick_count {
         css.push("#pick-a-${pi}:checked~.page .pick-a-${pi},#pick-b-${pi}:checked~.page .pick-b-${pi},#pick-c-${pi}:checked~.page .pick-c-${pi}{display:inline}")
+        css.push("#pick-a-${pi}:checked~.page .pick-card.pick-a-${pi},#pick-b-${pi}:checked~.page .pick-card.pick-b-${pi},#pick-c-${pi}:checked~.page .pick-card.pick-c-${pi}{display:block}")
         css.push("#pick-a-${pi}:checked~.page label[for=pick-a-${pi}],#pick-b-${pi}:checked~.page label[for=pick-b-${pi}],#pick-c-${pi}:checked~.page label[for=pick-c-${pi}]{background:var(--yellow);color:var(--on-bright)}")
         pi = pi + 1
     }
