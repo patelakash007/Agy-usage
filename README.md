@@ -21,12 +21,12 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 2. Merges fresh daily totals into `daily_history.csv` *(preserving any older higher counts)* and probes live `agy usage --json` in the background to keep `history.csv` meter reset timestamps up to date *(falls back gracefully if offline)*.
 3. Runs 100% exact integer math (zero floats) for token composition, 5h/weekly/monthly API-equivalent value, unbiased Top 3 & All Models stats, meter-aligned weekly comparisons, workload-adjusted behavior change signals, IST on-peak vs. off-peak speed, 28-day heatmap, and practical subscription capacity.
 4. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
-5. Builds the zero-JS **Daybreak Insights** mobile dashboard with 5 bottom tabs (**Overview · Value · Compare · Weeks · More**), 10 full views, light & dark themes, and **no current remaining-quota balance**:
-   - **Overview** — 7-day token hero, stacked token & output/thinking bars, cache hit & thinking share tiles, Top 3 model share, 5 key metrics (API value, cache saved, tasks, tokens/task, value/task), automatic "What Changed?" highlights, and collapsible lifetime totals
-   - **API Value** — 5-hour (latest + p50/p95/peak), weekly meter, monthly (rolling 30d / MTD / last month), and lifetime API-equivalent value & cache discount
-   - **Compare** — Unbiased side-by-side Top 3 models across calls, tokens, tasks, API value, cost/task, cache, thinking, TTFT, output tok/s, tool calls/failures, practical weekly headroom, and expandable reasoning-effort breakdown
-   - **Meter Weeks** — Past week vs. new week aligned to your actual Gemini and Claude & GPT weekly meter resets (including matched elapsed hours), plus separate 7-day calendar comparison
-   - **More** opens 6 deeper views: **All Models**, **Behavior Changes** (workload-adjusted shifts + IST on-peak vs. off-peak), **Daily Activity** (28-day heatmap, 14-day bars, hourly IST blocks), **Cache & Efficiency**, **Speed & Tools**, **Subscription Capacity** ("practically unlimited?" check), and **Full Report (All)**
+5. Builds the zero-JS **Daybreak Insights** visual mobile dashboard with 5 bottom tabs (**Overview · Pace · Models · Rhythm · Signals**), inline SVG charts, light & dark themes, collapsible details, and **no current remaining-quota balance**:
+   - **Overview** — Real weekly meter hero, plain-English "This Week's Story", Lifetime **Weekly Journey** SVG bar chart (7-day weeks from Day 1), **Cache Superpower** before-vs-after SVG graphic, **Your Model Mix** SVG donut (with This Week / Lifetime toggle), and compact Lifetime Totals
+   - **Pace** — Gemini weekly meter SVG pace gauge (matched hour-for-hour against last week), Claude & GPT pool pace, 5-hour session intensity, and monthly overview
+   - **Models** — Pure-SVG **Speed vs. Cost** bubble map, Top 3 Model personality cards (cost/task, first-word wait, weekly headroom, expandable reasoning efforts), and an expandable list of every observed model variant
+   - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), Last 7 Days pulse chart, and Mon–Sun aligned 28-day heatmap with color legend
+   - **Signals** — Workload-adjusted "Did Any Model Change?" verdict cards, IST on-peak vs. off-peak speed, proportional tool actions bar, Subscription Headroom gauges, Full Report (`All`), and a 1-tap link to the Codex dashboard
 6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---

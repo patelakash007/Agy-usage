@@ -145,6 +145,25 @@ pub struct HourBlockStat {
     pub tokens: u64
 }
 
+pub struct AnchorWeek {
+    pub index: u64
+    pub start_day: str
+    pub end_day: str
+    pub calls: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub cache_saved_x10000: u64
+    pub cache_hit_x10: u64
+    pub active_days: u64
+    pub is_current: bool
+}
+
+pub struct WeekModelShare {
+    pub name: str
+    pub calls: u64
+    pub cost_x10000: u64
+}
+
 pub struct PoolCapacity {
     pub pool: str
     pub intervals: u64
@@ -205,6 +224,22 @@ pub struct AgyInsightsBundle {
     pub gemini_cap: PoolCapacity
     pub tp_cap: PoolCapacity
     pub highlights: Vec<str>
+    pub anchor_weeks: Vec<AnchorWeek>
+    pub anchor_avg_usd_x10000: u64
+    pub meter_this_week: PeriodSlice
+    pub meter_prior_matched: PeriodSlice
+    pub meter_prior_full: PeriodSlice
+    pub meter_matched_hours: u64
+    pub uses_real_meter: bool
+    pub week_top_models: Vec<WeekModelShare>
+    pub hour_12_calls: Vec<u64>
+    pub night_share_pct: u64
+    pub rhythm_title: str
+    pub rhythm_note: str
+    pub heatmap_start_wd: u64
+    pub daily_recent_7: Vec<DayHeatCell>
+    pub story_headline: str
+    pub story_body: str
 }
 
 pub fn empty_period_slice(label: str) -> PeriodSlice {
@@ -1126,6 +1161,275 @@ fn build_tool_categories(tools: [AgyToolSample]) -> (Vec<ToolCatStat>, u64) {
 }
 
 // ---------------------------------------------------------------------------
+// 7-day Anchor Weeks (starting from first recorded day, e.g. Nov 27)
+// + real-meter PeriodSlice + 24h Rhythm + plain-English Story builder
+// ---------------------------------------------------------------------------
+
+fn build_anchor_weeks(drows: [DailyRow]) -> (Vec<AnchorWeek>, u64) {
+    let weeks = Vec.new<AnchorWeek>()
+    if drows.len() == 0 { return (weeks, 0) }
+    let first_day = drows[0].day
+    let .Some(first_date) = (try std.time.parse_date(first_day)).ok() else { return (weeks, 0) }
+    let first_num = std.time.days_from_civil(first_date)
+
+    // Determine max week index from the last row
+    let last_day = drows[drows.len() - 1].day
+    let .Some(last_date) = (try std.time.parse_date(last_day)).ok() else { return (weeks, 0) }
+    let last_num = std.time.days_from_civil(last_date)
+    let total_days = if last_num >= first_num { (last_num - first_num).to_u64() + 1 } else { 1 }
+    let num_weeks = (total_days + 6) / 7
+
+    let w_idx: u64 = 0
+    let sum_cost: u64 = 0
+    let active_wks: u64 = 0
+    while w_idx < num_weeks {
+        let w_start_num = first_num + (w_idx * 7).to_i64()
+        let w_end_num = w_start_num + 6
+        let w_start = std.time.format_date(std.time.civil_from_days(w_start_num))
+        let w_end = std.time.format_date(std.time.civil_from_days(w_end_num))
+        let calls: u64 = 0
+        let fresh: u64 = 0
+        let cache: u64 = 0
+        let toks: u64 = 0
+        let cost: u64 = 0
+        let saved: u64 = 0
+        let adays: u64 = 0
+        let di: u64 = 0
+        while di < drows.len() {
+            let r = drows[di]
+            if r.day.len() == 10 && r.day >= w_start && r.day <= w_end {
+                calls = calls + r.calls
+                fresh = fresh + r.fresh_in
+                cache = cache + r.cache_read
+                toks = toks + r.total_tokens
+                cost = cost + r.cost_x10000
+                saved = saved + r.cache_saved_x10000
+                if r.calls > 0 { adays = adays + 1 }
+            }
+            di = di + 1
+        }
+        if cost > 0 {
+            sum_cost = sum_cost + cost
+            active_wks = active_wks + 1
+        }
+        weeks.push(AnchorWeek {
+            index: w_idx + 1,
+            start_day: w_start,
+            end_day: w_end,
+            calls,
+            total_tokens: toks,
+            cost_x10000: cost,
+            cache_saved_x10000: saved,
+            cache_hit_x10: cache_hit_pct_x10(fresh, cache),
+            active_days: adays,
+            is_current: w_idx + 1 == num_weeks,
+        })
+        w_idx = w_idx + 1
+    }
+    let avg = if active_wks > 0 { (sum_cost + active_wks / 2) / active_wks } else { 0 }
+    (weeks, avg)
+}
+
+fn epoch_to_local_day(ts_sec: u64) -> str needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
+    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    std.time.format_date(dt.date)
+}
+
+fn slice_calls_by_epoch(calls: [AgyCallSample], label: str, start_sec: u64, end_sec: u64) -> PeriodSlice needs { std.sys.Clock } {
+    let s = empty_period_slice(label)
+    s.start_day = epoch_to_local_day(start_sec)
+    s.end_day = epoch_to_local_day(if end_sec > 0 { end_sec - 1 } else { 0 })
+    let span_h = if end_sec > start_sec { (end_sec - start_sec) / 3600 } else { 0 }
+    s.days = if span_h >= 24 { (span_h + 23) / 24 } else { 1 }
+    let task_set = std.Set.new<u64>()
+    let cost_m: u64 = 0
+    let uncached_m: u64 = 0
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        if c.ts_sec >= start_sec && c.ts_sec < end_sec {
+            s.calls = s.calls + 1
+            if c.task_id > 0 { task_set.insert(c.task_id) }
+            s.fresh_in = s.fresh_in + c.fresh_in
+            s.cache_read = s.cache_read + c.cache_read
+            s.out = s.out + c.out
+            s.thinking = s.thinking + c.thinking
+            s.visible = s.visible + c.visible
+            s.total_tokens = s.total_tokens + c.total
+            cost_m = cost_m + c.cost_micro
+            uncached_m = uncached_m + c.uncached_micro
+        }
+        i = i + 1
+    }
+    s.tasks = task_set.len()
+    s.cost_x10000 = micro_to_x10000(cost_m)
+    s.uncached_x10000 = micro_to_x10000(uncached_m)
+    s.cache_saved_x10000 = if uncached_m > cost_m { micro_to_x10000(uncached_m - cost_m) } else { 0 }
+    s.cache_hit_x10 = cache_hit_pct_x10(s.fresh_in, s.cache_read)
+    s.thinking_share_x10 = pct_x10_ratio(s.thinking, s.out)
+    s.out_share_x10 = pct_x10_ratio(s.out, s.total_tokens)
+    if s.tasks > 0 {
+        s.avg_tokens_task = (s.total_tokens + s.tasks / 2) / s.tasks
+        s.avg_cost_task_x10000 = (s.cost_x10000 + s.tasks / 2) / s.tasks
+    }
+    s
+}
+
+fn build_week_model_shares(calls: [AgyCallSample], start_sec: u64, end_sec: u64, use_epoch: bool, start_day: str, end_day: str) -> Vec<WeekModelShare> {
+    let counts = Map.new<str, u64>()
+    let costs = Map.new<str, u64>()
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let ok = if use_epoch {
+            c.ts_sec >= start_sec && c.ts_sec < end_sec
+        } else {
+            c.day_local.len() == 10 && c.day_local >= start_day && c.day_local <= end_day
+        }
+        if ok {
+            let info = agy_model_by_enum(c.model_eid)
+            let k = info.base_model
+            counts.insert(k.clone(), (counts.lookup(k) ?? 0) + 1)
+            costs.insert(k.clone(), (costs.lookup(k) ?? 0) + c.cost_micro)
+        }
+        i = i + 1
+    }
+    let raw = Vec.new<WeekModelShare>()
+    for k in counts.keys_view() {
+        raw.push(WeekModelShare {
+            name: k.clone(),
+            calls: counts.lookup(k) ?? 0,
+            cost_x10000: micro_to_x10000(costs.lookup(k) ?? 0),
+        })
+    }
+    let out = Vec.new<WeekModelShare>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let m: u64 = 0
+    while m < raw.len() {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].calls > raw[best].calls) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        m = m + 1
+    }
+    out
+}
+
+fn build_rhythm_pattern(calls: [AgyCallSample]) -> (Vec<u64>, u64, str, str) {
+    let b12 = Vec.filled<u64>(12, 0)
+    let night: u64 = 0
+    let evening: u64 = 0
+    let daytime: u64 = 0
+    let early: u64 = 0
+    let i: u64 = 0
+    while i < calls.len() {
+        let h = calls[i].hour_local % 24
+        let idx = h / 2
+        b12[idx] = b12[idx] + 1
+        if h >= 20 || h < 4 { night = night + 1 }
+        if h >= 16 { evening = evening + 1 }
+        if h >= 8 && h < 18 { daytime = daytime + 1 }
+        if h >= 4 && h < 12 { early = early + 1 }
+        i = i + 1
+    }
+    let total = calls.len()
+    let night_pct = if total > 0 { (night * 100 + total / 2) / total } else { 0 }
+    let eve_pct = if total > 0 { (evening * 100 + total / 2) / total } else { 0 }
+    let day_pct = if total > 0 { (daytime * 100 + total / 2) / total } else { 0 }
+    let early_pct = if total > 0 { (early * 100 + total / 2) / total } else { 0 }
+
+    let title = if total == 0 { "Waiting for activity" }
+        else if night_pct >= 45 { "Midnight Builder" }
+        else if eve_pct >= 45 { "Evening Creator" }
+        else if day_pct >= 45 { "Daytime Pro" }
+        else if early_pct >= 45 { "Early Bird" }
+        else { "All-Day Flow" }
+
+    let note = if total == 0 { "Run agy-publish after a few chats to reveal your daily rhythm." }
+        else if night_pct >= 45 { "${night_pct}% of your AI work happens between 8 PM and 4 AM IST." }
+        else if eve_pct >= 45 { "${eve_pct}% of your AI work happens from 4 PM to midnight IST." }
+        else if day_pct >= 45 { "${day_pct}% of your AI work happens during daytime hours (8 AM – 6 PM IST)." }
+        else if early_pct >= 45 { "${early_pct}% of your AI work happens in the morning (4 AM – 12 PM IST)." }
+        else { "Your work spreads evenly across the day (${night_pct}% late night, ${day_pct}% daytime)." }
+
+    (b12, night_pct, title, note)
+}
+
+fn build_story_summary(
+    cur: PeriodSlice,
+    prev: PeriodSlice,
+    uses_meter: bool,
+    matched_h: u64,
+    wk_models: [WeekModelShare],
+) -> (str, str) {
+    if cur.calls == 0 {
+        return ("Quiet week so far", "No new AI calls recorded in this week yet.")
+    }
+    let scope = if uses_meter && matched_h > 0 { "the same ${matched_h}h last meter week" } else { "the prior 7 days" }
+    let top_m = if wk_models.len() > 0 && cur.calls > 0 {
+        let p = (wk_models[0].calls * 100 + cur.calls / 2) / cur.calls
+        " Mostly ${wk_models[0].name} (${p}%)."
+    } else { "" }
+
+    if prev.calls == 0 {
+        return ("Active new week", "${fmt_commas(cur.tasks)} tasks completed with ${fmt_pct_x10(cur.cache_hit_x10)} cache reuse.${top_m}")
+    }
+    let tok_up = cur.total_tokens >= prev.total_tokens
+    let tok_diff = if tok_up { cur.total_tokens - prev.total_tokens } else { prev.total_tokens - cur.total_tokens }
+    let tok_pct = pct_x10_ratio(tok_diff, prev.total_tokens)
+
+    let cost_up = cur.cost_x10000 >= prev.cost_x10000
+    let cost_diff = if cost_up { cur.cost_x10000 - prev.cost_x10000 } else { prev.cost_x10000 - cur.cost_x10000 }
+    let cost_pct = pct_x10_ratio(cost_diff, prev.cost_x10000)
+
+    if tok_up && tok_pct >= 150 && !cost_up && cost_pct >= 50 {
+        return (
+            "More work, lower cost",
+            "Tokens are up ${fmt_pct_x10(tok_pct)} vs ${scope}, while API value dropped ${fmt_pct_x10(cost_pct)} thanks to ${fmt_pct_x10(cur.cache_hit_x10)} cache reuse.${top_m}"
+        )
+    }
+    if cost_up && cost_pct >= 150 {
+        return (
+            "Heavier pace this week",
+            "API value is up ${fmt_pct_x10(cost_pct)} vs ${scope} (${fmt_commas(cur.tasks)} tasks, ${fmt_pct_x10(cur.cache_hit_x10)} cache hit).${top_m}"
+        )
+    }
+    if !cost_up && cost_pct >= 150 {
+        return (
+            "Lighter week so far",
+            "API value is down ${fmt_pct_x10(cost_pct)} vs ${scope} (${fmt_commas(cur.tasks)} tasks).${top_m}"
+        )
+    }
+    (
+        "Steady rhythm this week",
+        "Right in line with ${scope} (${fmt_commas(cur.tasks)} tasks, ${fmt_pct_x10(cur.cache_hit_x10)} cache hit).${top_m}"
+    )
+}
+
+fn date_weekday_mon0(day: str) -> u64 {
+    if (try std.time.parse_date(day)).ok() is .Some(dd) {
+        match std.time.weekday(dd) {
+            .Mon => 0,
+            .Tue => 1,
+            .Wed => 2,
+            .Thu => 3,
+            .Fri => 4,
+            .Sat => 5,
+            .Sun => 6,
+        }
+    } else { 0 }
+}
+
+// ---------------------------------------------------------------------------
 // Master Insights Builder
 // ---------------------------------------------------------------------------
 
@@ -1164,6 +1468,22 @@ pub fn build_agy_insights(
             gemini_cap: build_pool_capacity(crows, hrows, "gemini", 0),
             tp_cap: build_pool_capacity(crows, hrows, "3p", 0),
             highlights: [],
+            anchor_weeks: [],
+            anchor_avg_usd_x10000: 0,
+            meter_this_week: empty_period_slice("This week"),
+            meter_prior_matched: empty_period_slice("Prior matched"),
+            meter_prior_full: empty_period_slice("Prior week"),
+            meter_matched_hours: 0,
+            uses_real_meter: false,
+            week_top_models: [],
+            hour_12_calls: Vec.filled<u64>(12, 0),
+            night_share_pct: 0,
+            rhythm_title: "Waiting for activity",
+            rhythm_note: "",
+            heatmap_start_wd: 0,
+            daily_recent_7: [],
+            story_headline: "No activity yet",
+            story_body: "",
         }
     }
 
@@ -1247,6 +1567,66 @@ pub fn build_agy_insights(
     let behavior_rows = build_behavior_changes(calls, p7_start, r7_start, cov_day)
     let peak_bands = build_peak_bands(calls)
     let (tool_cats, total_tool_failures) = build_tool_categories(tools)
+    let (anchor_weeks, anchor_avg_usd) = build_anchor_weeks(drows)
+    let (hour_12_calls, night_share_pct, rhythm_title, rhythm_note) = build_rhythm_pattern(calls)
+
+    // Combined real-meter week slice (follows latest Gemini weekly reset; falls back cleanly to latest anchor week / recent 7d)
+    let gem_resets = Vec.new<u64>()
+    let ri: u64 = 0
+    while ri < hrows.len() {
+        let iso = hrows[ri].gemini_weekly_reset
+        if iso.len() >= 19 {
+            if (try std.time.parse_rfc3339(iso)).ok() is .Some(ts) {
+                let sec = (ts.ns / 1000000000).to_u64()
+                let dup = false
+                let rk: u64 = 0
+                while rk < gem_resets.len() {
+                    let df = if sec > gem_resets[rk] { sec - gem_resets[rk] } else { gem_resets[rk] - sec }
+                    if df < 3600 { dup = true; break }
+                    rk = rk + 1
+                }
+                if !dup { gem_resets.push(sec) }
+            }
+        }
+        ri = ri + 1
+    }
+    gem_resets.sort()
+    let uses_real_meter = false
+    let meter_this_week = recent_7d.clone()
+    let meter_prior_matched = prior_7d.clone()
+    let meter_prior_full = prior_7d.clone()
+    let meter_matched_hours: u64 = 168
+    let week_top_models = build_week_model_shares(calls, 0, 0, false, r7_start, cov_day)
+    if gem_resets.len() > 0 {
+        let week_sec: u64 = 604800
+        let cur_end = gem_resets[gem_resets.len() - 1]
+        let cur_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
+        let cur_obs_end = if now_sec < cur_end { now_sec } else { cur_end }
+        let m_cur = slice_calls_by_epoch(calls, "This meter week", cur_start, cur_obs_end)
+        if m_cur.calls > 0 {
+            let prior_end = if gem_resets.len() >= 2 && gem_resets[gem_resets.len() - 2] <= cur_start + 3600 {
+                gem_resets[gem_resets.len() - 2]
+            } else {
+                cur_start
+            }
+            let prior_start = if prior_end > week_sec { prior_end - week_sec } else { 0 }
+            let elapsed_sec = if cur_obs_end > cur_start { cur_obs_end - cur_start } else { 0 }
+            let matched_sec = if elapsed_sec > week_sec { week_sec } else { elapsed_sec }
+            uses_real_meter = true
+            meter_this_week = m_cur
+            meter_prior_full = slice_calls_by_epoch(calls, "Prior meter week", prior_start, prior_end)
+            meter_prior_matched = slice_calls_by_epoch(calls, "Prior matched", prior_start, prior_start + matched_sec)
+            meter_matched_hours = matched_sec / 3600
+            week_top_models = build_week_model_shares(calls, cur_start, cur_obs_end, true, "", "")
+        }
+    }
+    let (story_headline, story_body) = build_story_summary(
+        meter_this_week,
+        meter_prior_matched,
+        uses_real_meter,
+        meter_matched_hours,
+        week_top_models.view_of(),
+    )
 
     // 28-day heatmap & daily extremes from drows
     let active_days: u64 = 0
@@ -1309,6 +1689,15 @@ pub fn build_agy_insights(
             level: lvl,
         })
         hi = hi + 1
+    }
+
+    let heatmap_start_wd = if heatmap_28d.len() > 0 { date_weekday_mon0(heatmap_28d[0].day) } else { 0 }
+    let daily_recent_7 = Vec.new<DayHeatCell>()
+    let d7_start = if heatmap_28d.len() > 7 { heatmap_28d.len() - 7 } else { 0 }
+    let d7i = d7_start
+    while d7i < heatmap_28d.len() {
+        daily_recent_7.push(heatmap_28d[d7i].clone())
+        d7i = d7i + 1
     }
 
     let hr_labels = ["00–04", "04–08", "08–12", "12–16", "16–20", "20–24"]
@@ -1392,6 +1781,22 @@ pub fn build_agy_insights(
         gemini_cap,
         tp_cap,
         highlights,
+        anchor_weeks,
+        anchor_avg_usd_x10000: anchor_avg_usd,
+        meter_this_week,
+        meter_prior_matched,
+        meter_prior_full,
+        meter_matched_hours,
+        uses_real_meter,
+        week_top_models,
+        hour_12_calls,
+        night_share_pct,
+        rhythm_title,
+        rhythm_note,
+        heatmap_start_wd,
+        daily_recent_7,
+        story_headline,
+        story_body,
     }
 }
 
