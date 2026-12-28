@@ -1,0 +1,68 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Tab 4: Rhythm (24h Wave + 7-Day Pulse + Weekday-Aligned Heatmap)
+// ---------------------------------------------------------------------------
+
+fn render_daily_cards(ins: AgyInsightsBundle) -> str {
+    // 1. 24-Hour Rhythm Wave
+    let h_det = ""
+    let hi: u64 = 0
+    while hi < ins.hour_blocks.len() {
+        let hb = ins.hour_blocks[hi]
+        h_det.push(view_line("${hb.label} IST", "${fmt_commas(hb.calls)} calls · ${fmt_compact_u64(hb.tokens)}"))
+        hi = hi + 1
+    }
+    let c_rhythm = tag_card(view_card(CardArgs {
+        title: ins.rhythm_title.clone(),
+        contents: "${view_lead(ins.rhythm_note)}${svg_rhythm_24h(ins.hour_12_calls.view_of())}${view_details("See 4-hour blocks (IST)", "24h split", h_det)}",
+        badge: "your rhythm",
+        tone: "blue",
+    }), "daily")
+
+    // 2. Habits
+    let c_habits = tag_card(view_card(CardArgs {
+        title: "Habits",
+        contents: "${view_figures3(FigPair { value: fmt_commas(ins.sessions.sessions), label: "Sessions" }, FigPair { value: fmt_minutes(ins.sessions.median_session_min), label: "Typical session" }, FigPair { value: fmt_minutes(ins.sessions.median_break_min), label: "Typical break" })}${view_line("Calls per session", "${ins.sessions.calls_per_session_x10 / 10}.${ins.sessions.calls_per_session_x10 % 10}")}${view_line("Longest session", fmt_minutes(ins.sessions.longest_session_min))}${view_line("Current streak", "${ins.sessions.current_streak} days")}${view_line("Mixed-model tasks", fmt_pct_x10(ins.sessions.mixed_task_pct_x10))}${view_note("Effort mix: High ${fmt_pct_x10(ins.sessions.effort_high_x10)} · Medium ${fmt_pct_x10(ins.sessions.effort_medium_x10)} · Low ${fmt_pct_x10(ins.sessions.effort_low_x10)} · XHigh ${fmt_pct_x10(ins.sessions.effort_xhigh_x10)}")}",
+        badge: "how you work",
+        tone: "blue",
+    }), "daily")
+
+    // 2. 28-Day Calendar Heatmap (aligned to Mon..Sun + color legend + all-time weekday/weekend note)
+    let heat = "<div class=\"heat-wd\"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class=\"heat-grid\">"
+    let pad: u64 = 0
+    while pad < ins.heatmap_start_wd {
+        heat.push("<div class=\"hcell hpad\"></div>")
+        pad = pad + 1
+    }
+    let i: u64 = 0
+    while i < ins.heatmap_28d.len() {
+        let c = ins.heatmap_28d[i]
+        let dd = if c.day.len() == 10 { strip_leading_zero(c.day[8..10].clone()) } else { "·" }
+        let cls = if c.level == 0 { "hcell" } else { "hcell h${c.level}" }
+        let desc = html_escape("${day_label(c.day)}: ${fmt_compact_u64(c.tokens)} tokens, ${fmt_money_ui(c.cost_x10000)}")
+        heat.push("<div class=\"${cls}\" title=\"${desc}\" aria-label=\"${desc}\">${dd}</div>")
+        i = i + 1
+    }
+    heat.push("</div>")
+    heat.push("<div class=\"heat-leg\"><span>Less</span><i class=\"hsq\" style=\"background:var(--track)\"></i><i class=\"hsq h1\"></i><i class=\"hsq h2\"></i><i class=\"hsq h3\"></i><i class=\"hsq h4\"></i><span>More</span></div>")
+    let wd_note = if ins.weekend_avg_usd_x10000 > ins.weekday_avg_usd_x10000 {
+        "All-time pace: weekends average ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day on weekdays."
+    } else {
+        "All-time pace: weekdays average ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day on weekends."
+    }
+    let heat_note = if ins.heatmap_28d.len() > 0 {
+        let first = ins.heatmap_28d[0].day.clone()
+        let last = ins.heatmap_28d[ins.heatmap_28d.len() - 1].day.clone()
+        view_note("Showing ${day_label(first)} – ${day_label(last)}.")
+    } else { "" }
+
+    let c_heat = tag_card(view_card(CardArgs {
+        title: "28-Day Activity Calendar",
+        contents: "${heat_note}${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active (all time)" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak (all time)" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day (all time)" })}${view_note(wd_note)}",
+        badge: "Mon – Sun",
+        tone: "green",
+    }), "daily")
+
+    "${c_rhythm}${c_habits}${c_heat}"
+}

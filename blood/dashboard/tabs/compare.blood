@@ -1,0 +1,86 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Tab 3: Models (2D Speed-vs-Cost Bubble Map + 3 Personality Cards)
+// ---------------------------------------------------------------------------
+
+fn model_role_badge(rank: u64, m: ModelStat) -> str {
+    if rank == 0 { return "Main Workhorse" }
+    if m.capacity_label == "Practically unlimited" { return "Light Cruiser" }
+    if m.ttft_p50_ms > 0 && m.ttft_p50_ms <= 4500 { return "Fast & Light" }
+    if m.avg_thinking_call >= 450 { return "Deep Thinker" }
+    "Everyday Pick"
+}
+
+fn render_compare_cards(ins: AgyInsightsBundle) -> str {
+    if ins.top_base_models.len() == 0 {
+        return tag_card(view_card(CardArgs {
+            title: "Models at a Glance",
+            contents: view_note("No per-model data available yet."),
+            badge: "empty",
+            tone: "amber",
+        }), "compare")
+    }
+    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
+    let map_svg = svg_model_bubble_map(ins.top_base_models.view_of())
+    let c_map = if map_svg.len() > 0 {
+        tag_card(view_card(CardArgs {
+            title: "Speed vs. Cost Map",
+            contents: "${view_lead("Bigger bubbles = models you use most. Top-right is fastest and cheapest per task.")}${map_svg}",
+            badge: "visual map",
+            tone: "blue",
+        }), "compare")
+    } else { "" }
+
+    // Top 3 Model Personality Cards (3 big stats + Details & Efforts expander)
+    let lim = if ins.top_base_models.len() < 3 { ins.top_base_models.len() } else { 3 }
+    let colors = ["#ff743d", "#8759dc", "#0d9488"]
+    let roles_html = ""
+    let i: u64 = 0
+    while i < lim {
+        let m = ins.top_base_models[i]
+        let share = fmt_pct_x10(pct_x10_ratio(m.calls, total_calls))
+        let ref_ct = if m.median_cost_task_x10000 > 0 { m.median_cost_task_x10000 } else { m.mean_cost_task_x10000 }
+        let role = model_role_badge(i, m)
+
+        // Effort variants inside expander
+        let eff_html = ""
+        let vi: u64 = 0
+        while vi < ins.all_variant_models.len() {
+            let mv = ins.all_variant_models[vi]
+            if mv.base_model == m.name {
+                eff_html.push("<div class=\"sub-row\">${view_line("${mv.effort} (${fmt_commas(mv.calls)} ${plural_word(mv.calls, "call", "calls")})", "${fmt_money_ui(mv.cost_x10000)} · ${fmt_pct_x10(mv.cache_hit_x10)} cache")}</div>")
+            }
+            vi = vi + 1
+        }
+        let det = "${view_line("Calls & share", "${fmt_commas(m.calls)} (${share})")}${view_line("Total API value", "${fmt_money_ui(m.cost_x10000)} (${fmt_commas(m.tasks)} tasks)")}${view_line("Cache hit & saved", "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_money_ui(m.cache_saved_x10000)}")}${view_line("Thinking per call", "${fmt_commas(m.avg_thinking_call)} (${fmt_pct_x10(m.thinking_share_x10)} of reply)")}${view_line("Typing speed", fmt_tps_x10(m.tok_per_sec_x10))}${view_line("Headroom verdict", m.capacity_label)}${eff_html}"
+
+        roles_html.push("<div class=\"role-card\"><div class=\"role-top\"><div class=\"role-name\"><span class=\"dot\" style=\"background:${colors[i]}\"></span>${html_escape(m.name)}</div><span class=\"pill\">${html_escape(role)}</span></div><div class=\"role-stats\"><div class=\"rstat\"><b>${html_escape(fmt_money_ui(ref_ct))}</b><span>per task</span></div><div class=\"rstat\"><b>${html_escape(fmt_ms_human(m.ttft_p50_ms))}</b><span>first word</span></div><div class=\"rstat\"><b>~${html_escape(fmt_commas(m.est_tasks_per_wk))}</b><span>tasks/wk fit</span></div></div>${view_details("Stats & reasoning efforts", share, det)}</div>")
+        i = i + 1
+    }
+    let c_top = tag_card(view_card(CardArgs {
+        title: "Your Top ${lim} Models",
+        contents: "${roles_html}${view_note("Ranked by how often you use them. Single-model tasks only (${ins.mixed_tasks} mixed tasks kept separate).")}",
+        badge: "by usage",
+        tone: "green",
+    }), "compare")
+
+    // All observed variants tucked cleanly inside a single expandable card
+    let all_html = ""
+    let ai: u64 = 0
+    while ai < ins.all_variant_models.len() {
+        let mv = ins.all_variant_models[ai]
+        let ref_c = if mv.median_cost_task_x10000 > 0 { mv.median_cost_task_x10000 } else { mv.mean_cost_task_x10000 }
+        let inner = "${view_line("Pool & dates", "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}")}${view_line("Tokens & tasks", "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)} ${plural_word(mv.tasks, "task", "tasks")}")}${view_line("Typical cost / task", fmt_money_ui(ref_c))}${view_line("Cache & thinking", "${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think/call")}${view_line("Wait & speed", "${fmt_ms_human(mv.ttft_p50_ms)} wait · ${fmt_tps_x10(mv.tok_per_sec_x10)}")}"
+        all_html.push(view_details(mv.name, "${fmt_commas(mv.calls)} · ${fmt_money_ui(mv.cost_x10000)}", inner))
+        ai = ai + 1
+    }
+    let c_all = tag_card(view_card(CardArgs {
+        title: "Every Model & Effort",
+        contents: view_details("Browse all ${ins.all_variant_models.len()} observed variants", "Expand", all_html),
+        badge: "${ins.all_variant_models.len()} total",
+        tone: "amber",
+    }), "compare")
+
+    "${c_map}${c_top}${c_all}"
+}

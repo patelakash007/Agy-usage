@@ -1,0 +1,81 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Metadata-only local transcript count + small system helpers
+// ---------------------------------------------------------------------------
+
+@derive(Copy)
+struct ScanResult {
+    ok: bool
+    pb_count: u64
+    db_count: u64
+}
+
+fn scan_transcripts() -> ScanResult needs { std.sys.Env, std.sys.Fs } {
+    let home: str = (try std.os.env("HOME")).ok() ?? ""
+    if home == "" {
+        return ScanResult { ok: false, pb_count: 0, db_count: 0 }
+    }
+    let dir = "${home}/.gemini/antigravity-cli/conversations"
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    match entries_opt {
+        .Some(entries) => {
+            let db_count: u64 = 0
+            let pb_count: u64 = 0
+            let i: u64 = 0
+            while i < entries.len() {
+                let name = entries[i].name
+                if name.ends_with(".db") { db_count = db_count + 1 }
+                else if name.ends_with(".pb") { pb_count = pb_count + 1 }
+                i = i + 1
+            }
+            ScanResult { ok: true, pb_count, db_count }
+        }
+        .None => ScanResult { ok: false, pb_count: 0, db_count: 0 },
+    }
+}
+
+fn current_timestamp_local() -> str needs { std.sys.Env, std.sys.Process } {
+    let env_now: str = (try std.os.env("AGY_NOW")).ok() ?? ""
+    if env_now.trim().len() > 0 {
+        return env_now.trim()
+    }
+    let argv: Vec<str> = ["date", "+%Y-%m-%d %H:%M:%S"]
+    let command = std.sys.argv_command(argv)
+    command.stdout = .Capture
+    command.stderr = .Null
+    command.timeout_ns = 5000000000
+    let out: Option<std.sys.Output> = try std.sys.Process.run_status(command)
+    match out {
+        .Some(res) => {
+            if exit_code_u64(res.status) == 0 && res.stdout.trim().len() > 0 {
+                res.stdout.trim()
+            } else {
+                "unknown"
+            }
+        }
+        .None => "unknown",
+    }
+}
+
+fn fail_with(msg: str) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes(msg)?
+    std.sys.Process.exit(1)
+}
+
+struct FileSpec {
+    path: str
+    label: str
+}
+
+fn read_required_file(spec: FileSpec) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let opt: Option<Vec<u8>> = try std.sys.Fs.read(spec.path)
+    match opt {
+        .Some(data) => data,
+        .None => {
+            std.sys.Stdio.write_err_bytes("Missing ${spec.label} at ${spec.path}.\n")?
+            std.sys.Process.exit(1)
+            std.Vec.new<u8>()
+        }
+    }
+}

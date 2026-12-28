@@ -9,19 +9,34 @@ Read this first before making any change to `Agy-usage`.
 
 ## Architecture (`v1.0.0`, Native Blood)
 - **`agy-publish`** — the only user-facing command (symlinked to `~/.local/bin/agy-publish`). Runs `blood/agy_usage <root> <stage_dir>`, atomically moves the 5 allowlisted public files (`index.html`, `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`), commits on `main`, and pushes to GitHub Pages.
-- **`blood/`** — 7 focused modules + `package.blood`:
-  1. `csv.blood` (`.Early`) — single RFC-4180 CSV scanner, typed table parsers (`parse_daily_table`, `parse_history_table`, `parse_cap_table`), exact integer/USD parsers, UTF-8 & display formatters.
-  2. `privacy.blood` (`.Early`) — explicit per-file CSV column allowlists (`42 / 15 / 8`), zero-clone single-pass matcher for all 16 blocked payment terms, and fail-closed `sanitize_public_*_strict` helpers.
-  3. `scanner.blood` (`.Early`) — read-only metadata scanner over `~/.gemini/antigravity-cli/conversations/*.db` via `sqlite3 :memory:`, pure Native Blood protobuf decoder for `steps.metadata` (`step_type` 14, 15, 23, 132), verified model-enum catalog, and exact integer micro-USD pricing. Never reads prompts, replies, tool arguments, or exports raw IDs.
-  4. `analyze.blood` (`.Early`) — exact integer summaries over parsed CSV tables (`HistorySummary`, `DailySummary`, `CapSummary`, `DailyInsights`, `PeriodBridge`, `ResetSummary`, `ChartWindows`, `validate_plans_csv`).
-  5. `insights.blood` (`.Early`) — deep analytics over scanned calls + CSV history: `daily_history.csv` merge, unbiased per-model & effort stats, single-model task costs, meter-aligned weekly comparisons, workload-adjusted behavior change detection, IST on-peak vs. off-peak latency/speed, 28-day heatmap, tool reliability, and practical subscription capacity.
-  6. `dashboard.blood` — zero-JS **Daybreak Insights** visual mobile HTML renderer (`render_insights_dashboard`) with 5 bottom nav tabs (`Overview`, `Pace`, `Models`, `Rhythm`, `Signals`, plus `All` and light/dark toggle), inline SVG charts (weekly journey from Day 1, cache before/after, model mix donut, pace gauge, 2D speed-vs-cost map, 24h rhythm wave, 7-day pulse, Mon–Sun heatmap), plain-English takeaways, and raw tables tucked inside `<details>` expanders. No current remaining-quota balance is shown.
-  7. `main.blood` — scans local DBs, probes live `agy usage --json` (graceful offline fallback), updates `daily_history.csv` + deduplicated `history.csv` + `FINDINGS.md` quick status, renders `index.html`, and writes strictly sanitized files to `<stage_dir>`.
+- **`blood/`** — 10 folders + `package.blood`:
+  1. `core/` (`.Early`) — shared formatters (`format.blood`), exact integer math (`math.blood`), and local time/day helpers (`time.blood`).
+  2. `csv/` (`.Early`) — `reader.blood` (single RFC-4180 CSV scanner, exact integer/USD parsers) and `tables.blood` (typed table parsers).
+  3. `privacy/` (`.Early`) — `blocked_terms.blood` (16 blocked payment terms), `allowlist.blood` (42 / 15 / 8 column allowlists), `sanitize_csv.blood`, and `sanitize_findings.blood` (fail-closed sanitizers).
+  4. `scan/` (`.Early`) — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, and `models.blood` (read-only Agy DB metadata scanner, protobuf decoder, verified model catalog, exact micro-USD pricing).
+  5. `live/` (`.Early`) — `probe.blood` (`agy usage --json` probe), `json.blood` (hand-written JSON helpers), and `quota.blood` (`LiveQuota` / `QuotaSnapshot`).
+  6. `analyze/` (`.Early`) — `types.blood`, `summaries.blood`, `trends.blood`, and `chart_windows.blood` (exact integer summaries over parsed CSV tables).
+  7. `insights/` (`.Early`) — `types.blood`, `slices.blood`, `models.blood`, `meter.blood`, `behavior.blood`, `rhythm.blood`, `capacity.blood`, `tools.blood`, `weeks.blood`, `tasks.blood`, `coverage.blood`, and `bundle.blood` (deep analytics over scanned calls + CSV history).
+  8. `store/` (`.Early`) — `daily.blood`, `history.blood`, `findings.blood`, and `plans.blood` (CSV merge, dedup history, FINDINGS quick status, plans validation).
+  9. `dashboard/` — `html.blood` (shared view helpers), `shell.blood` (CSS + shell), `page.blood` (entry renderer), `charts/` (`bubble_map.blood`, `trends.blood`, `shapes.blood`), and `tabs/` (`overview.blood`, `pace.blood`, `compare.blood`, `daily.blood`, `signals.blood`). Zero-JS **Daybreak Insights** mobile HTML with 5 bottom nav tabs (`Overview`, `Pace`, `Models`, `Rhythm`, `Signals`, plus light/dark toggle), inline SVG charts, plain-English takeaways, and raw tables inside `<details>`. No current remaining-quota balance is shown.
+  10. `app/` — `io.blood` (scan/IO helpers) and `main.blood` (the single entry point: scan local DBs, probe live quota, update CSVs + FINDINGS, render `index.html`, write sanitized files to `<stage_dir>`).
 - **Intentionally excluded:** no offline `report.html`, no `blood/wasm/`, no JavaScript, no remaining-quota balance UI, no extra CLI subcommands or flags.
+
+### Where to edit
+| You want to… | Edit |
+|---|---|
+| Add a new Agy model or price | `blood/scan/models.blood` |
+| Change how a number, dollar amount or percentage looks | `blood/core/format.blood` |
+| Fix a time-of-day, IST or week-boundary bug | `blood/core/time.blood` |
+| Change one dashboard tab | `blood/dashboard/tabs/<tab>.blood` |
+| Change a chart | `blood/dashboard/charts/` |
+| Change colours or light/dark mode | `blood/dashboard/shell.blood` |
+| Change what may be published | `blood/privacy/` only |
+| Change task / session / coverage insights | `blood/insights/tasks.blood`, `blood/insights/coverage.blood` |
 
 ## Rules (Non-Negotiable)
 - **Exact fixed-point integer math** (USD scaled by `10000` / micro-USD `1000000`, cache hit % scaled by `10`), half-up rounding — no floats.
-- **Single CSV reader:** add new columns or parsing fixes in `blood/csv.blood`; do not duplicate CSV loops.
+- **Single CSV reader:** add new columns or parsing fixes in `blood/csv/reader.blood`; do not duplicate CSV loops.
 - **Ownership & lint:** mark small value-only structs `@derive(Copy)` (≤ 64 bytes); keep `blood lint` at **`ok: 0 lint findings`**.
 - **Privacy & safety:** never read or publish prompts, replies, tool arguments, raw IDs, payment amounts (`plans.csv`), or `FINDINGS.md` content below `<!-- end quick status -->`. Never commit `blood/agy_usage` or gitignored personal files.
 - **Keep `index.html` zero-JS**, mobile-friendly (`360px`–`390px`, light & dark mode), and free of current remaining-quota displays.
@@ -39,4 +54,5 @@ blood build --release --target android-arm64 -o agy_usage
 cd ..
 
 ./scripts/check.sh   # must pass all checks
+./scripts/golden.sh "$HOME/.cache/agy-usage/agy_usage.base" "$PWD/blood/agy_usage"   # optional: byte-identical check
 ```

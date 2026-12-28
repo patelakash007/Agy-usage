@@ -1,0 +1,157 @@
+namespace agy_usage
+
+pub fn summarize_history_rows(rows: Vec<HistoryRow>) -> HistorySummary {
+    let days = std.Set.new<u64>()
+    let tok_vals = std.Vec.new<u64>()
+    let usd_vals = std.Vec.new<u64>()
+    let tok_max: u64 = 0
+    let usd_max: u64 = 0
+    let latest_calls: u64 = 0
+    let latest_life_tokens: u64 = 0
+    let latest_life_usd: u64 = 0
+    let latest_5h_tokens: u64 = 0
+    let latest_5h_usd: u64 = 0
+
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        days.insert(day_key_str(r.timestamp_local))
+        if r.has_last_5h_tokens {
+            tok_vals.push(r.last_5h_tokens)
+            if r.last_5h_tokens > tok_max { tok_max = r.last_5h_tokens }
+            latest_5h_tokens = r.last_5h_tokens
+        }
+        if r.has_last_5h_usd {
+            usd_vals.push(r.last_5h_usd_x10000)
+            if r.last_5h_usd_x10000 > usd_max { usd_max = r.last_5h_usd_x10000 }
+            latest_5h_usd = r.last_5h_usd_x10000
+        }
+        latest_calls = r.lifetime_calls
+        latest_life_tokens = r.lifetime_total_tokens
+        latest_life_usd = r.lifetime_api_usd_x10000
+        i = i + 1
+    }
+
+    HistorySummary {
+        rows: rows.len(),
+        days: days.len(),
+        tok_max,
+        tok_p50: median_u64(tok_vals),
+        tok_p95: percentile_u64(tok_vals, 95),
+        latest_calls,
+        latest_life_tokens,
+        latest_life_usd_x10000: latest_life_usd,
+        latest_5h_tokens,
+        latest_5h_usd_x10000: latest_5h_usd,
+        usd_5h_p50_x10000: median_u64(usd_vals),
+        usd_5h_p95_x10000: percentile_u64(usd_vals, 95),
+        usd_5h_peak_x10000: usd_max,
+    }
+}
+
+pub fn summarize_daily_rows(rows: Vec<DailyRow>) -> DailySummary {
+    let calls_sum: u64 = 0
+    let total_tokens: u64 = 0
+    let cost_sum: u64 = 0
+    let gem_sum: u64 = 0
+    let tp_sum: u64 = 0
+    let saved_sum: u64 = 0
+
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        calls_sum = calls_sum + r.calls
+        total_tokens = total_tokens + r.total_tokens
+        cost_sum = cost_sum + r.cost_x10000
+        gem_sum = gem_sum + r.gemini_cost_x10000
+        tp_sum = tp_sum + r.third_party_cost_x10000
+        saved_sum = saved_sum + r.cache_saved_x10000
+        i = i + 1
+    }
+
+    DailySummary {
+        days: rows.len(),
+        calls_sum,
+        total_tokens,
+        cost_x10000: cost_sum,
+        gemini_cost_x10000: gem_sum,
+        third_party_cost_x10000: tp_sum,
+        cache_saved_x10000: saved_sum,
+    }
+}
+
+pub fn summarize_daily_tokens(rows: [DailyRow]) -> DailyTokens {
+    let fi: u64 = 0
+    let cr: u64 = 0
+    let ot: u64 = 0
+    let th: u64 = 0
+    let vi: u64 = 0
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        fi = fi + r.fresh_in
+        cr = cr + r.cache_read
+        let out_v = if r.out > 0 { r.out }
+            else if r.total_tokens >= r.fresh_in + r.cache_read { r.total_tokens - r.fresh_in - r.cache_read }
+            else { 0 }
+        ot = ot + out_v
+        th = th + r.thinking
+        vi = vi + (if r.visible > 0 { r.visible } else if out_v >= r.thinking { out_v - r.thinking } else { 0 })
+        i = i + 1
+    }
+    DailyTokens { fresh_in: fi, cache_read: cr, out: ot, thinking: th, visible: vi }
+}
+
+pub fn summarize_cap_rows(rows: Vec<CapRow>) -> CapSummary {
+    let gem_w: u64 = 0
+    let tp_w: u64 = 0
+    let gem_s: u64 = 0
+    let tp_s: u64 = 0
+
+    let i: u64 = 0
+    while i < rows.len() {
+        let r = rows[i]
+        if r.pool == "gemini" {
+            gem_w = gem_w + 1
+            gem_s = gem_s + r.spend_usd_x10000
+        } else if r.pool == "3p" {
+            tp_w = tp_w + 1
+            tp_s = tp_s + r.spend_usd_x10000
+        }
+        i = i + 1
+    }
+
+    CapSummary {
+        windows: rows.len(),
+        gemini_windows: gem_w,
+        third_party_windows: tp_w,
+        gemini_spend_x10000: gem_s,
+        third_party_spend_x10000: tp_s,
+    }
+}
+
+test "analyze module summarizes daily, bridge, insights, and windows" {
+    let hdr = "day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n"
+    let r1 = "2026-12-01,1,r1,10,100,900,0,0,0,1000,90,1.00,0.80,0.20,2.00\n"
+    let r2 = "2026-12-08,1,r1,20,100,900,0,0,0,1000,90,2.00,1.60,0.40,4.00\n"
+    let raw = std.bytes.of_str("${hdr}${r1}${r1}${r1}${r1}${r1}${r1}${r1}${r2}${r2}${r2}${r2}${r2}${r2}${r2}")
+    let rows = parse_daily_table(raw.view_of())
+    let ds = summarize_daily_rows(rows)
+    assert ds.days == 14
+    assert ds.calls_sum == 210
+    assert ds.cost_x10000 == 210000
+    let ins = compute_daily_insights_from_rows(rows)
+    assert ins.overall_cache_hit_x10 == 900
+    assert ins.gemini_share_pct == 80
+    assert ins.third_party_share_pct == 20
+    let b = compute_weekly_bridge_from_rows(rows)
+    assert b.prior_days == 7
+    assert b.recent_days == 7
+    assert b.prior_cost_x10000 == 70000
+    assert b.recent_cost_x10000 == 140000
+    assert !b.delta_cost_neg
+    let w = compute_chart_windows(rows)
+    assert w.total_7d_x10000 == 140000
+    assert w.total_14d_x10000 == 210000
+    assert w.range_label == "Dec 1–8"
+}

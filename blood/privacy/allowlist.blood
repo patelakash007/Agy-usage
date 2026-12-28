@@ -1,0 +1,149 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Explicit per-file public CSV column allowlists (canonical order)
+// ---------------------------------------------------------------------------
+
+// 42 public columns matching examples/history.csv:L1
+fn history_allowlist() -> Vec<str> {
+    let cols = std.Vec.new<str>()
+    cols.push("timestamp_local")
+    cols.push("cli_version")
+    cols.push("gemini_5h_rem")
+    cols.push("gemini_weekly_rem")
+    cols.push("gemini_5h_reset")
+    cols.push("gemini_weekly_reset")
+    cols.push("3p_5h_rem")
+    cols.push("3p_weekly_rem")
+    cols.push("3p_5h_reset")
+    cols.push("3p_weekly_reset")
+    cols.push("lifetime_calls")
+    cols.push("lifetime_total_tokens")
+    cols.push("lifetime_fresh_in")
+    cols.push("lifetime_cache_read")
+    cols.push("lifetime_cache_hit_pct")
+    cols.push("lifetime_output")
+    cols.push("lifetime_thinking")
+    cols.push("lifetime_thinking_pct")
+    cols.push("lifetime_api_usd")
+    cols.push("lifetime_gemini_usd")
+    cols.push("lifetime_3p_usd")
+    cols.push("last_5h_tokens")
+    cols.push("last_5h_usd")
+    cols.push("last_7d_tokens")
+    cols.push("last_7d_usd")
+    cols.push("last_7d_cache_hit_pct")
+    cols.push("last_30d_tokens")
+    cols.push("last_30d_usd")
+    cols.push("gemini_models")
+    cols.push("3p_models")
+    cols.push("rate_id")
+    cols.push("quality")
+    cols.push("source")
+    cols.push("alerts")
+    cols.push("model_ids")
+    cols.push("gemini_cache_usd")
+    cols.push("3p_cache_usd")
+    cols.push("gemini_discount_usd")
+    cols.push("3p_discount_usd")
+    cols.push("lifetime_unpriced")
+    cols.push("lifetime_gemini_unpriced")
+    cols.push("lifetime_3p_unpriced")
+    cols
+}
+
+// 15 public columns matching examples/daily_history.csv:L1
+fn daily_allowlist() -> Vec<str> {
+    let cols = std.Vec.new<str>()
+    cols.push("day")
+    cols.push("recorded")
+    cols.push("rate_id")
+    cols.push("calls")
+    cols.push("fresh_in")
+    cols.push("cache_read")
+    cols.push("out")
+    cols.push("thinking")
+    cols.push("visible")
+    cols.push("total")
+    cols.push("cache_hit_pct")
+    cols.push("cost")
+    cols.push("gemini_cost")
+    cols.push("3p_cost")
+    cols.push("cache_saved")
+    cols
+}
+
+// 8 public columns matching examples/cap_history.csv:L1
+fn cap_allowlist() -> Vec<str> {
+    let cols = std.Vec.new<str>()
+    cols.push("start")
+    cols.push("end")
+    cols.push("pool")
+    cols.push("rate_id")
+    cols.push("spend_usd")
+    cols.push("ratio")
+    cols.push("cap_5h")
+    cols.push("cap_weekly")
+    cols
+}
+
+fn allowlist_for_kind(kind: str) -> Vec<str> {
+    if kind == "history" || kind == "history.csv" {
+        history_allowlist()
+    } else if kind == "daily" || kind == "daily_history" || kind == "daily_history.csv" {
+        daily_allowlist()
+    } else if kind == "caps" || kind == "cap" || kind == "cap_history" || kind == "cap_history.csv" {
+        cap_allowlist()
+    } else {
+        std.Vec.new<str>()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Quote-aware, trailing-newline-safe CSV header & row projection helpers
+// ---------------------------------------------------------------------------
+
+fn trim_header_start(s: str, start: u64, end: u64) -> u64 {
+    let p = start
+    while p < end && (s.byte(p) == 32 || s.byte(p) == 9 || s.byte(p) == 13 || s.byte(p) == 34) {
+        p = p + 1
+    }
+    p
+}
+
+fn trim_header_end(s: str, start: u64, end: u64) -> u64 {
+    let e = end
+    while e > start && (s.byte(e - 1) == 32 || s.byte(e - 1) == 9 || s.byte(e - 1) == 13 || s.byte(e - 1) == 34) {
+        e = e - 1
+    }
+    e
+}
+
+fn span_eq_str(s: str, start: u64, end: u64, lit: str) -> bool {
+    let llen = lit.len()
+    if end - start != llen {
+        return false
+    }
+    let k: u64 = 0
+    while k < llen {
+        if s.byte(start + k) != lit.byte(k) {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
+fn find_header_col(text: str, starts: Vec<u64>, ends: Vec<u64>, name: str) -> u64 {
+    let count = starts.len()
+    let i: u64 = 0
+    while i < count {
+        let s0 = trim_header_start(text, starts[i], ends[i])
+        let e0 = trim_header_end(text, s0, ends[i])
+        if span_eq_str(text, s0, e0, name) {
+            return i
+        }
+        i = i + 1
+    }
+    std.u64.MAX
+}

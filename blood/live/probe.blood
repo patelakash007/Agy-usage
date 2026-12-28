@@ -1,0 +1,88 @@
+namespace agy_usage
+
+// Behind-the-scenes engine for `agy-publish`.
+// Does live quota check, transcript count, exact math, privacy filtering,
+// full mobile HTML dashboard generation, and safe public export into <stage_dir>.
+
+// ---------------------------------------------------------------------------
+// Live `agy usage --json` probe + minimal JSON parser
+// ---------------------------------------------------------------------------
+
+struct LiveUsageResult {
+    ok: bool
+    stdout: str
+    error: str
+}
+
+fn exit_code_u64(status: std.sys.Exit) -> u64 {
+    match status {
+        .Code { code } => code.to_u64(),
+        .Signal { number } => 128 + number.to_u64(),
+        .Unknown => 1,
+    }
+}
+
+fn run_live_usage() -> LiveUsageResult needs { std.sys.Process } {
+    let argv: Vec<str> = ["agy", "usage", "--json"]
+    let command = std.sys.argv_command(argv)
+    command.stdout = .Capture
+    command.stderr = .Null
+    command.timeout_ns = 30000000000
+    let out: Option<std.sys.Output> = try std.sys.Process.run_status(command)
+    match out {
+        .Some(res) => {
+            let code = exit_code_u64(res.status)
+            if code != 0 {
+                LiveUsageResult {
+                    ok: false,
+                    stdout: "",
+                    error: "agy usage failed (exit code ${code})",
+                }
+            } else if res.stdout.trim().len() == 0 {
+                LiveUsageResult {
+                    ok: false,
+                    stdout: "",
+                    error: "agy usage returned empty output",
+                }
+            } else {
+                LiveUsageResult {
+                    ok: true,
+                    stdout: res.stdout.clone(),
+                    error: "",
+                }
+            }
+        }
+        .None => LiveUsageResult {
+            ok: false,
+            stdout: "",
+            error: "agy CLI not found",
+        },
+    }
+}
+
+fn probe_agy_version() -> str needs { std.sys.Process } {
+    let argv: Vec<str> = ["agy", "--version"]
+    let command = std.sys.argv_command(argv)
+    command.stdout = .Capture
+    command.stderr = .Null
+    command.timeout_ns = 5000000000
+    let out: Option<std.sys.Output> = try std.sys.Process.run_status(command)
+    match out {
+        .Some(res) => {
+            if exit_code_u64(res.status) != 0 {
+                return "unknown"
+            }
+            let lines = res.stdout.split("\n")
+            let i = lines.len()
+            while i > 0 {
+                i = i - 1
+                let ln = lines[i].trim()
+                if ln.len() > 0 && ln.byte(0) >= 48 && ln.byte(0) <= 57 {
+                    return ln
+                }
+            }
+            "unknown"
+        }
+        .None => "unknown",
+    }
+}

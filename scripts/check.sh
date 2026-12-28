@@ -167,7 +167,7 @@ check_forbidden_files() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Privacy scan on public files (16 blocked payment terms from blood/privacy.blood)
+# 3. Privacy scan on public files (16 blocked payment terms from blood/privacy/)
 # ---------------------------------------------------------------------------
 check_privacy_terms() {
   priv_ok=1

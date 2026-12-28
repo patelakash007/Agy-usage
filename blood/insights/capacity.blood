@@ -1,0 +1,57 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Pool capacity & tool category aggregation
+// ---------------------------------------------------------------------------
+
+fn build_pool_capacity(crows: [CapRow], hrows: [HistoryRow], pool: str, weekly_demand_x10000: u64) -> PoolCapacity {
+    let caps_5h = Vec.new<u64>()
+    let caps_wk = Vec.new<u64>()
+    let i: u64 = 0
+    while i < crows.len() {
+        if crows[i].pool == pool {
+            if crows[i].cap_5h_x10000 > 0 { caps_5h.push(crows[i].cap_5h_x10000) }
+            if crows[i].cap_weekly_x10000 > 0 { caps_wk.push(crows[i].cap_weekly_x10000) }
+        }
+        i = i + 1
+    }
+    let exhaustions: u64 = 0
+    let j: u64 = 0
+    while j < hrows.len() {
+        let r = hrows[j]
+        if pool == "gemini" && r.has_gemini_weekly_rem && r.gemini_weekly_rem_x10000 <= 100 {
+            exhaustions = exhaustions + 1
+        } else if pool == "3p" && r.has_third_party_weekly_rem && r.third_party_weekly_rem_x10000 <= 100 {
+            exhaustions = exhaustions + 1
+        }
+        j = j + 1
+    }
+    let s_wk = caps_wk.clone()
+    s_wk.sort()
+    let wk_p50 = median_u64(caps_wk)
+    let wk_min = if s_wk.len() > 0 { s_wk[0] } else { 0 }
+    let wk_max = if s_wk.len() > 0 { s_wk[s_wk.len() - 1] } else { 0 }
+    let c5_p50 = median_u64(caps_5h)
+    let demand_pct = if wk_p50 > 0 { (weekly_demand_x10000 * 100 + wk_p50 / 2) / wk_p50 } else { 0 }
+    let verdict = if s_wk.len() < 3 {
+        "Need more cap checks"
+    } else if exhaustions > 0 && demand_pct >= 80 {
+        "Frequently constrained"
+    } else if exhaustions > 0 || demand_pct >= 65 {
+        "Occasionally constrained"
+    } else {
+        "Comfortable at your pace"
+    }
+    PoolCapacity {
+        pool: pool.clone(),
+        intervals: s_wk.len(),
+        cap_5h_p50_x10000: c5_p50,
+        cap_wk_p50_x10000: wk_p50,
+        cap_wk_min_x10000: wk_min,
+        cap_wk_max_x10000: wk_max,
+        weekly_demand_x10000,
+        demand_pct,
+        exhaustions,
+        verdict,
+    }
+}

@@ -1,0 +1,134 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Private plans.csv period validator (NEVER prints or exposes paid_inr)
+// ---------------------------------------------------------------------------
+
+fn is_digit_b(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+fn valid_iso_date(data: [u8], start: u64, end: u64) -> bool {
+    let len = end - start
+    if len < 10 { return false }
+    if len > 10 && ((data[start + 10] != 32 && data[start + 10] != 84) || len < 12 || !is_digit_b(data[start + 11])) {
+        return false
+    }
+    let ok_fmt = is_digit_b(data[start]) && is_digit_b(data[start + 1])
+        && is_digit_b(data[start + 2]) && is_digit_b(data[start + 3])
+        && data[start + 4] == 45
+        && is_digit_b(data[start + 5]) && is_digit_b(data[start + 6])
+        && data[start + 7] == 45
+        && is_digit_b(data[start + 8]) && is_digit_b(data[start + 9])
+    if !ok_fmt { return false }
+    let year = (data[start] - 48).to_u64() * 1000
+        + (data[start + 1] - 48).to_u64() * 100
+        + (data[start + 2] - 48).to_u64() * 10
+        + (data[start + 3] - 48).to_u64()
+    let month = (data[start + 5] - 48).to_u64() * 10 + (data[start + 6] - 48).to_u64()
+    let day = (data[start + 8] - 48).to_u64() * 10 + (data[start + 9] - 48).to_u64()
+    if year < 1 || month < 1 || month > 12 || day < 1 { return false }
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+    let max_day: u64 = if month == 2 {
+        if is_leap { 29 } else { 28 }
+    } else if month == 4 || month == 6 || month == 9 || month == 11 {
+        30
+    } else {
+        31
+    }
+    day <= max_day
+}
+
+fn eq_ci_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
+    let lbs = std.bytes.of_str(lit)
+    let ln = lbs.len()
+    if end - start != ln { return false }
+    let i: u64 = 0
+    while i < ln {
+        let b = data[start + i]
+        let lb = if b >= 65 && b <= 90 { b + 32 } else { b }
+        if lb != lbs[i] { return false }
+        i = i + 1
+    }
+    true
+}
+
+pub fn validate_plans_csv(data: [u8]) -> PlanSummary {
+    let n = data.len()
+    let pos = csv_skip_blank_rows(data, csv_skip_header(data))
+
+    let cycles: u64 = 0
+    let invalid_rows: u64 = 0
+
+    while pos < n {
+        let col: u64 = 0
+        let start_ok = false
+        let end_ok = false
+        let start_day: u64 = 0
+        let end_day: u64 = 0
+        let flag_ok = true
+        let row_done = false
+
+        while !row_done {
+            let f = csv_next_field(data, pos)
+            let s0 = f.start
+            let e0 = f.end
+            while s0 < e0 && (data[s0] == 32 || data[s0] == 9 || data[s0] == 13 || data[s0] == 34) { s0 = s0 + 1 }
+            while e0 > s0 && (data[e0 - 1] == 32 || data[e0 - 1] == 9 || data[e0 - 1] == 13 || data[e0 - 1] == 34) { e0 = e0 - 1 }
+            if e0 > s0 {
+                if col == 0 {
+                    start_ok = valid_iso_date(data, s0, e0)
+                    if start_ok { start_day = day_key_compact(data, s0, e0) }
+                } else if col == 1 {
+                    end_ok = valid_iso_date(data, s0, e0)
+                    if end_ok { end_day = day_key_compact(data, s0, e0) }
+                } else if col == 3 {
+                    if eq_ci_ascii(data, s0, e0, "yes") || eq_ci_ascii(data, s0, e0, "no") {
+                        flag_ok = true
+                    } else {
+                        flag_ok = false
+                    }
+                }
+            }
+            pos = f.next
+            if f.row_end { row_done = true } else { col = col + 1 }
+        }
+
+        if start_ok && end_ok && end_day >= start_day && flag_ok {
+            cycles = cycles + 1
+        } else {
+            invalid_rows = invalid_rows + 1
+        }
+        pos = csv_skip_blank_rows(data, pos)
+    }
+
+    PlanSummary {
+        cycles,
+        valid: invalid_rows == 0,
+        invalid_rows,
+    }
+}
+
+fn format_plans_status(root: str) -> str needs { std.sys.Fs } {
+    let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
+    match pdata_opt {
+        .Some(ptxt) => {
+            let pbytes = std.bytes.of_str(ptxt)
+            let ps = validate_plans_csv(pbytes.view_of())
+            let pstat = if ps.valid { "valid" } else { "invalid" }
+            "${pstat} (${ps.cycles} cycles, amounts private)"
+        }
+        .None => "not set (optional)",
+    }
+}
+
+test "plans validator accepts valid rows and rejects bad dates" {
+    let good = std.bytes.of_str("start,end,paid_inr,transition\n2026-11-01,2026-12-01,1000,no\n2026-12-01,2026-12-31,,yes")
+    let pg = validate_plans_csv(good.view_of())
+    assert pg.valid
+    assert pg.cycles == 2
+    let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-99-99,2026-12-31,100,no")
+    let pb = validate_plans_csv(bad.view_of())
+    assert !pb.valid
+    assert pb.invalid_rows == 2
+}

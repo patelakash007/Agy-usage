@@ -1,0 +1,107 @@
+namespace agy_usage
+
+pub struct AgyModelInfo {
+    pub label: str
+    pub base_model: str
+    pub effort: str
+    pub pool: str
+    pub rate_fresh_x10000: u64
+    pub rate_cache_x10000: u64
+    pub rate_out_x10000: u64
+    pub known_price: bool
+}
+
+// ---------------------------------------------------------------------------
+// Verified model enum table & exact integer micro-USD pricing (no floats)
+// ---------------------------------------------------------------------------
+
+pub fn agy_model_by_enum(eid: u64) -> AgyModelInfo {
+    if eid == 1532 {
+        AgyModelInfo { label: "Gemini 4 Neon (High)", base_model: "Gemini 4 Neon", effort: "High", pool: "gemini", rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000, known_price: true }
+    } else if eid == 1533 {
+        AgyModelInfo { label: "Gemini 4 Neon (Medium)", base_model: "Gemini 4 Neon", effort: "Medium", pool: "gemini", rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000, known_price: true }
+    } else if eid == 1534 {
+        AgyModelInfo { label: "Gemini 4 Neon (Low)", base_model: "Gemini 4 Neon", effort: "Low", pool: "gemini", rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000, known_price: true }
+    } else if eid == 1535 {
+        AgyModelInfo { label: "Gemini 4 Neon (XHigh)", base_model: "Gemini 4 Neon", effort: "XHigh", pool: "gemini", rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000, known_price: true }
+    } else if eid == 1537 {
+        AgyModelInfo { label: "Orchestrator (Neon)", base_model: "Gemini 4 Neon", effort: "Orchestrator", pool: "gemini", rate_fresh_x10000: 30000, rate_cache_x10000: 1500, rate_out_x10000: 150000, known_price: true }
+    } else if eid == 1556 {
+        AgyModelInfo { label: "Gemini Helium (High)", base_model: "Gemini Helium", effort: "High", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1557 {
+        AgyModelInfo { label: "Gemini Helium (Medium)", base_model: "Gemini Helium", effort: "Medium", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1558 {
+        AgyModelInfo { label: "Gemini Helium (Low)", base_model: "Gemini Helium", effort: "Low", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1559 {
+        AgyModelInfo { label: "Gemini Helium (XHigh)", base_model: "Gemini Helium", effort: "XHigh", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1525 || eid == 1530 {
+        AgyModelInfo { label: "Gemini 4 Hydrogen (High)", base_model: "Gemini 4 Hydrogen", effort: "High", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1526 {
+        AgyModelInfo { label: "Gemini 4 Hydrogen (Medium)", base_model: "Gemini 4 Hydrogen", effort: "Medium", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1527 {
+        AgyModelInfo { label: "Gemini 4 Hydrogen (Low)", base_model: "Gemini 4 Hydrogen", effort: "Low", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1531 {
+        AgyModelInfo { label: "Gemini 4 Hydrogen (XHigh)", base_model: "Gemini 4 Hydrogen", effort: "XHigh", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1669 {
+        AgyModelInfo { label: "Gemini 4 Hydrogen (Orchestrator)", base_model: "Gemini 4 Hydrogen", effort: "Orchestrator", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
+    } else if eid == 1427 {
+        AgyModelInfo { label: "Gemini 4 Carbon (High)", base_model: "Gemini 4 Carbon", effort: "High", pool: "gemini", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1437 {
+        AgyModelInfo { label: "Gemini 4 Carbon (Medium)", base_model: "Gemini 4 Carbon", effort: "Medium", pool: "gemini", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1667 {
+        AgyModelInfo { label: "Orchestrator (Carbon)", base_model: "Gemini 4 Carbon", effort: "Orchestrator", pool: "gemini", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1418 {
+        AgyModelInfo { label: "Gemini 4 Argon (Medium)", base_model: "Gemini 4 Argon", effort: "Medium", pool: "gemini", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1681 {
+        AgyModelInfo { label: "Orchestrator (Argon)", base_model: "Gemini 4 Argon", effort: "Orchestrator", pool: "gemini", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1318 {
+        AgyModelInfo { label: "Gemini 3.8 Flash (High)", base_model: "Gemini 3.8 Flash", effort: "High", pool: "gemini", rate_fresh_x10000: 5000, rate_cache_x10000: 500, rate_out_x10000: 30000, known_price: true }
+    } else if eid == 1198 {
+        AgyModelInfo { label: "Gemini 3.5 Flash Lite", base_model: "Gemini 3.5 Flash Lite", effort: "Default", pool: "gemini", rate_fresh_x10000: 1000, rate_cache_x10000: 100, rate_out_x10000: 4000, known_price: true }
+    } else if eid == 1401 {
+        AgyModelInfo { label: "Claude Opus 5.5 (Medium)", base_model: "Claude Opus 5.5", effort: "Medium", pool: "3p", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1402 {
+        AgyModelInfo { label: "Claude Opus 5.5 (High)", base_model: "Claude Opus 5.5", effort: "High", pool: "3p", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
+    } else if eid == 1403 {
+        AgyModelInfo { label: "Claude Sonnet 5.5 (Low)", base_model: "Claude Sonnet 5.5", effort: "Low", pool: "3p", rate_fresh_x10000: 20000, rate_cache_x10000: 1000, rate_out_x10000: 100000, known_price: true }
+    } else if eid == 1404 {
+        AgyModelInfo { label: "Claude Sonnet 5.5 (Medium)", base_model: "Claude Sonnet 5.5", effort: "Medium", pool: "3p", rate_fresh_x10000: 20000, rate_cache_x10000: 1000, rate_out_x10000: 100000, known_price: true }
+    } else if eid == 1405 {
+        AgyModelInfo { label: "Claude Sonnet 5.5 (High)", base_model: "Claude Sonnet 5.5", effort: "High", pool: "3p", rate_fresh_x10000: 20000, rate_cache_x10000: 1000, rate_out_x10000: 100000, known_price: true }
+    } else if eid == 342 {
+        AgyModelInfo { label: "GPT-OSS 120B (Medium)", base_model: "GPT-OSS 120B", effort: "Medium", pool: "3p", rate_fresh_x10000: 1500, rate_cache_x10000: 150, rate_out_x10000: 6000, known_price: true }
+    } else {
+        AgyModelInfo { label: "Unknown Model #${eid}", base_model: "Unknown", effort: "Default", pool: "gemini", rate_fresh_x10000: 0, rate_cache_x10000: 0, rate_out_x10000: 0, known_price: false }
+    }
+}
+
+pub fn token_micro_usd(tokens: u64, rate_x10000_per_m: u64) -> u64 {
+    let rate_micro = rate_x10000_per_m * 100
+    (tokens / 1000000) * rate_micro + ((tokens % 1000000) * rate_micro + 500000) / 1000000
+}
+
+pub fn micro_to_x10000(micro: u64) -> u64 {
+    (micro + 50) / 100
+}
+
+test "agy model enum pricing computes exact micro-USD without floats" {
+    let neon = agy_model_by_enum(1532)
+    assert neon.base_model == "Gemini 4 Neon"
+    assert neon.effort == "High"
+    assert neon.pool == "gemini"
+    assert neon.known_price
+    // 1M fresh @ $3.00 = 3,000,000 micro-USD; 1M cache @ $0.15 = 150,000; 1M out @ $15.00 = 15,000,000
+    assert token_micro_usd(1000000, neon.rate_fresh_x10000) == 3000000
+    assert token_micro_usd(1000000, neon.rate_cache_x10000) == 150000
+    assert token_micro_usd(1000000, neon.rate_out_x10000) == 15000000
+    assert micro_to_x10000(3000000) == 30000
+
+    let helium = agy_model_by_enum(1557)
+    assert helium.base_model == "Gemini Helium"
+    assert helium.effort == "Medium"
+    assert token_micro_usd(1000000, helium.rate_cache_x10000) == 75000
+
+    let opus = agy_model_by_enum(1401)
+    assert opus.pool == "3p"
+    assert !agy_model_by_enum(99999).known_price
+}

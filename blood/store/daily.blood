@@ -1,0 +1,113 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Merge freshly scanned calls into daily_history.csv (never loses older days)
+// ---------------------------------------------------------------------------
+
+struct DayAgg {
+    calls: u64
+    fresh_in: u64
+    cache_read: u64
+    out: u64
+    thinking: u64
+    visible: u64
+    total: u64
+    cost_micro: u64
+    gem_micro: u64
+    tp_micro: u64
+    saved_micro: u64
+}
+
+fn empty_day_agg() -> DayAgg {
+    DayAgg {
+        calls: 0, fresh_in: 0, cache_read: 0, out: 0, thinking: 0, visible: 0,
+        total: 0, cost_micro: 0, gem_micro: 0, tp_micro: 0, saved_micro: 0,
+    }
+}
+
+pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData, stamp: str, today_str: str) -> str {
+    let by_day = Map.new<str, DayAgg>()
+    let i: u64 = 0
+    while i < scan.calls.len() {
+        let c = scan.calls[i]
+        if c.day_local.len() == 10 {
+            let agg = by_day.remove(c.day_local) ?? empty_day_agg()
+            agg.calls = agg.calls + 1
+            agg.fresh_in = agg.fresh_in + c.fresh_in
+            agg.cache_read = agg.cache_read + c.cache_read
+            agg.out = agg.out + c.out
+            agg.thinking = agg.thinking + c.thinking
+            agg.visible = agg.visible + c.visible
+            agg.total = agg.total + c.total
+            agg.cost_micro = agg.cost_micro + c.cost_micro
+            let info = agy_model_by_enum(c.model_eid)
+            if info.pool == "3p" {
+                agg.tp_micro = agg.tp_micro + c.cost_micro
+            } else {
+                agg.gem_micro = agg.gem_micro + c.cost_micro
+            }
+            if c.uncached_micro > c.cost_micro {
+                agg.saved_micro = agg.saved_micro + (c.uncached_micro - c.cost_micro)
+            }
+            by_day.insert(c.day_local.clone(), agg)
+        }
+        i = i + 1
+    }
+
+    let old_map = Map.new<str, DailyRow>()
+    let first_day = today_str.clone()
+    i = 0
+    while i < existing_rows.len() {
+        let r = existing_rows[i]
+        if r.day.len() == 10 {
+            if r.day < first_day { first_day = r.day.clone() }
+            old_map.insert(r.day.clone(), r.clone())
+        }
+        i = i + 1
+    }
+    for k in by_day.keys_view() {
+        if k.len() == 10 && k < first_day { first_day = k.clone() }
+    }
+
+    let out = "day,recorded,rate_id,calls,fresh_in,cache_read,out,thinking,visible,total,cache_hit_pct,cost,gemini_cost,3p_cost,cache_saved\n"
+    let .Some(start_d) = (try std.time.parse_date(first_day)).ok() else { return out }
+    let .Some(end_d) = (try std.time.parse_date(today_str)).ok() else { return out }
+    let start_num = std.time.days_from_civil(start_d)
+    let end_num = std.time.days_from_civil(end_d)
+    let cur = start_num
+    while cur <= end_num {
+        let d_str = std.time.format_date(std.time.civil_from_days(cur))
+        let has_scan = by_day.get_view(d_str) is .Some(_)
+        let has_old = old_map.get_view(d_str) is .Some(_)
+        let use_old = false
+        if has_old && !has_scan {
+            use_old = true
+        } else if has_old && has_scan {
+            if old_map.get_view(d_str) is .Some(ov) && by_day.get_view(d_str) is .Some(sv) {
+                if ov.calls > sv.calls || ov.total_tokens > sv.total {
+                    use_old = true
+                }
+            }
+        }
+        if use_old {
+            if old_map.get_view(d_str) is .Some(ov) {
+                let hit = cache_hit_pct_x10(ov.fresh_in, ov.cache_read)
+                let out_tok = if ov.out > 0 { ov.out }
+                    else if ov.total_tokens >= ov.fresh_in + ov.cache_read { ov.total_tokens - ov.fresh_in - ov.cache_read }
+                    else { 0 }
+                let th_tok = ov.thinking
+                let vis_tok = if ov.visible > 0 { ov.visible }
+                    else if out_tok >= th_tok { out_tok - th_tok }
+                    else { 0 }
+                out.push("${d_str},${stamp},20b71ec4dd3abad5,${ov.calls},${ov.fresh_in},${ov.cache_read},${out_tok},${th_tok},${vis_tok},${ov.total_tokens},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(ov.cost_x10000)},${fmt_x10000_plain(ov.gemini_cost_x10000)},${fmt_x10000_plain(ov.third_party_cost_x10000)},${fmt_x10000_plain(ov.cache_saved_x10000)}\n")
+            }
+        } else if by_day.get_view(d_str) is .Some(sv) {
+            let hit = cache_hit_pct_x10(sv.fresh_in, sv.cache_read)
+            out.push("${d_str},${stamp},20b71ec4dd3abad5,${sv.calls},${sv.fresh_in},${sv.cache_read},${sv.out},${sv.thinking},${sv.visible},${sv.total},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(micro_to_x10000(sv.cost_micro))},${fmt_x10000_plain(micro_to_x10000(sv.gem_micro))},${fmt_x10000_plain(micro_to_x10000(sv.tp_micro))},${fmt_x10000_plain(micro_to_x10000(sv.saved_micro))}\n")
+        } else {
+            out.push("${d_str},${stamp},20b71ec4dd3abad5,0,0,0,0,0,0,0,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000\n")
+        }
+        cur = cur + 1
+    }
+    out
+}

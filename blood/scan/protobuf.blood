@@ -1,0 +1,175 @@
+namespace agy_usage
+
+// Native Blood read-only scanner for Antigravity CLI local conversation DBs.
+// Reads ONLY numeric metadata, timestamps, model enums, and fixed tool categories
+// from ~/.gemini/antigravity-cli/conversations/*.db via read-only sqlite3.
+// Never reads, stores, or exports prompts, replies, tool arguments, or raw IDs.
+
+@derive(Copy)
+pub struct PbVarint {
+    pub val: u64
+    pub next: u64
+    pub ok: bool
+}
+
+// ---------------------------------------------------------------------------
+// Pure Native Blood hex & protobuf wire-format decoder
+// ---------------------------------------------------------------------------
+
+fn hex_nibble(b: u8) -> u64 {
+    if b >= 48 && b <= 57 { (b - 48).to_u64() }
+    else if b >= 65 && b <= 70 { (b - 55).to_u64() }
+    else if b >= 97 && b <= 102 { (b - 87).to_u64() }
+    else { 255 }
+}
+
+pub fn hex_to_bytes(hex: str) -> Vec<u8> {
+    let n = hex.len()
+    let out = Vec.with_capacity<u8>(n / 2)
+    let i: u64 = 0
+    while i + 1 < n {
+        let hi = hex_nibble(hex.byte(i))
+        let lo = hex_nibble(hex.byte(i + 1))
+        if hi == 255 || lo == 255 { return Vec.new<u8>() }
+        out.push((hi * 16 + lo).to_u8())
+        i = i + 2
+    }
+    out
+}
+
+pub fn pb_read_varint(buf: [u8], pos: u64, end: u64) -> PbVarint {
+    let i = pos
+    let val: u64 = 0
+    let shift: u64 = 0
+    while i < end && shift < 64 {
+        let b = buf[i].to_u64()
+        i = i + 1
+        let low = b % 128
+        let mult: u64 = 1
+        let s: u64 = 0
+        while s < shift {
+            mult = mult * 2
+            s = s + 1
+        }
+        if shift < 63 || low <= 1 {
+            val = val + low * mult
+        }
+        if b < 128 {
+            return PbVarint { val, next: i, ok: true }
+        }
+        shift = shift + 7
+    }
+    PbVarint { val: 0, next: end, ok: false }
+}
+
+fn pb_skip_field(buf: [u8], wt: u64, pos: u64, end: u64) -> u64 {
+    if wt == 0 {
+        let v = pb_read_varint(buf, pos, end)
+        if v.ok { v.next } else { end }
+    } else if wt == 1 {
+        if pos + 8 <= end { pos + 8 } else { end }
+    } else if wt == 2 {
+        let ln = pb_read_varint(buf, pos, end)
+        if ln.ok && ln.next + ln.val <= end { ln.next + ln.val } else { end }
+    } else if wt == 5 {
+        if pos + 4 <= end { pos + 4 } else { end }
+    } else {
+        end
+    }
+}
+
+pub fn pb_ts_ms(buf: [u8], start: u64, end: u64) -> u64 {
+    let i = start
+    let sec: u64 = 0
+    let nano: u64 = 0
+    while i < end {
+        let k = pb_read_varint(buf, i, end)
+        if !k.ok { break }
+        let fnum = k.val / 8
+        let wt = k.val % 8
+        if wt == 0 {
+            let v = pb_read_varint(buf, k.next, end)
+            if !v.ok { break }
+            if fnum == 1 { sec = v.val }
+            else if fnum == 2 { nano = v.val }
+            i = v.next
+        } else {
+            i = pb_skip_field(buf, wt, k.next, end)
+        }
+    }
+    if sec > 1500000000 && sec < 4102444800 {
+        sec * 1000 + nano / 1000000
+    } else {
+        0
+    }
+}
+
+pub fn pb_parse_usage(buf: [u8], start: u64, end: u64) -> AgyUsageBlob {
+    let i = start
+    let eid: u64 = 0
+    let fresh_in: u64 = 0
+    let out: u64 = 0
+    let cache_read: u64 = 0
+    let thinking: u64 = 0
+    let visible: u64 = 0
+    let has_th = false
+    let has_vi = false
+    while i < end {
+        let k = pb_read_varint(buf, i, end)
+        if !k.ok { break }
+        let fnum = k.val / 8
+        let wt = k.val % 8
+        if wt == 0 {
+            let v = pb_read_varint(buf, k.next, end)
+            if !v.ok { break }
+            if fnum == 1 { eid = v.val }
+            else if fnum == 2 { fresh_in = v.val }
+            else if fnum == 3 { out = v.val }
+            else if fnum == 5 { cache_read = v.val }
+            else if fnum == 9 { thinking = v.val; has_th = true }
+            else if fnum == 10 { visible = v.val; has_vi = true }
+            i = v.next
+        } else {
+            i = pb_skip_field(buf, wt, k.next, end)
+        }
+    }
+    // Total output is authoritative when optional split is incomplete.
+    if thinking + visible != out {
+        if !has_th && has_vi {
+            thinking = if out > visible { out - visible } else { 0 }
+        }
+        if thinking > out { thinking = out }
+        visible = out - thinking
+    }
+    AgyUsageBlob {
+        eid,
+        fresh_in,
+        cache_read,
+        out,
+        thinking,
+        visible,
+        split_known: has_th || has_vi,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+test "agy protobuf decoder extracts exact tokens, thinking split, and timestamps" {
+    // Timestamp: f1=1798405890 (0x08 0x82 0xfe 0xc5 0xd9 0x06), f2=500000000 (0x10 0x80 0xca 0xb5 0xee 0x01)
+    let ts_raw = hex_to_bytes("0882fec5d9061080cab5ee01")
+    assert pb_ts_ms(ts_raw.view_of(), 0, ts_raw.len()) == 1798405890500
+
+    // Usage blob: f1=1532, f2=14076, f3=160, f5=1000, f9=73, f10=87
+    // f1(0x08)=1532(fc0b), f2(0x10)=14076(fc6d), f3(0x18)=160(a001), f5(0x28)=1000(e807), f9(0x48)=73(49), f10(0x50)=87(57)
+    let u_raw = hex_to_bytes("08fc0b10fc6d18a00128e80748495057")
+    let u = pb_parse_usage(u_raw.view_of(), 0, u_raw.len())
+    assert u.eid == 1532
+    assert u.fresh_in == 14076
+    assert u.out == 160
+    assert u.cache_read == 1000
+    assert u.thinking == 73
+    assert u.visible == 87
+    assert u.split_known
+}

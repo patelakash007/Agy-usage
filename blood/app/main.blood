@@ -1,0 +1,224 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Single entry point: agy_usage <repo_root> <stage_dir>
+// ---------------------------------------------------------------------------
+
+pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let root = if args.len() >= 1 { args[0] } else { "." }
+    let stage = if args.len() >= 2 { args[1] } else { root }
+    let ts = current_timestamp_local()
+    let now_wall = std.sys.Clock.wall()
+    let env_now_sec: str = (try std.os.env("AGY_NOW_SEC")).ok() ?? ""
+    let now_sec = if env_now_sec.trim().len() > 0 {
+        (try std.num.parse_u64(env_now_sec.trim())).ok() ?? (now_wall.ns / 1000000000).to_u64()
+    } else {
+        (now_wall.ns / 1000000000).to_u64()
+    }
+    let today_str = if ts.len() >= 10 { ts[0..10].clone() } else {
+        let dt = (try std.time.local(now_wall)).ok() ?? std.time.utc(now_wall)
+        std.time.format_date(dt.date)
+    }
+
+    // 1. Read local CSVs (single source of truth via csv.blood)
+    let hdata = read_required_file(FileSpec { path: "${root}/history.csv", label: "history.csv" })?
+    let ddata = read_required_file(FileSpec { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
+    let cdata = read_required_file(FileSpec { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
+
+    let hrows_initial = parse_history_table(hdata.view_of())
+    let drows_initial = parse_daily_table(ddata.view_of())
+    let prev_quota = latest_quota_from_rows(hrows_initial)
+    let hs_initial = summarize_history_rows(hrows_initial)
+
+    // 2. Scan local Antigravity conversation DBs (metadata only, read-only)
+    let scan = scan_agy_conversations()
+    let ddata_final = ddata.clone()
+    if scan.ok && scan.calls.len() > 0 {
+        let merged_daily = merge_scan_into_daily_csv(drows_initial, scan, ts, today_str)
+        let wd_loc: Option<()> = try std.sys.write_text("${root}/daily_history.csv", merged_daily)
+        if wd_loc is .Some(_) {
+            ddata_final = std.bytes.of_str(merged_daily)
+        }
+    }
+
+    let drows_mid = parse_daily_table(ddata_final.view_of())
+    let ds_mid = summarize_daily_rows(drows_mid)
+    let dt_mid = summarize_daily_tokens(drows_mid.view_of())
+    let win_mid = compute_chart_windows(drows_mid)
+
+    // Compute live 5h/7d/30d token & USD totals from scan + merged daily history
+    let live_calls = if ds_mid.calls_sum > hs_initial.latest_calls { ds_mid.calls_sum } else { hs_initial.latest_calls }
+    let live_tokens = if ds_mid.total_tokens > hs_initial.latest_life_tokens { ds_mid.total_tokens } else { hs_initial.latest_life_tokens }
+    let live_usd = if ds_mid.cost_x10000 > hs_initial.latest_life_usd_x10000 { ds_mid.cost_x10000 } else { hs_initial.latest_life_usd_x10000 }
+    let scan_fresh: u64 = 0
+    let scan_cache: u64 = 0
+    let scan_out: u64 = 0
+    let scan_think: u64 = 0
+    let scan_5h_tok: u64 = 0
+    let scan_5h_micro: u64 = 0
+    let cut_5h = if now_sec > 18000 { now_sec - 18000 } else { 0 }
+    let si: u64 = 0
+    while si < scan.calls.len() {
+        let c = scan.calls[si]
+        scan_fresh = scan_fresh + c.fresh_in
+        scan_cache = scan_cache + c.cache_read
+        scan_out = scan_out + c.out
+        scan_think = scan_think + c.thinking
+        if c.ts_sec >= cut_5h && c.ts_sec <= now_sec {
+            scan_5h_tok = scan_5h_tok + c.total
+            scan_5h_micro = scan_5h_micro + c.cost_micro
+        }
+        si = si + 1
+    }
+    let scan_life_tok = scan_fresh + scan_cache + scan_out
+    let life_fresh = if ds_mid.total_tokens >= scan_life_tok { dt_mid.fresh_in } else { scan_fresh }
+    let life_cache = if ds_mid.total_tokens >= scan_life_tok { dt_mid.cache_read } else { scan_cache }
+    let life_out = if ds_mid.total_tokens >= scan_life_tok { dt_mid.out } else { scan_out }
+    let life_think = if dt_mid.thinking >= scan_think { dt_mid.thinking } else { scan_think }
+    let live_5h_tok = if scan.ok && scan.calls.len() > 0 { scan_5h_tok } else { hs_initial.latest_5h_tokens }
+    let live_5h_usd = if scan.ok && scan.calls.len() > 0 { micro_to_x10000(scan_5h_micro) } else { hs_initial.latest_5h_usd_x10000 }
+
+    // 3. Live quota probe (graceful fallback to saved CSVs if offline)
+    let live_res = run_live_usage()
+    let live_quota = if live_res.ok {
+        parse_live_quota_json(live_res.stdout)
+    } else {
+        empty_live_quota(live_res.error)
+    }
+    let live_ok = live_quota.ok
+    if !live_ok {
+        std.sys.Stdio.write_err_bytes("Warning: live quota unavailable (${live_quota.error}); using saved CSV history.\n")?
+    }
+
+    let hdata_final = hdata.clone()
+    let active_quota = clone_quota_snapshot(prev_quota)
+    let appended = false
+    if live_ok {
+        let cli_ver = probe_agy_version()
+        let live_snap = quota_from_live(live_quota, cli_ver)
+        let h_str = std.bytes.to_str(hdata.view_of()) ?? ""
+        let totals_grew = live_calls > hs_initial.latest_calls || live_tokens > hs_initial.latest_life_tokens
+        let app = append_dedup_history_row(HistoryRowInput {
+            existing_csv: h_str,
+            prev_quota: clone_quota_snapshot(prev_quota),
+            existing_rows: hs_initial.rows,
+            timestamp: ts.clone(),
+            quota: clone_quota_snapshot(live_snap),
+            latest_calls: live_calls,
+            latest_life_tokens: live_tokens,
+            latest_life_fresh: life_fresh,
+            latest_life_cache: life_cache,
+            latest_life_out: life_out,
+            latest_life_thinking: life_think,
+            latest_life_usd_x10000: live_usd,
+            latest_life_gem_usd_x10000: ds_mid.gemini_cost_x10000,
+            latest_life_tp_usd_x10000: ds_mid.third_party_cost_x10000,
+            last_5h_tokens: live_5h_tok,
+            last_5h_usd_x10000: live_5h_usd,
+            last_7d_tokens: win_mid.tokens_7d,
+            last_7d_usd_x10000: win_mid.total_7d_x10000,
+            last_30d_tokens: win_mid.tokens_30d,
+            last_30d_usd_x10000: win_mid.total_30d_x10000,
+            force_append: totals_grew,
+        })
+        if app.appended {
+            let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
+            if w_opt is .None {
+                fail_with("Failed to write updated history.csv at ${root}/history.csv.\n")?
+                return
+            }
+            hdata_final = std.bytes.of_str(app.text)
+            appended = true
+        }
+        active_quota = live_snap
+        active_quota.timestamp_local = ts.clone()
+    }
+
+    // 4. Run all behind-the-scenes math & Daybreak Insights analytics
+    let hrows = parse_history_table(hdata_final.view_of())
+    let drows = parse_daily_table(ddata_final.view_of())
+    let crows = parse_cap_table(cdata.view_of())
+
+    let hs = summarize_history_rows(hrows)
+    let ds = summarize_daily_rows(drows)
+    let _cs = summarize_cap_rows(crows)
+    let ins_basic = compute_daily_insights_from_rows(drows)
+    let bridge = compute_weekly_bridge_from_rows(drows)
+    let _resets = detect_bonus_resets_from_rows(hrows, crows)
+    let win = compute_chart_windows(drows)
+    let chart_html = render_daily_bar_chart_from_rows(drows, 14)
+    let p_line = format_plans_status(root)
+    let bundle = build_agy_insights(scan, drows.view_of(), hrows.view_of(), crows.view_of(), now_sec, today_str)
+
+    // 5. Update private FINDINGS.md quick status (preserves notes below marker)
+    let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
+    let f_res = regenerate_findings_md(FindingsInput {
+        existing: existing_findings,
+        timestamp: ts,
+        live_ok,
+        quota: clone_quota_snapshot(active_quota),
+        rows: hs.rows,
+        latest_life_tokens: if bundle.lifetime.total_tokens > hs.latest_life_tokens { bundle.lifetime.total_tokens } else { hs.latest_life_tokens },
+        latest_life_usd_x10000: if bundle.lifetime.cost_x10000 > hs.latest_life_usd_x10000 { bundle.lifetime.cost_x10000 } else { hs.latest_life_usd_x10000 },
+        overall_cache_hit_x10: ins_basic.overall_cache_hit_x10,
+        cache_saved_x10000: ds.cache_saved_x10000,
+        gemini_share_pct: ins_basic.gemini_share_pct,
+        third_party_share_pct: ins_basic.third_party_share_pct,
+        prior_cost_x10000: bridge.prior_cost_x10000,
+        recent_cost_x10000: bridge.recent_cost_x10000,
+        delta_cost_neg: bridge.delta_cost_neg,
+        delta_cost_abs_x10000: bridge.delta_cost_abs_x10000,
+    })
+    if !f_res.ok {
+        fail_with(f_res.error)?
+        return
+    }
+    let wf_opt: Option<()> = try std.sys.write_text("${root}/FINDINGS.md", f_res.content)
+    if wf_opt is .None {
+        fail_with("Failed to write ${root}/FINDINGS.md.\n")?
+        return
+    }
+
+    // 6. Build Daybreak Insights visual mobile dashboard (5 tabs + All, zero JS, no remaining quota)
+    let page = render_insights_dashboard(hs, ds, bridge, win, chart_html, bundle)
+
+    // 7. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>
+    let h_out_str = std.bytes.to_str(hdata_final.view_of()) ?? ""
+    let d_out_str = std.bytes.to_str(ddata_final.view_of()) ?? ""
+    let c_out_str = std.bytes.to_str(cdata.view_of()) ?? ""
+
+    let sh = sanitize_public_csv_strict("history", h_out_str)
+    if !sh.ok { fail_with("Privacy check failed on history.csv (${sh.error_code}): ${sh.error_message}\n")?; return }
+    let sd = sanitize_public_csv_strict("daily", d_out_str)
+    if !sd.ok { fail_with("Privacy check failed on daily_history.csv (${sd.error_code}): ${sd.error_message}\n")?; return }
+    let sc = sanitize_public_csv_strict("caps", c_out_str)
+    if !sc.ok { fail_with("Privacy check failed on cap_history.csv (${sc.error_code}): ${sc.error_message}\n")?; return }
+    let sf = sanitize_public_findings_strict(f_res.content)
+    if !sf.ok { fail_with("Privacy check failed on FINDINGS.md (${sf.error_code}): ${sf.error_message}\n")?; return }
+
+    let w_idx: Option<()> = try std.sys.write_text("${stage}/index.html", page)
+    if w_idx is .None { fail_with("Failed to write ${stage}/index.html.\n")?; return }
+    let wh: Option<()> = try std.sys.write_text("${stage}/examples/history.csv", sh.content)
+    if wh is .None { fail_with("Failed to write ${stage}/examples/history.csv.\n")?; return }
+    let wd: Option<()> = try std.sys.write_text("${stage}/examples/daily_history.csv", sd.content)
+    if wd is .None { fail_with("Failed to write ${stage}/examples/daily_history.csv.\n")?; return }
+    let wc: Option<()> = try std.sys.write_text("${stage}/examples/cap_history.csv", sc.content)
+    if wc is .None { fail_with("Failed to write ${stage}/examples/cap_history.csv.\n")?; return }
+    let wf2: Option<()> = try std.sys.write_text("${stage}/examples/FINDINGS.md", sf.content)
+    if wf2 is .None { fail_with("Failed to write ${stage}/examples/FINDINGS.md.\n")?; return }
+
+    // 8. Short human summary
+    let bsign = if bridge.delta_cost_neg { "-" } else { "+" }
+    let snap_msg = if live_ok { if appended { "live (saved new snapshot)" } else { "live (unchanged)" } } else { "offline (used saved CSV)" }
+    std.sys.Stdio.write_out("Agy Publish\n")?
+    std.sys.Stdio.write_out("  Quota   : ${snap_msg}\n")?
+    if scan.ok {
+        std.sys.Stdio.write_out("  DB Scan : ${fmt_commas(scan.db_count)} .db -> ${fmt_commas(scan.calls.len())} calls, ${fmt_commas(scan.tools.len())} tools (metadata only)\n")?
+    }
+    std.sys.Stdio.write_out("  Lifetime: ${fmt_commas(ds.calls_sum)} calls | ${fmt_compact_u64(ds.total_tokens)} tokens | ${fmt_dollars_x10000(ds.cost_x10000)}\n")?
+    std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(ins_basic.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
+    std.sys.Stdio.write_out("  7d trend: ${fmt_dollars_x10000(bridge.prior_cost_x10000)} -> ${fmt_dollars_x10000(bridge.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(bridge.delta_cost_abs_x10000)})\n")?
+    std.sys.Stdio.write_out("  Plans   : ${p_line}\n")?
+    std.sys.Stdio.write_out("  Built   : index.html (${page.len()} bytes)\n")?
+}

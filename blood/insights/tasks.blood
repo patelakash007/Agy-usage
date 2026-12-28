@@ -1,0 +1,206 @@
+namespace agy_usage
+
+struct TaskAccum {
+    calls: u64
+    cost_micro: u64
+    tokens: u64
+    tools: u64
+    failed: bool
+    first_ts: u64
+    last_ts: u64
+    day: str
+    first_model: u64
+    mixed: bool
+}
+
+fn build_task_insights(calls: [AgyCallSample], tools: [AgyToolSample], active_days: u64) -> TaskInsights {
+    let tool_counts = Map.new<u64, u64>()
+    let ti: u64 = 0
+    while ti < tools.len() {
+        let t = tools[ti]
+        if t.task_id > 0 {
+            let prev = tool_counts.lookup(t.task_id) ?? 0
+            tool_counts.insert(t.task_id, prev + 1)
+        }
+        ti = ti + 1
+    }
+
+    let tasks = Map.new<u64, TaskAccum>()
+    let ci: u64 = 0
+    while ci < calls.len() {
+        let c = calls[ci]
+        if c.task_id > 0 {
+            let acc = tasks.remove(c.task_id) ?? TaskAccum {
+                calls: 0, cost_micro: 0, tokens: 0, tools: tool_counts.lookup(c.task_id) ?? 0,
+                failed: false, first_ts: c.ts_sec, last_ts: c.ts_sec, day: c.day_local.clone(),
+                first_model: c.model_eid, mixed: false,
+            }
+            acc.calls = acc.calls + 1
+            acc.cost_micro = acc.cost_micro + c.cost_micro
+            acc.tokens = acc.tokens + c.total
+            if c.failed { acc.failed = true }
+            if c.ts_sec > 0 {
+                if acc.first_ts == 0 || c.ts_sec < acc.first_ts { acc.first_ts = c.ts_sec }
+                if c.ts_sec > acc.last_ts { acc.last_ts = c.ts_sec }
+            }
+            if c.model_eid != acc.first_model { acc.mixed = true }
+            tasks.insert(c.task_id, acc)
+        }
+        ci = ci + 1
+    }
+
+    let task_costs = Vec.new<u64>()
+    let task_calls = Vec.new<u64>()
+    let task_tokens = Vec.new<u64>()
+    let task_tools = Vec.new<u64>()
+    let task_models = Vec.new<u64>()
+    let task_durations = Vec.new<u64>()
+    let mixed_tasks: u64 = 0
+    let failed_tasks: u64 = 0
+    let max_cost: u64 = 0
+    let max_cost_day = ""
+    let max_cost_tokens: u64 = 0
+    let max_cost_tools: u64 = 0
+    let max_cost_models: u64 = 0
+    let max_dur: u64 = 0
+    let max_dur_day = ""
+    let max_calls: u64 = 0
+    let max_tools: u64 = 0
+    let max_tools_day = ""
+
+    for tid in tasks.keys_view() {
+        if tasks.get_view(tid) is .Some(a) {
+            let cost = micro_to_x10000(a.cost_micro)
+            task_costs.push(cost)
+            task_calls.push(a.calls)
+            task_tokens.push(a.tokens)
+            task_tools.push(a.tools)
+            task_models.push(if a.mixed { 2 } else { 1 })
+            let dur = if a.last_ts > a.first_ts { (a.last_ts - a.first_ts) * 1000 } else { 0 }
+            task_durations.push(dur)
+            if a.mixed { mixed_tasks = mixed_tasks + 1 }
+            if a.failed { failed_tasks = failed_tasks + 1 }
+            if cost > max_cost {
+                max_cost = cost
+                max_cost_day = a.day.clone()
+                max_cost_tokens = a.tokens
+                max_cost_tools = a.tools
+                max_cost_models = if a.mixed { 2 } else { 1 }
+            }
+            if dur > max_dur { max_dur = dur; max_dur_day = a.day.clone() }
+            if a.calls > max_calls { max_calls = a.calls }
+            if a.tools > max_tools { max_tools = a.tools; max_tools_day = a.day.clone() }
+        }
+    }
+
+    let task_count = tasks.len()
+    let cost_p95 = percentile_u64(task_costs, 95)
+    let anomaly_tasks = Vec.new<TaskAnomaly>()
+    for tid in tasks.keys_view() {
+        if tasks.get_view(tid) is .Some(a) {
+            let cost = micro_to_x10000(a.cost_micro)
+            if cost > cost_p95 && cost > 0 {
+                anomaly_tasks.push(TaskAnomaly {
+                    day: a.day.clone(),
+                    cost_x10000: cost,
+                    tokens: a.tokens,
+                    tools: a.tools,
+                    models: if a.mixed { 2 } else { 1 },
+                })
+            }
+        }
+    }
+    let top_anomalies = Vec.new<TaskAnomaly>()
+    let used = Vec.filled<bool>(anomaly_tasks.len(), false)
+    let k: u64 = 0
+    while k < anomaly_tasks.len() && k < 3 {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < anomaly_tasks.len() {
+            if !used[j] && (best == std.u64.MAX || anomaly_tasks[j].cost_x10000 > anomaly_tasks[best].cost_x10000) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            top_anomalies.push(anomaly_tasks[best].clone())
+        }
+        k = k + 1
+    }
+
+    TaskInsights {
+        tasks: task_count,
+        tasks_per_active_day_x10: if active_days > 0 { (task_count * 10 + active_days / 2) / active_days } else { 0 },
+        cost_p50_x10000: median_u64(task_costs),
+        cost_p90_x10000: percentile_u64(task_costs, 90),
+        cost_p95_x10000: cost_p95,
+        cost_max_x10000: max_cost,
+        cost_max_day: max_cost_day,
+        cost_max_tokens: max_cost_tokens,
+        cost_max_tools: max_cost_tools,
+        cost_max_models: max_cost_models,
+        calls_p50: median_u64(task_calls),
+        tokens_p50: median_u64(task_tokens),
+        tools_p50: median_u64(task_tools),
+        models_p50: median_u64(task_models),
+        duration_p50_ms: median_u64(task_durations),
+        duration_max_ms: max_dur,
+        duration_max_day: max_dur_day,
+        mixed_pct_x10: pct_x10_ratio(mixed_tasks, task_count),
+        failed_tasks,
+        failed_pct_x10: pct_x10_ratio(failed_tasks, task_count),
+        longest_calls: max_calls,
+        most_tools: max_tools,
+        most_tools_day: max_tools_day,
+        anomaly_tasks: top_anomalies,
+    }
+}
+
+fn build_anomaly_days(drows: [DailyRow]) -> Vec<DayHeatCell> {
+    let costs = Vec.new<u64>()
+    let i: u64 = 0
+    while i < drows.len() {
+        if drows[i].cost_x10000 > 0 { costs.push(drows[i].cost_x10000) }
+        i = i + 1
+    }
+    let p95 = percentile_u64(costs, 95)
+    let raw = Vec.new<DayHeatCell>()
+    i = 0
+    while i < drows.len() {
+        let r = drows[i]
+        if r.cost_x10000 > p95 && r.cost_x10000 > 0 {
+            raw.push(DayHeatCell { day: r.day.clone(), tokens: r.total_tokens, cost_x10000: r.cost_x10000, calls: r.calls, level: 0 })
+        }
+        i = i + 1
+    }
+    let out = Vec.new<DayHeatCell>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() && k < 3 {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].cost_x10000 > raw[best].cost_x10000) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    out
+}
+
+fn empty_task_insights() -> TaskInsights {
+    TaskInsights {
+        tasks: 0, tasks_per_active_day_x10: 0, cost_p50_x10000: 0, cost_p90_x10000: 0, cost_p95_x10000: 0,
+        cost_max_x10000: 0, cost_max_day: "", cost_max_tokens: 0, cost_max_tools: 0, cost_max_models: 0,
+        calls_p50: 0, tokens_p50: 0, tools_p50: 0, models_p50: 0, duration_p50_ms: 0, duration_max_ms: 0,
+        duration_max_day: "", mixed_pct_x10: 0, failed_tasks: 0, failed_pct_x10: 0, longest_calls: 0, most_tools: 0,
+        most_tools_day: "", anomaly_tasks: [],
+    }
+}

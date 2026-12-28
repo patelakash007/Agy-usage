@@ -1,0 +1,103 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Summaries (computed directly from csv.blood row vectors)
+// ---------------------------------------------------------------------------
+
+pub struct HistorySummary {
+    pub rows: u64
+    pub days: u64
+    pub tok_max: u64
+    pub tok_p50: u64
+    pub tok_p95: u64
+    pub latest_calls: u64
+    pub latest_life_tokens: u64
+    pub latest_life_usd_x10000: u64
+    pub latest_5h_tokens: u64
+    pub latest_5h_usd_x10000: u64
+    pub usd_5h_p50_x10000: u64
+    pub usd_5h_p95_x10000: u64
+    pub usd_5h_peak_x10000: u64
+}
+
+@derive(Copy)
+pub struct DailySummary {
+    pub days: u64
+    pub calls_sum: u64
+    pub total_tokens: u64
+    pub cost_x10000: u64
+    pub gemini_cost_x10000: u64
+    pub third_party_cost_x10000: u64
+    pub cache_saved_x10000: u64
+}
+
+@derive(Copy)
+pub struct CapSummary {
+    pub windows: u64
+    pub gemini_windows: u64
+    pub third_party_windows: u64
+    pub gemini_spend_x10000: u64
+    pub third_party_spend_x10000: u64
+}
+
+pub struct DailyInsights {
+    pub days: u64
+    pub calls_sum: u64
+    pub cache_saved_x10000: u64
+    pub overall_cache_hit_x10: u64
+    pub avg_calls_per_day: u64
+    pub avg_tokens_per_call: u64
+    pub avg_cost_per_day_x10000: u64
+    pub gemini_share_pct: u64
+    pub third_party_share_pct: u64
+}
+
+pub struct PeriodBridge {
+    pub prior_days: u64
+    pub recent_days: u64
+    pub prior_calls: u64
+    pub recent_calls: u64
+    pub prior_tokens: u64
+    pub recent_tokens: u64
+    pub prior_cost_x10000: u64
+    pub recent_cost_x10000: u64
+    pub prior_cache_hit_x10: u64
+    pub recent_cache_hit_x10: u64
+    pub delta_cost_neg: bool
+    pub delta_cost_abs_x10000: u64
+}
+
+@derive(Copy)
+pub struct ResetSummary {
+    pub snapshots: u64
+    pub gemini_refills: u64
+    pub third_party_refills: u64
+    pub gemini_5h_avg_cap_x10000: u64
+    pub gemini_wk_avg_cap_x10000: u64
+}
+
+@derive(Copy)
+pub struct DailyTokens {
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
+}
+
+pub struct ChartWindows {
+    pub range_label: str
+    pub total_7d_x10000: u64
+    pub total_14d_x10000: u64
+    pub avg_14d_x10000: u64
+    pub total_30d_x10000: u64
+    pub tokens_7d: u64
+    pub tokens_30d: u64
+}
+
+@derive(Copy)
+pub struct PlanSummary {
+    pub cycles: u64
+    pub valid: bool
+    pub invalid_rows: u64
+}

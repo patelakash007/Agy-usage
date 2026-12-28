@@ -1,0 +1,130 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// CSS & Shell (Daybreak palette, zero-JS radio tabs + model-scope flip)
+// ---------------------------------------------------------------------------
+
+fn dashboard_css() -> str {
+    let css = ""
+    css.push("*{box-sizing:border-box}")
+    css.push("body{margin:0;font:15px/1.45 Roboto,system-ui,sans-serif;background:#f4e8e0}")
+    css.push("input{position:absolute;width:1px;height:1px;opacity:0}")
+    css.push(".page{--ink:#392034;--soft:#874329;--bg:#fff6ec;--paper:#fff;--track:#fff0e3;--iris:#f1eaff;--mint:#daf6ea;--leaf:#165f47;--plum:#624193;--edge:#f4e5dc;--peach:#ff743d;--purple:#8759dc;--teal:#0d9488;--amber:#d97706;--nav:#fff;color:var(--ink);background:var(--bg);max-width:560px;margin:auto;min-height:100vh;overflow-wrap:anywhere}")
+    css.push("#theme-flip:checked~.page{--ink:#fff2f1;--soft:#f4bc9a;--bg:#1d1724;--paper:#302438;--track:#4d3232;--iris:#47335d;--mint:#163f38;--leaf:#93e9bc;--plum:#dabfff;--edge:#503c50;--peach:#ff996c;--purple:#b595ff;--teal:#2dd4bf;--amber:#fbbf24;--nav:#251a2c}")
+    css.push("header{height:70px;padding:10px 18px;display:flex;align-items:center;gap:10px}")
+    css.push("h1,h2,h3,h4,p{margin:0}h1{font-size:21px;letter-spacing:-.7px}h2{font-size:26px;letter-spacing:-.8px}h3{font-size:18px;letter-spacing:-.4px;line-height:1.25}")
+    css.push(".logo{background:currentColor;padding:5px;width:32px;height:32px;border-radius:10px;flex:none}.logo path{stroke:var(--paper)}")
+    css.push(".stamp{margin-left:auto;font-size:13px;font-weight:600;color:var(--soft)}")
+    css.push("label,a{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}")
+    css.push("header label{min-width:44px;display:grid;place-items:center;height:44px;font-size:13px;font-weight:700}")
+    css.push(".theme svg{height:21px;width:21px}")
+    css.push("#theme-flip:focus-visible~.page .theme,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
+    css.push("#mix-week:focus-visible~.page .seg-bar [for=mix-week],#mix-life:focus-visible~.page .seg-bar [for=mix-life]{outline:2px solid var(--purple)}")
+    css.push(".sky{display:none;height:292px;position:relative;isolation:isolate;color:#392034}")
+    css.push(".sky>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%}")
+    css.push(".sky header{color:#392034}.sky .logo path{stroke:#fff6ec}.sky .stamp{color:#874329}")
+    css.push("#theme-flip:checked~.page .sky>svg{filter:brightness(.56) saturate(.95) hue-rotate(320deg)}")
+    css.push("#theme-flip:checked~.page .sky,#theme-flip:checked~.page .sky header,#theme-flip:checked~.page .sky .stamp{color:#fff}")
+    css.push("#theme-flip:checked~.page .sky .logo path{stroke:#382038}")
+    css.push(".total{padding:4px 20px 0;font-size:14px;font-weight:650}.total strong{display:block;font-size:clamp(32px,10vw,44px);line-height:1.2;letter-spacing:-1.5px;font-weight:850;margin:4px 0 8px}")
+    css.push(".total .long{font-size:clamp(24px,7.5vw,34px);line-height:1.5}")
+    css.push(".delta{display:inline-block;border-radius:20px;background:#fff3d9;color:#71361c;padding:6px 14px;font-size:13px;font-weight:700}")
+    css.push("main{position:relative;padding:0 16px calc(104px + env(safe-area-inset-bottom))}")
+    css.push(".card{border-radius:22px;padding:18px;background:var(--paper);margin-bottom:14px}")
+    css.push(".card[data-tab],.heading{display:none}")
+    css.push("#tab-overview:checked~.page .sky{display:block}")
+    css.push("#tab-overview:checked~.page .compact{display:none}")
+    css.push("#tab-overview:checked~.page main{margin-top:-42px}")
+    css.push(".heading{margin:0 2px 14px}")
+    css.push(".row-between,.bar-head,.reading{display:flex;justify-content:space-between;align-items:center;gap:8px}")
+    css.push(".row-between{margin-bottom:10px}.pill{border-radius:14px;padding:4px 10px;color:var(--plum);background:var(--iris);font-weight:700;font-size:12px;text-align:center;flex-shrink:0}")
+    css.push(".pill-green{color:var(--leaf);background:var(--mint)}.pill-amber{background:var(--track);color:var(--soft)}")
+    css.push(".lead{font-size:14.5px;line-height:1.45;color:var(--ink);margin:0 0 12px}")
+    css.push(".story-h{font-size:20px;font-weight:800;letter-spacing:-.5px;margin-bottom:6px;color:var(--ink)}")
+    css.push(".viz-box{margin:8px 0 6px}")
+    css.push(".figures,.window-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}")
+    css.push(".figures-2{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}")
+    css.push(".figure,.window-chip{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:11px 5px;border-radius:14px;background:var(--track);color:var(--soft);font-size:12px;gap:3px;font-weight:550}")
+    css.push(".figure:nth-child(2),.window-chip:nth-child(2){background:var(--iris);color:var(--plum)}.figure:nth-child(3),.window-chip:nth-child(3){background:var(--mint);color:var(--leaf)}")
+    css.push(".figure b,.window-chip b{font-size:clamp(14px,4vw,18px);letter-spacing:-.5px;color:var(--ink)}")
+    css.push(".stack-bar{display:flex;height:15px;border-radius:10px;overflow:hidden;background:var(--track);gap:2px;margin:8px 0 10px}.stack-bar i{display:block;height:100%}")
+    css.push(".stack-leg{display:grid;gap:6px}.leg-row{display:flex;align-items:center;gap:8px;font-size:13px}.dot{width:10px;height:10px;border-radius:50%;flex:none}.leg-name{color:var(--soft);flex:1}")
+    css.push(".donut-wrap{display:flex;align-items:center;gap:14px;margin:6px 0 8px}.donut-svg{flex:none}.donut-leg{flex:1;display:grid;gap:9px}.dleg-row{display:flex;align-items:flex-start;gap:8px}.dleg-row .dot{margin-top:5px}.dleg-txt b{display:block;font-size:13.5px;line-height:1.25}.dleg-txt small{display:block;font-size:12px;color:var(--soft);font-weight:600}")
+    css.push(".seg-bar{display:inline-flex;background:var(--track);border-radius:16px;padding:3px;gap:3px;margin-bottom:8px}.seg-bar label{padding:5px 12px;border-radius:13px;font-size:12px;font-weight:700;color:var(--soft)}")
+    css.push("#mix-week:checked~.page .seg-bar [for=mix-week],#mix-life:checked~.page .seg-bar [for=mix-life]{background:var(--paper);color:var(--ink)}")
+    css.push(".mix-panel{display:none}#mix-week:checked~.page .mix-week,#mix-life:checked~.page .mix-life{display:block}")
+    css.push(".mix-badge{display:none}#mix-week:checked~.page .mix-b-week,#mix-life:checked~.page .mix-b-life{display:inline-block}")
+    css.push(".reading,.bar-head{font-size:14px}.reading{padding:8px 0}.reading+.reading{border-top:1px solid var(--edge)}.reading b,.bar-head b{text-align:right;flex-shrink:0}.bar-head b{white-space:nowrap}")
+    css.push(".reading span,.kpi-sub{color:var(--soft)}")
+    css.push(".bar-track{height:10px;background:var(--track);border-radius:12px;overflow:hidden;margin-top:5px}.bar-fill{height:100%;border-radius:12px}")
+    css.push(".bar-row{margin:10px 0}.bar-zero{border-bottom:2px dotted var(--edge);padding-bottom:6px}.kpi-sub{font-size:13px;margin-top:8px}")
+    css.push(".role-card{border-radius:18px;padding:14px;background:var(--track);margin:10px 0}.role-card:nth-of-type(2){background:var(--iris)}.role-card:nth-of-type(3){background:var(--mint)}")
+    css.push(".role-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.role-name{display:flex;align-items:center;gap:8px;font-size:15.5px;font-weight:800}")
+    css.push(".role-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:4px}.rstat{background:var(--paper);border-radius:12px;padding:8px 4px;text-align:center}.rstat b{display:block;font-size:14px;color:var(--ink)}.rstat span{font-size:11px;color:var(--soft);font-weight:600}")
+    css.push(".verdict-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;border-radius:16px;background:var(--track);margin:8px 0}")
+    css.push(".verdict-row b{display:block;font-size:14px}.verdict-row small{display:block;font-size:12.5px;color:var(--soft);margin-top:2px}")
+    css.push(".heat-wd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:8px;text-align:center;font-size:11px;font-weight:700;color:var(--soft)}")
+    css.push(".heat-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:6px 0 10px}")
+    css.push(".hcell{border-radius:8px;padding:7px 2px;text-align:center;font-size:11px;font-weight:700;background:var(--track);color:var(--soft)}")
+    css.push(".hpad{background:transparent}")
+    css.push(".h1{background:#ffd7bf;color:#6c2d14}.h2{background:#ffaa7c;color:#4a1b0a}.h3{background:#ff743d;color:#fff}.h4{background:#8759dc;color:#fff}")
+    css.push("#theme-flip:checked~.page .h1{background:#4f352e;color:#ffd2b8}#theme-flip:checked~.page .h2{background:#7d4430;color:#ffe5d6}")
+    css.push(".heat-leg{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-size:11px;font-weight:650;color:var(--soft);margin-bottom:8px}.hsq{width:13px;height:13px;border-radius:4px;display:inline-block}")
+    css.push(".trend-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;font-size:11px;margin-top:8px}.trend-head{font-weight:700;color:var(--soft)}.trend-week{font-weight:700;text-align:left}.trend-cell{font-weight:650;text-align:right}")
+    css.push("details{border-top:1px solid var(--edge);padding:8px 0 2px;margin-top:8px}summary{cursor:pointer;font-weight:700;font-size:13.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;list-style:none;color:var(--soft)}summary::-webkit-details-marker{display:none}")
+    css.push(".det-body{padding-top:4px}.sub-row{padding:4px 0 2px 10px;border-left:2px solid var(--edge);margin-top:4px}")
+    css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--nav);border-top:1px solid var(--edge);padding:5px 8px calc(5px + env(safe-area-inset-bottom))}")
+    css.push("nav label{flex:1;text-align:center;font-size:12px;font-weight:650;color:var(--soft);padding:6px 0;border-radius:16px;min-height:48px}nav svg{display:block;margin:0 auto 3px;width:21px;height:21px}")
+    css.push("@media(max-width:370px){main{padding-left:12px;padding-right:12px}.card{padding:15px 13px}header{gap:6px;padding:10px 14px}.donut-wrap{flex-direction:column;align-items:stretch}.donut-svg{margin:0 auto}}")
+    css.push("@media(prefers-reduced-motion:no-preference){.bar-fill{animation:grow .3s ease-out;transform-origin:left}@keyframes grow{from{transform:scaleX(0)}}}")
+
+    let tabs = ["overview", "weeks", "compare", "daily", "more"]
+    let ti: u64 = 0
+    while ti < tabs.len() {
+        let t = tabs[ti]
+        css.push("#tab-${t}:checked~.page .card[data-tab=\"${t}\"],#tab-${t}:checked~.page .heading[data-tab=\"${t}\"]{display:block}")
+        css.push("#tab-${t}:checked~.page nav [for=tab-${t}]{color:var(--soft);background:var(--track)}")
+        ti = ti + 1
+    }
+    css
+}
+
+struct ShellHeader {
+    tokens_headline: str
+    sub_label: str
+    change: str
+    stamp: str
+}
+
+fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
+    let css = dashboard_css()
+    let amount_class = if hdr.tokens_headline.len() > 8 { "long" } else { "normal" }
+    let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18Q7 17 10 6Q12 1 14 6Q17 17 21 18M8 13Q12 10 16 13\" fill=\"none\" stroke-width=\"2.1\" stroke-linecap=\"round\"/></svg><h1>Agy</h1><span class=\"stamp\">${html_escape(hdr.stamp)}</span><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M12 3a9 9 0 0 0 0 18Z\"/></svg></label>"
+    let art = "<svg aria-hidden=\"true\" preserveAspectRatio=\"none\" viewBox=\"0 0 390 296\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"sk\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#ffedcf\"/><stop offset=\"100%\" stop-color=\"#ffa872\"/></linearGradient></defs><rect x=\"0\" y=\"0\" width=\"390\" height=\"296\" fill=\"url(#sk)\"/><circle cx=\"304\" cy=\"159\" r=\"53\" fill=\"#fff9be\"/><path d=\"M0 241Q64 205 114 213L213 178L238 190L283 166L310 182L390 146V296H0Z\" fill=\"#ed7961\"/><path d=\"M0 187Q64 197 135 228Q203 254 269 210Q325 175 390 198V296H0Z\" fill=\"#ab5080\"/><path d=\"M0 227Q53 198 125 231T270 227Q341 194 390 215V296H0Z\" fill=\"#673c73\"/><path d=\"M281 203Q160 232 229 232Q347 231 170 285H30Q66 256 209 247Q262 242 212 239Q144 232 281 203\" fill=\"#ffce8d\"/><path d=\"M7 228l7 -30l7 30Z\" fill=\"#673c73\"/><path d=\"M28 226l7 -42l7 42Z\" fill=\"#673c73\"/><path d=\"M350 214l7 -25l7 25Z\" fill=\"#673c73\"/><path d=\"M371 218l7 -43l7 43Z\" fill=\"#673c73\"/></svg>"
+
+    let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage · Daybreak Insights</title><style>${css}</style></head><body>"
+    page.push("<input type=\"checkbox\" id=\"theme-flip\" aria-label=\"Dark theme\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-overview\" aria-label=\"Overview\" checked>")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-weeks\" aria-label=\"Pace\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-compare\" aria-label=\"Models\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-daily\" aria-label=\"Rhythm\">")
+    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-more\" aria-label=\"Signals\">")
+    page.push("<input type=\"radio\" name=\"mix\" id=\"mix-week\" aria-label=\"This week models\">")
+    page.push("<input type=\"radio\" name=\"mix\" id=\"mix-life\" aria-label=\"Lifetime models\" checked>")
+    page.push("<div class=\"page\"><div class=\"compact\"><header>${brand}</header></div>")
+    page.push("<div class=\"sky\">${art}<header>${brand}</header><div class=\"total\">${html_escape(hdr.sub_label)}<strong class=\"${amount_class}\">${html_escape(hdr.tokens_headline)}</strong><span class=\"delta\">${html_escape(hdr.change)}</span></div></div>")
+    page.push("<main>")
+    page.push("<h2 class=\"heading\" data-tab=\"weeks\">Weekly Pace &amp; Value</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"compare\">Models at a Glance</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"daily\">Your Daily Rhythm</h2>")
+    page.push("<h2 class=\"heading\" data-tab=\"more\">Signals &amp; Health</h2>")
+    page.push("${body_html}</main>")
+    page.push("<nav aria-label=\"Dashboard\">")
+    page.push("<label for=\"tab-overview\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 10 12 3 21 10V21H15V14H9V21H3Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Overview</label>")
+    page.push("<label for=\"tab-weeks\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><path d=\"M12 12l4-3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>Pace</label>")
+    page.push("<label for=\"tab-compare\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"7\" cy=\"15\" r=\"3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><circle cx=\"16\" cy=\"8\" r=\"4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/><circle cx=\"17\" cy=\"17\" r=\"2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\"/></svg>Models</label>")
+    page.push("<label for=\"tab-daily\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 17V13M9 17V7M14 17V10M19 17V5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"/></svg>Rhythm</label>")
+    page.push("<label for=\"tab-more\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12h4l3-7 4 14 3-7h4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Signals</label>")
+    page.push("</nav></div></body></html>")
+    page
+}

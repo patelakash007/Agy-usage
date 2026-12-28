@@ -1,0 +1,80 @@
+namespace agy_usage
+
+fn build_peak_bands(calls: [AgyCallSample]) -> Vec<PeakBandStat> {
+    let ttfts = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+    let tps_v = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+    let thinks = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+    let counts = [0u64, 0u64, 0u64]
+
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let h = c.hour_local
+        let b: u64 = if h >= 18 || h < 4 { 0 } else if h >= 9 && h < 18 { 1 } else { 2 }
+        counts[b] = counts[b] + 1
+        thinks[b].push(c.thinking)
+        if c.has_timing {
+            if c.ttft_ms > 0 { ttfts[b].push(c.ttft_ms) }
+            let t = call_tps_x10(c.out, c.gen_ms)
+            if t > 0 { tps_v[b].push(t) }
+        }
+        i = i + 1
+    }
+
+    let out = Vec.new<PeakBandStat>()
+    let labels = ["US Peak (Eve–Late)", "India Daytime", "Off-Peak (Early AM)"]
+    let descs = ["18:00–03:59 IST", "09:00–17:59 IST", "04:00–08:59 IST"]
+    let k: u64 = 0
+    while k < 3 {
+        out.push(PeakBandStat {
+            label: labels[k].clone(),
+            hours_desc: descs[k].clone(),
+            calls: counts[k],
+            ttft_p50_ms: median_u64(ttfts[k].clone()),
+            tps_p50_x10: median_u64(tps_v[k].clone()),
+            think_p50: median_u64(thinks[k].clone()),
+        })
+        k = k + 1
+    }
+    out
+}
+
+fn build_rhythm_pattern(calls: [AgyCallSample]) -> (Vec<u64>, u64, str, str) {
+    let b12 = Vec.filled<u64>(12, 0)
+    let night: u64 = 0
+    let evening: u64 = 0
+    let daytime: u64 = 0
+    let early: u64 = 0
+    let i: u64 = 0
+    while i < calls.len() {
+        let h = calls[i].hour_local % 24
+        let idx = h / 2
+        b12[idx] = b12[idx] + 1
+        if h >= 20 || h < 4 { night = night + 1 }
+        if h >= 16 { evening = evening + 1 }
+        if h >= 8 && h < 18 { daytime = daytime + 1 }
+        if h >= 4 && h < 12 { early = early + 1 }
+        i = i + 1
+    }
+    let total = calls.len()
+    let night_pct = if total > 0 { (night * 100 + total / 2) / total } else { 0 }
+    let eve_pct = if total > 0 { (evening * 100 + total / 2) / total } else { 0 }
+    let day_pct = if total > 0 { (daytime * 100 + total / 2) / total } else { 0 }
+    let early_pct = if total > 0 { (early * 100 + total / 2) / total } else { 0 }
+
+    let title = if total == 0 { "Waiting for activity" }
+        else if night_pct >= 45 { "Midnight Builder" }
+        else if eve_pct >= 45 { "Evening Creator" }
+        else if day_pct >= 45 { "Daytime Pro" }
+        else if early_pct >= 45 { "Early Bird" }
+        else { "All-Day Flow" }
+
+    let note = if total == 0 { "Run agy-publish after a few chats to reveal your daily rhythm." }
+        else if night_pct >= 45 { "${night_pct}% of your AI work happens between 8 PM and 4 AM IST." }
+        else if eve_pct >= 45 { "${eve_pct}% of your AI work happens from 4 PM to midnight IST." }
+        else if day_pct >= 45 { "${day_pct}% of your AI work happens during daytime hours (8 AM – 6 PM IST)." }
+        else if early_pct >= 45 { "${early_pct}% of your AI work happens in the morning (4 AM – 12 PM IST)." }
+        else { "Your work spreads evenly across the day (${night_pct}% late night, ${day_pct}% daytime)." }
+
+    (b12, night_pct, title, note)
+}

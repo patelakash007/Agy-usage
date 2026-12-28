@@ -1,0 +1,222 @@
+namespace agy_usage
+
+// Zero-JS Daybreak Insights mobile HTML dashboard renderer (light & dark mode).
+// Visual-first design: 1 plain-English takeaway + 1 inline SVG visual per card,
+// with raw tables tucked inside tap-to-open Details expanders.
+// Centers on This Week (real weekly meter) + Lifetime (7-day weeks from Day 1).
+// Displays NO current remaining-quota balance/rings anywhere.
+
+pub struct CardArgs {
+    pub title: str
+    pub contents: str
+    pub badge: str
+    pub tone: str
+}
+
+pub struct FigPair {
+    pub value: str
+    pub label: str
+}
+
+pub struct StackSeg {
+    pub label: str
+    pub value: str
+    pub pct_x10: u64
+    pub color: str
+}
+
+pub fn html_escape(text: str) -> str {
+    let out = ""
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let b = text.byte(i)
+        if b == 38 { out.push("&amp;") }
+        else if b == 60 { out.push("&lt;") }
+        else if b == 62 { out.push("&gt;") }
+        else if b == 34 { out.push("&quot;") }
+        else if b == 39 { out.push("&#x27;") }
+        else {
+            let w = utf8_char_len(b)
+            let end = if i + w <= n { i + w } else { n }
+            out.push(text[i..end].clone())
+            i = end
+            continue
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn view_note(text: str) -> str {
+    "<p class=\"kpi-sub\">${html_escape(text)}</p>"
+}
+
+fn view_lead(text: str) -> str {
+    "<p class=\"lead\">${html_escape(text)}</p>"
+}
+
+pub fn view_figure(fig: FigPair) -> str {
+    "<div class=\"figure\"><b>${html_escape(fig.value)}</b><span>${html_escape(fig.label)}</span></div>"
+}
+
+pub fn view_figures3(f1: FigPair, f2: FigPair, f3: FigPair) -> str {
+    "<div class=\"figures\">${view_figure(f1)}${view_figure(f2)}${view_figure(f3)}</div>"
+}
+
+pub fn view_figures2(f1: FigPair, f2: FigPair) -> str {
+    "<div class=\"figures figures-2\">${view_figure(f1)}${view_figure(f2)}</div>"
+}
+
+pub fn view_line(label: str, value: str) -> str {
+    "<div class=\"reading\"><span>${html_escape(label)}</span><b>${html_escape(value)}</b></div>"
+}
+
+pub fn view_bar(label: str, value_text: str, pct: u64, color: str) -> str {
+    let w = if pct > 100 { 100 } else { pct }
+    "<div class=\"bar-row\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>${html_escape(value_text)}</b></div><div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:${w}%;background:${html_escape(color)}\"></div></div></div>"
+}
+
+pub fn view_zero_bar(label: str) -> str {
+    "<div class=\"bar-row bar-zero\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>$0.00</b></div></div>"
+}
+
+pub fn view_card(args: CardArgs) -> str {
+    let tag = if args.badge.len() > 0 {
+        "<span class=\"pill pill-${html_escape(args.tone)}\">${html_escape(args.badge)}</span>"
+    } else { "" }
+    "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(args.title)}</h3>${tag}</div>${args.contents}</div>"
+}
+
+fn tag_card(card_html: str, tab: str) -> str {
+    card_html.replace("<div class=\"card insight\">", "<div class=\"card insight\" data-tab=\"${tab}\">")
+}
+
+fn view_details(label: str, hint: str, body: str) -> str {
+    "<details><summary><span>${html_escape(label)}</span><span class=\"pill\">${html_escape(hint)}</span></summary><div class=\"det-body\">${body}</div></details>"
+}
+
+fn view_stack(segs: [StackSeg]) -> str {
+    let bar = "<div class=\"stack-bar\">"
+    let leg = "<div class=\"stack-leg\">"
+    let i: u64 = 0
+    while i < segs.len() {
+        let s = segs[i]
+        let w = (s.pct_x10 + 5) / 10
+        if s.pct_x10 > 0 {
+            let ww = if w == 0 { 1 } else if w > 100 { 100 } else { w }
+            bar.push("<i style=\"width:${ww}%;background:${html_escape(s.color)}\"></i>")
+        }
+        leg.push("<div class=\"leg-row\"><span class=\"dot\" style=\"background:${html_escape(s.color)}\"></span><span class=\"leg-name\">${html_escape(s.label)}</span><b>${html_escape(s.value)} · ${fmt_pct_x10(s.pct_x10)}</b></div>")
+        i = i + 1
+    }
+    bar.push("</div>")
+    leg.push("</div>")
+    "${bar}${leg}"
+}
+
+fn period_range(s: PeriodSlice) -> str {
+    if s.start_day.len() == 10 && s.end_day.len() == 10 {
+        "${day_label(s.start_day)} – ${day_label(s.end_day)}"
+    } else {
+        s.label.clone()
+    }
+}
+
+fn short_model_name(name: str) -> str {
+    if name.starts_with("Gemini 4 ") { return name[9..name.len()].clone() }
+    if name.starts_with("Gemini ") { return name[7..name.len()].clone() }
+    if name.starts_with("Claude ") { return name[7..name.len()].clone() }
+    name.clone()
+}
+
+fn top_tool_cats_by_median(ins: AgyInsightsBundle, limit: u64) -> Vec<ToolCatStat> {
+    let raw = ins.tool_cats
+    let out = Vec.new<ToolCatStat>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() && k < limit {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].median_ms > raw[best].median_ms) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    out
+}
+
+fn top_models_by_tool_fail(ins: AgyInsightsBundle, limit: u64) -> Vec<ModelStat> {
+    let raw = ins.top_base_models
+    let out = Vec.new<ModelStat>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() && k < limit {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].tool_fail_x10 > raw[best].tool_fail_x10) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Tab 1: Overview (Story + Lifetime Weekly Journey + Cache + Model Donut)
+// ---------------------------------------------------------------------------
+
+fn tool_smooth_x10(ins: AgyInsightsBundle) -> u64 {
+    if ins.total_tools == 0 { return 0 }
+    let ok_cnt = if ins.total_tools > ins.total_tool_failures { ins.total_tools - ins.total_tool_failures } else { 0 }
+    pct_x10_ratio(ok_cnt, ins.total_tools)
+}
+
+fn tool_stack_segments(ins: AgyInsightsBundle) -> Vec<StackSeg> {
+    let t_segs = Vec.new<StackSeg>()
+    let t_cols = ["#ff743d", "#8759dc", "#0d9488", "#d97706", "#94a3b8"]
+    let t_shown: u64 = 0
+    let tlim = if ins.tool_cats.len() < 4 { ins.tool_cats.len() } else { 4 }
+    let ti: u64 = 0
+    while ti < tlim {
+        let tc = ins.tool_cats[ti]
+        t_shown = t_shown + tc.count
+        t_segs.push(StackSeg {
+            label: tc.category.clone(),
+            value: fmt_commas(tc.count),
+            pct_x10: pct_x10_ratio(tc.count, ins.total_tools),
+            color: t_cols[ti].clone(),
+        })
+        ti = ti + 1
+    }
+    if ins.total_tools > t_shown {
+        let rem = ins.total_tools - t_shown
+        t_segs.push(StackSeg { label: "Other actions", value: fmt_commas(rem), pct_x10: pct_x10_ratio(rem, ins.total_tools), color: "#94a3b8" })
+    }
+    t_segs
+}
+
+fn capacity_verdict_rank(v: str) -> u64 {
+    if v == "Frequently constrained" { 3 }
+    else if v == "Occasionally constrained" { 2 }
+    else if v == "Need more cap checks" { 1 }
+    else { 0 }
+}
+
+fn worse_capacity_verdict(a: str, b: str) -> str {
+    if capacity_verdict_rank(a) >= capacity_verdict_rank(b) { a.clone() } else { b.clone() }
+}

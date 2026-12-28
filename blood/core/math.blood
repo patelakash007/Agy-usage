@@ -1,0 +1,55 @@
+namespace agy_usage
+
+// Behind-the-scenes exact fixed-point integer analytics over parsed CSV tables.
+// Single source of truth: no duplicate CSV loops, no float rounding drift.
+
+// ---------------------------------------------------------------------------
+// Percentages, medians, percentiles
+// ---------------------------------------------------------------------------
+
+// Returns cache hit percentage scaled by 10 (e.g. 907 -> 90.7%).
+pub fn cache_hit_pct_x10(fresh_in: u64, cache_read: u64) -> u64 {
+    let total = fresh_in + cache_read
+    if total == 0 {
+        return 0
+    }
+    (cache_read * 1000 + total / 2) / total
+}
+
+// Non-mutating exact integer median.
+pub fn median_u64(vals: Vec<u64>) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    let s = vals.clone()
+    s.sort()
+    let mid = n / 2
+    if n % 2 == 1 {
+        s[mid]
+    } else {
+        (s[mid - 1] + s[mid]) / 2
+    }
+}
+
+pub fn percentile_u64(vals: Vec<u64>, pct: u64) -> u64 {
+    let n = vals.len()
+    if n == 0 {
+        return 0
+    }
+    let s = vals.clone()
+    s.sort()
+    let idx = (n * pct) / 100
+    if idx >= n { s[n - 1] } else { s[idx] }
+}
+
+pub fn pct_x10_ratio(num: u64, den: u64) -> u64 {
+    if den == 0 { return 0 }
+    (num * 1000 + den / 2) / den
+}
+
+fn call_tps_x10(out_toks: u64, gen_ms: u64) -> u64 {
+    if gen_ms < 50 || out_toks < 10 { return 0 }
+    let scaled = out_toks * 10000
+    (scaled + gen_ms / 2) / gen_ms
+}

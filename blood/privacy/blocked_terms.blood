@@ -1,0 +1,124 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Zero-clone single-pass ASCII case-insensitive byte matcher (16 blocked terms)
+// ---------------------------------------------------------------------------
+
+fn fold_ascii_byte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+fn match_ci_at(s: str, pos: u64, end: u64, needle: str) -> bool {
+    let nlen = needle.len()
+    if pos + nlen > end {
+        return false
+    }
+    let k: u64 = 0
+    while k < nlen {
+        if fold_ascii_byte(s.byte(pos + k)) != needle.byte(k) {
+            return false
+        }
+        k = k + 1
+    }
+    true
+}
+
+fn is_blocked_public_span(s: str, start: u64, end: u64) -> bool {
+    let i = start
+    while i < end {
+        let b = fold_ascii_byte(s.byte(i))
+        if b == 112 {
+            // 'p': paid_inr, paid-inr, paid inr, paid_usd, paid-usd
+            if match_ci_at(s, i, end, "paid_inr")
+                || match_ci_at(s, i, end, "paid-inr")
+                || match_ci_at(s, i, end, "paid inr")
+                || match_ci_at(s, i, end, "paid_usd")
+                || match_ci_at(s, i, end, "paid-usd") {
+                return true
+            }
+        } else if b == 105 {
+            // 'i': inr/usd, inr per usd
+            if match_ci_at(s, i, end, "inr/usd")
+                || match_ci_at(s, i, end, "inr per usd") {
+                return true
+            }
+        } else if b == 117 {
+            // 'u': usd_per_inr, usd-per-inr, usd/inr, usd per inr
+            if match_ci_at(s, i, end, "usd_per_inr")
+                || match_ci_at(s, i, end, "usd-per-inr")
+                || match_ci_at(s, i, end, "usd/inr")
+                || match_ci_at(s, i, end, "usd per inr") {
+                return true
+            }
+        } else if b == 116 {
+            // 't': total_paid, total paid
+            if match_ci_at(s, i, end, "total_paid")
+                || match_ci_at(s, i, end, "total paid") {
+                return true
+            }
+        } else if b == 114 {
+            // 'r': rupee, word-bounded rs.
+            if match_ci_at(s, i, end, "rupee") {
+                return true
+            }
+            if match_ci_at(s, i, end, "rs.") {
+                let prev_is_word = if i == start {
+                    false
+                } else {
+                    let pb = s.byte(i - 1)
+                    (pb >= 48 && pb <= 57) || (pb >= 65 && pb <= 90) || (pb >= 97 && pb <= 122) || pb == 95
+                }
+                if !prev_is_word {
+                    return true
+                }
+            }
+        } else if b == 226 {
+            // 0xE2: UTF-8 lead byte for ₹ (0xE2 0x82 0xB9)
+            if i + 3 <= end && s.byte(i + 1) == 130 && s.byte(i + 2) == 185 {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn is_blocked_public_line(ln: str) -> bool {
+    is_blocked_public_span(ln, 0, ln.len())
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests (pure byte/string inputs for `blood test --engine vm`)
+// ---------------------------------------------------------------------------
+
+test "is_blocked_public_line matches all 16 blocked terms case-insensitively" {
+    assert is_blocked_public_line("PAID_INR=1999")
+    assert is_blocked_public_line("flag --Paid-Inr 500")
+    assert is_blocked_public_line("amount paid INR today")
+    assert is_blocked_public_line("rate INR/USD=84")
+    assert is_blocked_public_line("Inr Per Usd estimate")
+    assert is_blocked_public_line("USD_PER_INR=0.012")
+    assert is_blocked_public_line("Usd-Per-Inr=0.012")
+    assert is_blocked_public_line("fx USD/inr")
+    assert is_blocked_public_line("Usd Per Inr rate")
+    assert is_blocked_public_line("TOTAL_PAID: 4200")
+    assert is_blocked_public_line("Total Paid this year")
+    assert is_blocked_public_line("PAID_USD=20")
+    assert is_blocked_public_line("Paid-Usd=20")
+    assert is_blocked_public_line("cost in RuPeE")
+    assert is_blocked_public_line("Rs. 1500")
+    assert is_blocked_public_line("(rs. 100)")
+    assert is_blocked_public_line("rs.")
+    assert is_blocked_public_line("Plan cost: ₹1999")
+    assert is_blocked_public_line("₹")
+
+    // Safe lines, word-boundary checks, and near-end-of-line checks
+    assert !is_blocked_public_line("")
+    assert !is_blocked_public_line("p")
+    assert !is_blocked_public_line("pa")
+    assert !is_blocked_public_line("rs")
+    assert !is_blocked_public_line("in the last 24 hours.")
+    assert !is_blocked_public_line("headers.length")
+    assert !is_blocked_public_line("2026-12-27,10,1.00,Gemini 4 Neon · → $12.50")
+    assert !is_blocked_public_line("timestamp_local,cli_version,lifetime_api_usd")
+}

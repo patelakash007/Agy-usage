@@ -3,12 +3,15 @@ Package {
     version: "1.0.0"
     entry: "agy_usage.main"
     batches: [
-        Batch { name: "csv", marks: [.Early], include: ["csv.blood"] }
-        Batch { name: "privacy", marks: [.Early], include: ["privacy.blood"] }
-        Batch { name: "scanner", marks: [.Early], include: ["scanner.blood"] }
-        Batch { name: "analyze", marks: [.Early], include: ["analyze.blood"] }
-        Batch { name: "insights", marks: [.Early], include: ["insights.blood"] }
-        Batch { name: "dashboard", include: ["dashboard.blood"] }
-        Batch { name: "main", include: ["main.blood"] }
+        Batch { name: "core", marks: [.Early], include: ["core"] }
+        Batch { name: "csv", marks: [.Early], include: ["csv"] }
+        Batch { name: "privacy", marks: [.Early], include: ["privacy"] }
+        Batch { name: "scan", marks: [.Early], include: ["scan"] }
+        Batch { name: "live", marks: [.Early], include: ["live"] }
+        Batch { name: "analyze", marks: [.Early], include: ["analyze"] }
+        Batch { name: "insights", marks: [.Early], include: ["insights"] }
+        Batch { name: "store", marks: [.Early], include: ["store"] }
+        Batch { name: "dashboard", include: ["dashboard"] }
+        Batch { name: "app", include: ["app"] }
     ]
 }

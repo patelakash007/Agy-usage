@@ -1,0 +1,97 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// FINDINGS.md quick-status updater (preserves notes below marker)
+// ---------------------------------------------------------------------------
+
+struct FindingsInput {
+    existing: str
+    timestamp: str
+    live_ok: bool
+    quota: QuotaSnapshot
+    rows: u64
+    latest_life_tokens: u64
+    latest_life_usd_x10000: u64
+    overall_cache_hit_x10: u64
+    cache_saved_x10000: u64
+    gemini_share_pct: u64
+    third_party_share_pct: u64
+    prior_cost_x10000: u64
+    recent_cost_x10000: u64
+    delta_cost_neg: bool
+    delta_cost_abs_x10000: u64
+}
+
+struct FindingsResult {
+    ok: bool
+    content: str
+    error: str
+}
+
+fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
+    let marker = "<!-- end quick status -->"
+    let tail = if inp.existing.len() == 0 {
+        "${marker}\n"
+    } else {
+        let pos_opt = (try inp.existing.find(marker)).ok()
+        match pos_opt {
+            .Some(pos) => inp.existing[pos..inp.existing.len()].clone(),
+            .None => {
+                return FindingsResult {
+                    ok: false,
+                    content: "",
+                    error: "FINDINGS.md is missing '${marker}'; refusing to overwrite to protect private notes.\n",
+                }
+            }
+        }
+    }
+
+    let status_note = if inp.live_ok {
+        "Live quota captured and saved."
+    } else {
+        "Refreshed from saved CSV history (live quota offline)."
+    }
+    let g5 = if inp.quota.has_gemini_5h { fmt_quota_pct_x10000(inp.quota.gemini_5h_x10000) } else { "n/a" }
+    let gw = if inp.quota.has_gemini_weekly { fmt_quota_pct_x10000(inp.quota.gemini_weekly_x10000) } else { "n/a" }
+    let t5 = if inp.quota.has_3p_5h { fmt_quota_pct_x10000(inp.quota.third_party_5h_x10000) } else { "n/a" }
+    let tw = if inp.quota.has_3p_weekly { fmt_quota_pct_x10000(inp.quota.third_party_weekly_x10000) } else { "n/a" }
+    let bsign = if inp.delta_cost_neg { "-" } else { "+" }
+
+    let head = "# Antigravity usage on this phone\n\n"
+    head.push("Updated ${inp.timestamp} local time · CLI ${inp.quota.cli_version} · ${fmt_commas(inp.rows)} saved quota readings\n\n")
+    head.push("## At a glance\n\n")
+    head.push("- **Status:** ${status_note}\n")
+    head.push("- **Quota left:** Gemini ${g5} 5h · ${gw} week | Claude & GPT ${t5} 5h · ${tw} week\n")
+    head.push("- **Value & cache:** ${fmt_commas(inp.latest_life_tokens)} tokens · ${fmt_dollars_x10000(inp.latest_life_usd_x10000)} API value · ${fmt_pct_x10(inp.overall_cache_hit_x10)} overall cache (${fmt_dollars_x10000(inp.cache_saved_x10000)} saved)\n")
+    head.push("- **Pools:** Gemini ${inp.gemini_share_pct}% · Claude & GPT ${inp.third_party_share_pct}%\n")
+    head.push("- **What changed:** 7-day API value ${fmt_dollars_x10000(inp.prior_cost_x10000)} -> ${fmt_dollars_x10000(inp.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(inp.delta_cost_abs_x10000)})\n\n")
+    head.push("Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and ~$4.45/week (2:1).\n\n")
+    head.push(tail)
+
+    FindingsResult {
+        ok: true,
+        content: head,
+        error: "",
+    }
+}
+
+test "regenerate_findings_md preserves private tail and fails closed without marker" {
+    let md = "old\n<!-- end quick status -->\nPRIVATE NOTES\n"
+    let res = regenerate_findings_md(FindingsInput {
+        existing: md, timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
+        rows: 5, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
+        overall_cache_hit_x10: 900, cache_saved_x10000: 20000,
+        gemini_share_pct: 95, third_party_share_pct: 5,
+        prior_cost_x10000: 50000, recent_cost_x10000: 40000, delta_cost_neg: true, delta_cost_abs_x10000: 10000,
+    })
+    assert res.ok
+    assert res.content.contains("PRIVATE NOTES")
+    assert res.content.contains("<!-- end quick status -->")
+    assert !regenerate_findings_md(FindingsInput {
+        existing: "no marker here\n", timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
+        rows: 1, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
+        overall_cache_hit_x10: 900, cache_saved_x10000: 20000,
+        gemini_share_pct: 95, third_party_share_pct: 5,
+        prior_cost_x10000: 0, recent_cost_x10000: 0, delta_cost_neg: false, delta_cost_abs_x10000: 0,
+    }).ok
+}

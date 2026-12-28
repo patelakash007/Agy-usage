@@ -1,0 +1,183 @@
+namespace agy_usage
+
+// 5. 2D Speed vs Cost Bubble Map for Models (Top-right = Fast & Low Cost!)
+fn svg_model_bubble_map(models: [ModelStat]) -> str {
+    // Pick up to 5 models with calls >= 20 and valid timing/cost
+    let pts = Vec.new<ModelStat>()
+    let i: u64 = 0
+    while i < models.len() && pts.len() < 5 {
+        let m = models[i]
+        let ref_c = if m.median_cost_task_x10000 > 0 { m.median_cost_task_x10000 } else { m.mean_cost_task_x10000 }
+        if m.calls >= 15 && m.ttft_p50_ms > 0 && ref_c > 0 {
+            pts.push(m.clone())
+        }
+        i = i + 1
+    }
+    if pts.len() < 2 { return "" }
+
+    let min_ttft: u64 = std.u64.MAX
+    let max_ttft: u64 = 0
+    let min_cost: u64 = std.u64.MAX
+    let max_cost: u64 = 0
+    let max_calls: u64 = 1
+    i = 0
+    while i < pts.len() {
+        let m = pts[i]
+        let ref_c = if m.median_cost_task_x10000 > 0 { m.median_cost_task_x10000 } else { m.mean_cost_task_x10000 }
+        if m.ttft_p50_ms < min_ttft { min_ttft = m.ttft_p50_ms }
+        if m.ttft_p50_ms > max_ttft { max_ttft = m.ttft_p50_ms }
+        if ref_c < min_cost { min_cost = ref_c }
+        if ref_c > max_cost { max_cost = ref_c }
+        if m.calls > max_calls { max_calls = m.calls }
+        i = i + 1
+    }
+    let span_t = if max_ttft > min_ttft { max_ttft - min_ttft } else { 1000 }
+    let span_c = if max_cost > min_cost { max_cost - min_cost } else { 500 }
+
+    let colors = ["#ff743d", "#8759dc", "#0d9488", "#d97706", "#64748b"]
+    let svg = "<div class=\"viz-box\"><svg viewBox=\"0 0 340 184\" width=\"100%\" role=\"img\" aria-label=\"Model speed versus cost per task\">"
+    // Soft grid & sweet-spot highlight (top-right = faster wait + cheaper per task)
+    svg.push("<rect x=\"28\" y=\"16\" width=\"294\" height=\"134\" rx=\"14\" fill=\"var(--track)\" opacity=\"0.55\"/>")
+    svg.push("<rect x=\"175\" y=\"16\" width=\"147\" height=\"67\" rx=\"12\" fill=\"var(--mint)\" opacity=\"0.55\"/>")
+    svg.push("<line x1=\"175\" y1=\"16\" x2=\"175\" y2=\"150\" stroke=\"var(--edge)\" stroke-width=\"1.2\" stroke-dasharray=\"3 3\"/>")
+    svg.push("<line x1=\"28\" y1=\"83\" x2=\"322\" y2=\"83\" stroke=\"var(--edge)\" stroke-width=\"1.2\" stroke-dasharray=\"3 3\"/>")
+    svg.push("<text x=\"314\" y=\"30\" text-anchor=\"end\" font-size=\"10\" font-weight=\"800\" fill=\"var(--leaf)\">Fast &amp; low cost</text>")
+    svg.push("<text x=\"36\" y=\"144\" font-size=\"9.5\" font-weight=\"650\" fill=\"var(--soft)\">Slower / pricier</text>")
+    svg.push("<text x=\"175\" y=\"168\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"var(--soft)\">← Longer wait   ·   Faster first word →</text>")
+    svg.push("<text x=\"12\" y=\"84\" text-anchor=\"middle\" font-size=\"9.5\" font-weight=\"700\" fill=\"var(--soft)\" transform=\"rotate(-90 12 84)\">Cheaper ↑</text>")
+
+    let cxs = Vec.new<u64>()
+    let cys = Vec.new<u64>()
+    let rads = Vec.new<u64>()
+    i = 0
+    while i < pts.len() {
+        let m = pts[i]
+        let ref_c = if m.median_cost_task_x10000 > 0 { m.median_cost_task_x10000 } else { m.mean_cost_task_x10000 }
+        let x_off = ((max_ttft - m.ttft_p50_ms) * 224 + span_t / 2) / span_t
+        let cx = 58 + x_off
+        let y_off = ((ref_c - min_cost) * 80 + span_c / 2) / span_c
+        let cy = 44 + y_off
+        let rad = 10 + ((m.calls * 14 + max_calls / 2) / max_calls)
+        let col = colors[i % colors.len()]
+        cxs.push(cx)
+        cys.push(cy)
+        rads.push(rad)
+        svg.push("<circle cx=\"${cx}\" cy=\"${cy}\" r=\"${rad}\" fill=\"${col}\" opacity=\"0.24\" stroke=\"${col}\" stroke-width=\"2\"/>")
+        svg.push("<circle cx=\"${cx}\" cy=\"${cy}\" r=\"4\" fill=\"${col}\"/>")
+        i = i + 1
+    }
+
+    // Place labels avoiding all bubble circles AND all previously placed labels;
+    // draw a thin leader line whenever a label sits away from its bubble edge.
+    let placed_x1 = Vec.new<u64>()
+    let placed_x2 = Vec.new<u64>()
+    let placed_y = Vec.new<u64>()
+    i = 0
+    while i < pts.len() {
+        let lbl = short_model_name(pts[i].name)
+        let lw = lbl.len() * 6 + 6
+        let cx = cxs[i]
+        let cy = cys[i]
+        let rad = rads[i]
+
+        // 8 candidate anchor boxes (lx_left, ly_baseline, anchor_mode: 0=start, 1=middle, 2=end)
+        let cand_lx = Vec.new<u64>()
+        let cand_ly = Vec.new<u64>()
+        let cand_am = Vec.new<u64>()
+        // 0: above centered
+        cand_lx.push(if cx > lw / 2 { cx - lw / 2 } else { 32 })
+        cand_ly.push(if cy > rad + 18 { cy - rad - 6 } else { 30 })
+        cand_am.push(1)
+        // 1: below centered
+        cand_lx.push(if cx > lw / 2 { cx - lw / 2 } else { 32 })
+        cand_ly.push(if cy + rad + 16 <= 146 { cy + rad + 14 } else { 146 })
+        cand_am.push(1)
+        // 2: right of bubble
+        cand_lx.push(if cx + rad + 8 + lw <= 318 { cx + rad + 8 } else if 318 > lw { 318 - lw } else { 32 })
+        cand_ly.push(cy + 4)
+        cand_am.push(0)
+        // 3: left of bubble
+        cand_lx.push(if cx > rad + 8 + lw { cx - rad - 8 - lw } else { 32 })
+        cand_ly.push(cy + 4)
+        cand_am.push(2)
+        // 4: upper-left offset
+        cand_lx.push(if cx > rad + 12 + lw { cx - rad - 12 - lw } else { 32 })
+        cand_ly.push(if cy > 34 { cy - 10 } else { 30 })
+        cand_am.push(2)
+        // 5: lower-left offset
+        cand_lx.push(if cx > rad + 12 + lw { cx - rad - 12 - lw } else { 32 })
+        cand_ly.push(if cy + 20 <= 146 { cy + 20 } else { 146 })
+        cand_am.push(2)
+        // 6: lower-right offset
+        cand_lx.push(if cx + rad + 10 + lw <= 318 { cx + rad + 10 } else if 318 > lw { 318 - lw } else { 32 })
+        cand_ly.push(if cy + 20 <= 146 { cy + 20 } else { 146 })
+        cand_am.push(0)
+        // 7: far below centered
+        cand_lx.push(if cx > lw / 2 { cx - lw / 2 } else { 32 })
+        cand_ly.push(if cy + rad + 30 <= 146 { cy + rad + 28 } else { 146 })
+        cand_am.push(1)
+
+        let best_k: u64 = 0
+        let best_score: u64 = std.u64.MAX
+        let ck: u64 = 0
+        while ck < cand_lx.len() {
+            let x1 = if cand_lx[ck] < 32 { 32 } else if cand_lx[ck] + lw > 318 { if 318 > lw { 318 - lw } else { 32 } } else { cand_lx[ck] }
+            let x2 = x1 + lw
+            let ly = cand_ly[ck]
+            let y1 = if ly > 11 { ly - 11 } else { 0 }
+            let y2 = ly + 2
+            let score: u64 = ck * 2
+            // Avoid top-right quadrant legend text ("Fast & low cost" at x>215, y<34)
+            if x2 > 215 && y1 < 34 { score = score + 120 }
+            // Avoid bottom-left legend ("Slower / pricier" at x<125, y>132)
+            if x1 < 125 && y2 > 132 { score = score + 120 }
+            // Check overlap with ALL bubble circles
+            let bi: u64 = 0
+            while bi < cxs.len() {
+                let bx1 = if cxs[bi] > rads[bi] + 2 { cxs[bi] - rads[bi] - 2 } else { 0 }
+                let bx2 = cxs[bi] + rads[bi] + 2
+                let by1 = if cys[bi] > rads[bi] + 2 { cys[bi] - rads[bi] - 2 } else { 0 }
+                let by2 = cys[bi] + rads[bi] + 2
+                if x1 < bx2 && x2 > bx1 && y1 < by2 && y2 > by1 {
+                    score = score + 200
+                }
+                bi = bi + 1
+            }
+            // Check overlap with previously placed labels
+            let pi2: u64 = 0
+            while pi2 < placed_x1.len() {
+                let py1 = if placed_y[pi2] > 12 { placed_y[pi2] - 12 } else { 0 }
+                let py2 = placed_y[pi2] + 3
+                if x1 < placed_x2[pi2] + 4 && x2 + 4 > placed_x1[pi2] && y1 < py2 && y2 > py1 {
+                    score = score + 300
+                }
+                pi2 = pi2 + 1
+            }
+            if score < best_score {
+                best_score = score
+                best_k = ck
+            }
+            ck = ck + 1
+        }
+
+        let fx1 = if cand_lx[best_k] < 32 { 32 } else if cand_lx[best_k] + lw > 318 { if 318 > lw { 318 - lw } else { 32 } } else { cand_lx[best_k] }
+        let fx2 = fx1 + lw
+        let fly = cand_ly[best_k]
+        let mid_x = (fx1 + fx2) / 2
+        let mid_y = if fly > 4 { fly - 4 } else { fly }
+        let dx = if mid_x > cx { mid_x - cx } else { cx - mid_x }
+        let dy = if mid_y > cy { mid_y - cy } else { cy - mid_y }
+        if dx > rad + 10 || dy > rad + 12 {
+            let tx = if mid_x < cx { fx2 + 2 } else if mid_x > cx { if fx1 > 2 { fx1 - 2 } else { fx1 } } else { mid_x }
+            svg.push("<line x1=\"${cx}\" y1=\"${cy}\" x2=\"${tx}\" y2=\"${mid_y}\" stroke=\"var(--soft)\" stroke-width=\"1\" stroke-dasharray=\"2 2\" opacity=\"0.55\"/>")
+        }
+        placed_x1.push(fx1)
+        placed_x2.push(fx2)
+        placed_y.push(fly)
+        let _am = cand_am[best_k]
+        svg.push("<text x=\"${mid_x}\" y=\"${fly}\" text-anchor=\"middle\" font-size=\"10.5\" font-weight=\"800\" fill=\"var(--ink)\">${html_escape(lbl)}</text>")
+        i = i + 1
+    }
+    svg.push("</svg></div>")
+    svg
+}

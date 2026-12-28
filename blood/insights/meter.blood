@@ -1,0 +1,136 @@
+namespace agy_usage
+
+fn slice_meter_window(calls: [AgyCallSample], pool: str, start_sec: u64, end_sec: u64, complete: bool) -> MeterCycle needs { std.sys.Clock } {
+    let task_set = std.Set.new<u64>()
+    let n_calls: u64 = 0
+    let fresh: u64 = 0
+    let cache: u64 = 0
+    let out_t: u64 = 0
+    let think: u64 = 0
+    let total: u64 = 0
+    let cost_m: u64 = 0
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let info = agy_model_by_enum(c.model_eid)
+        if info.pool == pool && c.ts_sec >= start_sec && c.ts_sec < end_sec {
+            n_calls = n_calls + 1
+            if c.task_id > 0 { task_set.insert(c.task_id) }
+            fresh = fresh + c.fresh_in
+            cache = cache + c.cache_read
+            out_t = out_t + c.out
+            think = think + c.thinking
+            total = total + c.total
+            cost_m = cost_m + c.cost_micro
+        }
+        i = i + 1
+    }
+    let cost_x = micro_to_x10000(cost_m)
+    let tasks = task_set.len()
+    let elapsed_h = if end_sec > start_sec { (end_sec - start_sec) / 3600 } else { 0 }
+    MeterCycle {
+        pool: pool.clone(),
+        start_label: fmt_epoch_short(start_sec),
+        end_label: fmt_epoch_short(end_sec),
+        elapsed_hours: elapsed_h,
+        complete,
+        calls: n_calls,
+        tasks,
+        total_tokens: total,
+        cost_x10000: cost_x,
+        cache_hit_x10: cache_hit_pct_x10(fresh, cache),
+        thinking_share_x10: pct_x10_ratio(think, out_t),
+        avg_cost_task_x10000: if tasks > 0 { (cost_x + tasks / 2) / tasks } else { 0 },
+    }
+}
+
+fn empty_meter_cycle(pool: str) -> MeterCycle {
+    MeterCycle {
+        pool: pool.clone(), start_label: "", end_label: "", elapsed_hours: 0, complete: false,
+        calls: 0, tasks: 0, total_tokens: 0, cost_x10000: 0,
+        cache_hit_x10: 0, thinking_share_x10: 0, avg_cost_task_x10000: 0,
+    }
+}
+
+fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now_sec: u64) -> MeterWeekPair needs { std.sys.Clock } {
+    // Collect distinct weekly reset timestamps (deduplicated within 1800s jitter).
+    let resets = Vec.new<u64>()
+    let i: u64 = 0
+    while i < hrows.len() {
+        let iso = if pool == "3p" { hrows[i].third_party_weekly_reset } else { hrows[i].gemini_weekly_reset }
+        if iso.len() >= 19 {
+            if (try std.time.parse_rfc3339(iso)).ok() is .Some(ts) {
+                let sec = (ts.ns / 1000000000).to_u64()
+                let dup = false
+                let k: u64 = 0
+                while k < resets.len() {
+                    let diff = if sec > resets[k] { sec - resets[k] } else { resets[k] - sec }
+                    if diff < 3600 { dup = true; break }
+                    k = k + 1
+                }
+                if !dup { resets.push(sec) }
+            }
+        }
+        i = i + 1
+    }
+    resets.sort()
+    let week_sec: u64 = 604800
+    let completed = Vec.new<MeterCycle>()
+    if resets.len() == 0 {
+        return MeterWeekPair {
+            pool: pool.clone(), has_pair: false, matched_hours: 0,
+            current: empty_meter_cycle(pool),
+            prior_full: empty_meter_cycle(pool),
+            prior_matched: empty_meter_cycle(pool),
+            completed,
+        }
+    }
+
+    let grace_sec: u64 = 120
+    let cur_end = resets[resets.len() - 1]
+    let raw_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
+    // Prior cycle: use previous reset if distinct, else raw_start - 7d -> raw_start
+    let prior_end = if resets.len() >= 2 && resets[resets.len() - 2] <= raw_start + 3600 {
+        resets[resets.len() - 2]
+    } else {
+        raw_start
+    }
+    // Include the triggering call whose request start (t1) precedes server reset_time by seconds
+    let cur_start = if raw_start > grace_sec && raw_start - grace_sec >= prior_end {
+        raw_start - grace_sec
+    } else {
+        raw_start
+    }
+    let cur_obs_end = if now_sec < cur_end {
+        if now_sec > raw_start { now_sec + 1 } else { raw_start }
+    } else {
+        cur_end
+    }
+    let current = slice_meter_window(calls, pool, cur_start, cur_obs_end, now_sec >= cur_end)
+    let matched_sec = if cur_obs_end > raw_start { cur_obs_end - raw_start } else { 0 }
+
+    let prior_start = if prior_end > week_sec + grace_sec { prior_end - week_sec - grace_sec } else if prior_end > week_sec { prior_end - week_sec } else { 0 }
+    let prior_full = slice_meter_window(calls, pool, prior_start, prior_end, true)
+    let prior_match_end = if prior_start + matched_sec + grace_sec < prior_end { prior_start + matched_sec + grace_sec } else { prior_end }
+    let prior_matched = slice_meter_window(calls, pool, prior_start, prior_match_end, true)
+
+    let r_idx: u64 = 0
+    while r_idx < resets.len() {
+        let re = resets[r_idx]
+        if re <= now_sec {
+            let rs = if re > week_sec + grace_sec { re - week_sec - grace_sec } else if re > week_sec { re - week_sec } else { 0 }
+            completed.push(slice_meter_window(calls, pool, rs, re, true))
+        }
+        r_idx = r_idx + 1
+    }
+
+    MeterWeekPair {
+        pool: pool.clone(),
+        has_pair: current.calls > 0 || prior_full.calls > 0,
+        matched_hours: matched_sec / 3600,
+        current,
+        prior_full,
+        prior_matched,
+        completed,
+    }
+}

@@ -1,0 +1,58 @@
+namespace agy_usage
+
+fn build_tool_categories(tools: [AgyToolSample]) -> (Vec<ToolCatStat>, u64) {
+    let counts = Map.new<str, u64>()
+    let fails = Map.new<str, u64>()
+    let durs = Map.new<str, Vec<u64>>()
+    let total_fails: u64 = 0
+    let i: u64 = 0
+    while i < tools.len() {
+        let t = tools[i]
+        let prev = counts.lookup(t.category) ?? 0
+        counts.insert(t.category.clone(), prev + 1)
+        if t.failed {
+            total_fails = total_fails + 1
+            let pf = fails.lookup(t.category) ?? 0
+            fails.insert(t.category.clone(), pf + 1)
+        }
+        if t.has_duration {
+            let dv = durs.remove(t.category) ?? Vec.new<u64>()
+            dv.push(t.duration_ms)
+            durs.insert(t.category.clone(), dv)
+        }
+        i = i + 1
+    }
+    let raw = Vec.new<ToolCatStat>()
+    for cat in counts.keys_view() {
+        let c = counts.lookup(cat) ?? 0
+        let f = fails.lookup(cat) ?? 0
+        let dv = durs.lookup(cat) ?? Vec.new<u64>()
+        raw.push(ToolCatStat {
+            category: cat.clone(),
+            count: c,
+            failures: f,
+            fail_x10: pct_x10_ratio(f, c),
+            median_ms: median_u64(dv),
+        })
+    }
+    // Sort descending by count
+    let out = Vec.new<ToolCatStat>()
+    let used = Vec.filled<bool>(raw.len(), false)
+    let k: u64 = 0
+    while k < raw.len() {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw.len() {
+            if !used[j] && (best == std.u64.MAX || raw[j].count > raw[best].count) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            out.push(raw[best].clone())
+        }
+        k = k + 1
+    }
+    (out, total_fails)
+}

@@ -1,0 +1,136 @@
+namespace agy_usage
+
+struct JsonQuery {
+    json: str
+    key: str
+}
+
+fn find_json_object_bounds(raw: str, pos: u64) -> Vec<u64> {
+    let bounds = std.Vec.new<u64>()
+    let bs = std.bytes.of_str(raw)
+    let n = bs.len()
+    let start = pos
+    let depth: u64 = 0
+    let found_open = false
+    while start > 0 {
+        start = start - 1
+        let b = bs[start]
+        if b == 125 {
+            depth = depth + 1
+        } else if b == 123 {
+            if depth == 0 {
+                found_open = true
+                break
+            }
+            depth = depth - 1
+        }
+    }
+    if !found_open {
+        return bounds
+    }
+    let end = start + 1
+    let d2: u64 = 1
+    let in_str = false
+    let esc = false
+    while end < n && d2 > 0 {
+        let b = bs[end]
+        if in_str {
+            if esc { esc = false }
+            else if b == 92 { esc = true }
+            else if b == 34 { in_str = false }
+        } else {
+            if b == 34 { in_str = true }
+            else if b == 123 { d2 = d2 + 1 }
+            else if b == 125 { d2 = d2 - 1 }
+        }
+        end = end + 1
+    }
+    if d2 == 0 {
+        bounds.push(start)
+        bounds.push(end)
+    }
+    bounds
+}
+
+fn json_extract_number_x10000(q: JsonQuery) -> Option<u64> {
+    let needle = "\"${q.key}\""
+    let pos_opt = (try q.json.find(needle)).ok()
+    match pos_opt {
+        .None => .None,
+        .Some(pos) => {
+            let bs = std.bytes.of_str(q.json)
+            let n = bs.len()
+            let i = pos + needle.len()
+            while i < n && bs[i] != 58 { i = i + 1 }
+            if i >= n { return .None }
+            i = i + 1
+            while i < n && (bs[i] == 32 || bs[i] == 9 || bs[i] == 10 || bs[i] == 13) { i = i + 1 }
+            let start = i
+            let has_digit = false
+            while i < n && ((bs[i] >= 48 && bs[i] <= 57) || bs[i] == 46) {
+                if bs[i] >= 48 && bs[i] <= 57 { has_digit = true }
+                i = i + 1
+            }
+            if !has_digit { return .None }
+            let val = csv_parse_usd_x10000(bs.view_of(), start, i)
+            if val > 10000 { return .None }
+            .Some(val)
+        }
+    }
+}
+
+fn json_extract_string(q: JsonQuery) -> str {
+    let needle = "\"${q.key}\""
+    let pos_opt = (try q.json.find(needle)).ok()
+    match pos_opt {
+        .None => "",
+        .Some(pos) => {
+            let bs = std.bytes.of_str(q.json)
+            let n = bs.len()
+            let i = pos + needle.len()
+            while i < n && bs[i] != 58 { i = i + 1 }
+            if i >= n { return "" }
+            i = i + 1
+            while i < n && (bs[i] == 32 || bs[i] == 9 || bs[i] == 10 || bs[i] == 13) { i = i + 1 }
+            if i >= n || bs[i] != 34 { return "" }
+            i = i + 1
+            let out = ""
+            while i < n {
+                let b = bs[i]
+                if b == 92 && i + 1 < n {
+                    let nxt = bs[i + 1]
+                    if nxt == 34 { out.push("\"") }
+                    else if nxt == 92 { out.push("\\") }
+                    else if nxt == 110 { out.push(" ") }
+                    else { out.push(q.json[i + 1..i + 2].clone()) }
+                    i = i + 2
+                } else if b == 34 {
+                    break
+                } else {
+                    let w = utf8_char_len(b)
+                    let end = if i + w <= n { i + w } else { n }
+                    out.push(q.json[i..end].clone())
+                    i = end
+                }
+            }
+            out
+        }
+    }
+}
+
+fn find_bucket_object(q: JsonQuery) -> Option<str> {
+    let id_under = q.key.replace("-", "_")
+    let p1 = (try q.json.find("\"${q.key}\"")).ok()
+    let pos_opt: Option<u64> = match p1 {
+        .Some(p) => .Some(p),
+        .None => (try q.json.find("\"${id_under}\"")).ok(),
+    }
+    match pos_opt {
+        .None => .None,
+        .Some(pos) => {
+            let bounds = find_json_object_bounds(q.json, pos)
+            if bounds.len() < 2 { return .None }
+            .Some(q.json[bounds[0]..bounds[1]].clone())
+        }
+    }
+}

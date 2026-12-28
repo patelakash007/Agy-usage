@@ -1,0 +1,181 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Public entry points
+// ---------------------------------------------------------------------------
+
+pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> str {
+    let total = rows.len()
+    if total == 0 { return view_note("No daily history recorded yet.") }
+    let start_idx = if max_days > 0 && total > max_days { total - max_days } else { 0 }
+    let peak: u64 = 0
+    let j = start_idx
+    while j < total {
+        if rows[j].cost_x10000 > peak { peak = rows[j].cost_x10000 }
+        j = j + 1
+    }
+    let out = ""
+    let k = start_idx
+    while k < total {
+        let cost = rows[k].cost_x10000
+        let pct = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
+        let dlabel = day_label(rows[k].day)
+        if cost == 0 { out.push(view_zero_bar(dlabel)) }
+        else { out.push(view_bar(dlabel, fmt_money_ui(cost), pct, "#8759dc")) }
+        k = k + 1
+    }
+    out
+}
+
+pub fn render_insights_dashboard(
+    s: HistorySummary,
+    d: DailySummary,
+    _bridge: PeriodBridge,
+    _win: ChartWindows,
+    _daily_bars: str,
+    ins: AgyInsightsBundle,
+) -> str {
+    if s.rows == 0 && d.days == 0 && !ins.has_scan {
+        let empty = "<div class=\"card\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your usage and populate this dashboard.</p></div>"
+        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Lifetime", change: "No readings", stamp: "" })
+    }
+
+    let life = ins.lifetime
+    let hero_tok = if life.total_tokens > 0 { life.total_tokens } else { d.total_tokens }
+    let first_day = if ins.anchor_weeks.len() > 0 { ins.anchor_weeks[0].start_day } else { "" }
+    let since = if first_day.len() == 10 { day_label(first_day) } else { "Day 1" }
+    let hdr = ShellHeader {
+        tokens_headline: fmt_compact_u64(hero_tok),
+        sub_label: "Lifetime · since ${since}",
+        change: "${fmt_money_ui(life.cost_x10000)} · ${fmt_commas(life.tasks)} tasks",
+        stamp: day_label(ins.coverage_day),
+    }
+
+    let body = ""
+    body.push(render_overview_cards(ins, d))
+    body.push(render_pace_cards(ins, s))
+    body.push(render_compare_cards(ins))
+    body.push(render_daily_cards(ins))
+    body.push(render_signals_cards(ins))
+
+    dashboard_shell(body, hdr)
+}
+
+test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining quota" {
+    let s = HistorySummary {
+        rows: 10, days: 5, tok_max: 50000000, tok_p50: 10000000, tok_p95: 40000000,
+        latest_calls: 100, latest_life_tokens: 100000000, latest_life_usd_x10000: 500000,
+        latest_5h_tokens: 5000000, latest_5h_usd_x10000: 20000,
+        usd_5h_p50_x10000: 15000, usd_5h_p95_x10000: 30000, usd_5h_peak_x10000: 40000,
+    }
+    let d = DailySummary {
+        days: 14, calls_sum: 100, total_tokens: 100000000, cost_x10000: 500000,
+        gemini_cost_x10000: 480000, third_party_cost_x10000: 20000, cache_saved_x10000: 1500000,
+    }
+    let br = PeriodBridge {
+        prior_days: 7, recent_days: 7, prior_calls: 40, recent_calls: 60,
+        prior_tokens: 40000000, recent_tokens: 60000000, prior_cost_x10000: 200000, recent_cost_x10000: 300000,
+        prior_cache_hit_x10: 910, recent_cache_hit_x10: 940, delta_cost_neg: false, delta_cost_abs_x10000: 100000,
+    }
+    let win = ChartWindows { range_label: "Dec 15–28", total_7d_x10000: 300000, total_14d_x10000: 500000, avg_14d_x10000: 35714, total_30d_x10000: 500000, tokens_7d: 60000000, tokens_30d: 100000000 }
+    let p7 = PeriodSlice {
+        label: "This meter week", start_day: "2026-12-25", end_day: "2026-12-28", days: 4, calls: 60, tasks: 12,
+        fresh_in: 3000000, cache_read: 55000000, out: 2000000, thinking: 800000, visible: 1200000, total_tokens: 60000000,
+        cost_x10000: 300000, uncached_x10000: 1200000, cache_saved_x10000: 900000, cache_hit_x10: 948, thinking_share_x10: 400, out_share_x10: 33,
+        avg_tokens_task: 5000000, avg_cost_task_x10000: 25000,
+    }
+    let aw: Vec<AnchorWeek> = [
+        AnchorWeek { index: 1, start_day: "2026-11-27", end_day: "2026-12-03", calls: 50, total_tokens: 40000000, cost_x10000: 200000, cache_saved_x10000: 600000, cache_hit_x10: 900, active_days: 6, is_current: false },
+        AnchorWeek { index: 2, start_day: "2026-12-04", end_day: "2026-12-10", calls: 60, total_tokens: 60000000, cost_x10000: 300000, cache_saved_x10000: 900000, cache_hit_x10: 948, active_days: 4, is_current: true },
+    ]
+    let ins = AgyInsightsBundle {
+        has_scan: true, coverage_day: "2026-12-28", recent_7d: p7.clone(), prior_7d: empty_period_slice("Prior 7d"),
+        rolling_30d: p7.clone(), month_mtd: p7.clone(), prev_month: empty_period_slice("Last month"), lifetime: p7.clone(),
+        live_5h_calls: 5, live_5h_tokens: 5000000, live_5h_usd_x10000: 20000, live_5h_stamp: "Dec 28 02:30",
+        top_base_models: [], all_variant_models: [], mixed_tasks: 0,
+        gemini_weeks: MeterWeekPair { pool: "gemini", has_pair: false, matched_hours: 0, current: empty_meter_cycle("gemini"), prior_full: empty_meter_cycle("gemini"), prior_matched: empty_meter_cycle("gemini"), completed: [] },
+        tp_weeks: MeterWeekPair { pool: "3p", has_pair: false, matched_hours: 0, current: empty_meter_cycle("3p"), prior_full: empty_meter_cycle("3p"), prior_matched: empty_meter_cycle("3p"), completed: [] },
+        behavior_rows: [], peak_bands: [], heatmap_28d: [DayHeatCell { day: "2026-12-27", tokens: 1000000, cost_x10000: 10000, calls: 5, level: 2 }], hour_blocks: [],
+        active_days: 10, longest_streak: 5, busiest_day: "2026-12-27", busiest_day_usd_x10000: 100000,
+        cheapest_day: "2026-12-26", cheapest_day_usd_x10000: 5000, weekday_avg_usd_x10000: 40000, weekend_avg_usd_x10000: 20000,
+        prompt_under_50k: 30, prompt_50k_100k: 20, prompt_100k_200k: 8, prompt_over_200k: 2,
+        overall_ttft_p50_ms: 1200, overall_ttft_p95_ms: 3500, overall_wall_p50_ms: 3000, overall_wall_p95_ms: 8000,
+        overall_tps_p50_x10: 650, compactions: 1, failed_calls: 0, tool_cats: [], total_tools: 0, total_tool_failures: 0,
+        gemini_cap: PoolCapacity { pool: "gemini", intervals: 10, cap_5h_p50_x10000: 300000, cap_wk_p50_x10000: 1200000, cap_wk_min_x10000: 1150000, cap_wk_max_x10000: 1220000, weekly_demand_x10000: 300000, demand_pct: 25, exhaustions: 0, verdict: "Comfortable at your pace" },
+        tp_cap: PoolCapacity { pool: "3p", intervals: 2, cap_5h_p50_x10000: 22200, cap_wk_p50_x10000: 44500, cap_wk_min_x10000: 44000, cap_wk_max_x10000: 45000, weekly_demand_x10000: 556, demand_pct: 1, exhaustions: 0, verdict: "Need more cap checks" },
+        highlights: ["7-day tokens up 50.0%."],
+        anchor_weeks: aw,
+        anchor_avg_usd_x10000: 250000,
+        meter_this_week: p7,
+        meter_prior_matched: empty_period_slice("Prior matched"),
+        meter_prior_full: empty_period_slice("Prior full"),
+        meter_matched_hours: 75,
+        uses_real_meter: true,
+        week_top_models: [WeekModelShare { name: "Gemini 4 Neon", calls: 60, cost_x10000: 300000 }],
+        hour_12_calls: [10, 20, 5, 2, 1, 2, 3, 4, 8, 12, 15, 18],
+        night_share_pct: 63,
+        rhythm_title: "Midnight Builder",
+        rhythm_note: "63% of your AI work happens between 8 PM and 4 AM IST.",
+        heatmap_start_wd: 1,
+        daily_recent_7: [],
+        story_headline: "More work, lower cost",
+        story_body: "Tokens up while cost went down.",
+        task_insights: empty_task_insights(),
+        week_trends: [],
+        data_coverage: empty_data_coverage(),
+        sessions: empty_session_stats(),
+        anomaly_days: [],
+        new_models: [],
+    }
+    let html = render_insights_dashboard(s, d, br, win, view_zero_bar("12-26"), ins)
+    assert !html.contains("<script")
+    assert !html.contains("Quota left")
+    assert !html.contains("Live Quota")
+    assert !html.contains("% left")
+    assert !html.contains("$0.0556")
+    assert html.contains("$0.06")
+    assert html.contains("Weekly Journey (Lifetime)")
+    assert html.contains("Cache Superpower")
+    assert html.contains("Your Model Mix")
+    assert html.contains("Midnight Builder")
+    assert html.contains("Did Any Model Change?")
+    assert !html.contains("More &amp; Switch")
+    assert html.contains("tab-overview")
+    assert html.contains("theme-flip")
+    assert !html.contains("tab-all")
+    assert !html.contains(">All<")
+    assert html.contains("Lifetime Story")
+    assert html.contains("Lifetime Token Breakdown")
+    assert html.contains("Lifetime Rhythm")
+    assert html.contains("Lifetime Speed")
+    assert html.contains("Lifetime Tools")
+    assert html.contains("Plan Fit")
+    assert html.contains("This Week’s Story")
+    assert html.contains("Monthly Trend")
+    assert !html.contains("Monthly Overview")
+    assert html.contains("All-time peak")
+    assert html.contains("Best streak (all time)")
+    assert html.contains("Busiest day (all time)")
+    assert html.contains("Showing Dec 27 – Dec 27")
+    assert html.contains("aria-label=\"Dec 27: 1.0M tokens, $1.00\"")
+    assert html.contains("Lifetime · since Nov 27")
+    assert html.contains("$30.00 · 12 tasks")
+    assert html.contains("All-time, warm conversations saved $90.00")
+    assert html.contains("no tools")
+    assert !html.contains("100.0% smooth")
+    assert html.contains("Need more cap checks")
+    assert html.contains("id=\"mix-life\" aria-label=\"Lifetime models\" checked")
+    assert !html.contains("id=\"mix-week\" aria-label=\"This week models\" checked")
+    assert html.contains("Task Insights")
+    assert html.contains("Weekly Trends")
+    assert html.contains("Efficiency")
+    assert html.contains("Anomalies")
+    assert html.contains("This Week vs Your Average")
+    assert html.contains("Plan Patterns")
+    assert html.contains("Forecast")
+    assert html.contains("Habits")
+    assert html.contains("Reliability")
+    assert html.contains("Data Coverage")
+    assert html.contains("No weekly trends yet.")
+    assert html.contains("Nothing unusual yet.")
+}

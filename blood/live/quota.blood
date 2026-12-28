@@ -1,0 +1,233 @@
+namespace agy_usage
+
+struct LiveQuota {
+    ok: bool
+    has_gemini_5h: bool
+    has_gemini_weekly: bool
+    has_3p_5h: bool
+    has_3p_weekly: bool
+    gemini_5h_x10000: u64
+    gemini_weekly_x10000: u64
+    third_party_5h_x10000: u64
+    third_party_weekly_x10000: u64
+    gemini_5h_reset: str
+    gemini_weekly_reset: str
+    third_party_5h_reset: str
+    third_party_weekly_reset: str
+    error: str
+}
+
+fn empty_live_quota(err: str) -> LiveQuota {
+    LiveQuota {
+        ok: false,
+        has_gemini_5h: false,
+        has_gemini_weekly: false,
+        has_3p_5h: false,
+        has_3p_weekly: false,
+        gemini_5h_x10000: 0,
+        gemini_weekly_x10000: 0,
+        third_party_5h_x10000: 0,
+        third_party_weekly_x10000: 0,
+        gemini_5h_reset: "",
+        gemini_weekly_reset: "",
+        third_party_5h_reset: "",
+        third_party_weekly_reset: "",
+        error: err.clone(),
+    }
+}
+
+pub fn parse_live_quota_json(raw: str) -> LiveQuota {
+    let brace_opt = (try raw.find("{")).ok()
+    let start = match brace_opt {
+        .Some(idx) => idx,
+        .None => {
+            return empty_live_quota("agy usage printed no JSON")
+        }
+    }
+    let json = raw[start..raw.len()].clone()
+    let q = empty_live_quota("")
+    let found_any = false
+
+    let g5_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "gemini-5h" })
+    if g5_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_gemini_5h = true
+            q.gemini_5h_x10000 = v
+            q.gemini_5h_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
+    }
+
+    let gw_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "gemini-weekly" })
+    if gw_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_gemini_weekly = true
+            q.gemini_weekly_x10000 = v
+            q.gemini_weekly_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
+    }
+
+    let t5_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "3p-5h" })
+    if t5_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_3p_5h = true
+            q.third_party_5h_x10000 = v
+            q.third_party_5h_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
+    }
+
+    let tw_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "3p-weekly" })
+    if tw_obj is .Some(obj) {
+        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        if rem is .Some(v) {
+            q.has_3p_weekly = true
+            q.third_party_weekly_x10000 = v
+            q.third_party_weekly_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
+            found_any = true
+        }
+    }
+
+    if !found_any {
+        return empty_live_quota("agy usage returned no recognized quota buckets")
+    }
+    q.ok = true
+    q
+}
+
+// ---------------------------------------------------------------------------
+// Quota snapshot helpers (dedup history.csv appends + dashboard live card)
+// ---------------------------------------------------------------------------
+
+struct QuotaSnapshot {
+    has_any: bool
+    has_gemini_5h: bool
+    has_gemini_weekly: bool
+    has_3p_5h: bool
+    has_3p_weekly: bool
+    gemini_5h_x10000: u64
+    gemini_weekly_x10000: u64
+    third_party_5h_x10000: u64
+    third_party_weekly_x10000: u64
+    gemini_5h_reset: str
+    gemini_weekly_reset: str
+    third_party_5h_reset: str
+    third_party_weekly_reset: str
+    cli_version: str
+    timestamp_local: str
+}
+
+fn empty_quota_snapshot() -> QuotaSnapshot {
+    QuotaSnapshot {
+        has_any: false,
+        has_gemini_5h: false,
+        has_gemini_weekly: false,
+        has_3p_5h: false,
+        has_3p_weekly: false,
+        gemini_5h_x10000: 0,
+        gemini_weekly_x10000: 0,
+        third_party_5h_x10000: 0,
+        third_party_weekly_x10000: 0,
+        gemini_5h_reset: "",
+        gemini_weekly_reset: "",
+        third_party_5h_reset: "",
+        third_party_weekly_reset: "",
+        cli_version: "unknown",
+        timestamp_local: "",
+    }
+}
+
+fn clone_quota_snapshot(q: QuotaSnapshot) -> QuotaSnapshot {
+    QuotaSnapshot {
+        has_any: q.has_any,
+        has_gemini_5h: q.has_gemini_5h,
+        has_gemini_weekly: q.has_gemini_weekly,
+        has_3p_5h: q.has_3p_5h,
+        has_3p_weekly: q.has_3p_weekly,
+        gemini_5h_x10000: q.gemini_5h_x10000,
+        gemini_weekly_x10000: q.gemini_weekly_x10000,
+        third_party_5h_x10000: q.third_party_5h_x10000,
+        third_party_weekly_x10000: q.third_party_weekly_x10000,
+        gemini_5h_reset: q.gemini_5h_reset.clone(),
+        gemini_weekly_reset: q.gemini_weekly_reset.clone(),
+        third_party_5h_reset: q.third_party_5h_reset.clone(),
+        third_party_weekly_reset: q.third_party_weekly_reset.clone(),
+        cli_version: q.cli_version.clone(),
+        timestamp_local: q.timestamp_local.clone(),
+    }
+}
+
+fn quota_from_live(q: LiveQuota, cli_ver: str) -> QuotaSnapshot {
+    QuotaSnapshot {
+        has_any: q.ok,
+        has_gemini_5h: q.has_gemini_5h,
+        has_gemini_weekly: q.has_gemini_weekly,
+        has_3p_5h: q.has_3p_5h,
+        has_3p_weekly: q.has_3p_weekly,
+        gemini_5h_x10000: q.gemini_5h_x10000,
+        gemini_weekly_x10000: q.gemini_weekly_x10000,
+        third_party_5h_x10000: q.third_party_5h_x10000,
+        third_party_weekly_x10000: q.third_party_weekly_x10000,
+        gemini_5h_reset: q.gemini_5h_reset.clone(),
+        gemini_weekly_reset: q.gemini_weekly_reset.clone(),
+        third_party_5h_reset: q.third_party_5h_reset.clone(),
+        third_party_weekly_reset: q.third_party_weekly_reset.clone(),
+        cli_version: cli_ver.clone(),
+        timestamp_local: "",
+    }
+}
+
+fn latest_quota_from_rows(rows: Vec<HistoryRow>) -> QuotaSnapshot {
+    let n = rows.len()
+    if n == 0 {
+        return empty_quota_snapshot()
+    }
+    let r = rows[n - 1]
+    QuotaSnapshot {
+        has_any: r.has_gemini_5h_rem || r.has_gemini_weekly_rem || r.has_third_party_5h_rem || r.has_third_party_weekly_rem,
+        has_gemini_5h: r.has_gemini_5h_rem,
+        has_gemini_weekly: r.has_gemini_weekly_rem,
+        has_3p_5h: r.has_third_party_5h_rem,
+        has_3p_weekly: r.has_third_party_weekly_rem,
+        gemini_5h_x10000: r.gemini_5h_rem_x10000,
+        gemini_weekly_x10000: r.gemini_weekly_rem_x10000,
+        third_party_5h_x10000: r.third_party_5h_rem_x10000,
+        third_party_weekly_x10000: r.third_party_weekly_rem_x10000,
+        gemini_5h_reset: r.gemini_5h_reset.clone(),
+        gemini_weekly_reset: r.gemini_weekly_reset.clone(),
+        third_party_5h_reset: r.third_party_5h_reset.clone(),
+        third_party_weekly_reset: r.third_party_weekly_reset.clone(),
+        cli_version: r.cli_version.clone(),
+        timestamp_local: r.timestamp_local.clone(),
+    }
+}
+
+fn same_quota_reading(prev: QuotaSnapshot, cur: QuotaSnapshot) -> bool {
+    prev.has_any && cur.has_any
+        && prev.has_gemini_5h == cur.has_gemini_5h
+        && prev.has_gemini_weekly == cur.has_gemini_weekly
+        && prev.has_3p_5h == cur.has_3p_5h
+        && prev.has_3p_weekly == cur.has_3p_weekly
+        && prev.gemini_5h_x10000 == cur.gemini_5h_x10000
+        && prev.gemini_weekly_x10000 == cur.gemini_weekly_x10000
+        && prev.third_party_5h_x10000 == cur.third_party_5h_x10000
+        && prev.third_party_weekly_x10000 == cur.third_party_weekly_x10000
+        && prev.gemini_5h_reset == cur.gemini_5h_reset
+        && prev.gemini_weekly_reset == cur.gemini_weekly_reset
+        && prev.third_party_5h_reset == cur.third_party_5h_reset
+        && prev.third_party_weekly_reset == cur.third_party_weekly_reset
+}
+
+test "live quota JSON parser handles valid buckets and rejects garbage" {
+    let ok = parse_live_quota_json("{\"buckets\":[{\"id\":\"gemini-5h\",\"remaining_fraction\":0.875,\"reset_time\":\"2026-12-28T05:00:00Z\"},{\"id\":\"3p-weekly\",\"remaining_fraction\":0.42,\"reset_time\":\"2026-12-31T00:00:00Z\"}]}")
+    assert ok.ok
+    assert ok.has_gemini_5h
+    assert ok.gemini_5h_x10000 == 8750
+    assert ok.has_3p_weekly
+    assert ok.third_party_weekly_x10000 == 4200
+    assert !parse_live_quota_json("not json").ok
+}

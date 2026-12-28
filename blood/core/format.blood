@@ -1,0 +1,224 @@
+namespace agy_usage
+
+pub fn fmt_pct_x10(v: u64) -> str {
+    let whole = v / 10
+    let frac = v % 10
+    "${whole}.${frac}%"
+}
+
+// ---------------------------------------------------------------------------
+// Shared exact integer formatting & UTF-8 helpers
+// ---------------------------------------------------------------------------
+
+pub fn utf8_char_len(b: u8) -> u64 {
+    if b < 128 { 1 }
+    else if b >= 240 { 4 }
+    else if b >= 224 { 3 }
+    else if b >= 192 { 2 }
+    else { 1 }
+}
+
+pub fn fmt_commas(v: u64) -> str {
+    let raw = "${v}"
+    let n = raw.len()
+    if n <= 3 {
+        return raw
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        if i > 0 && (n - i) % 3 == 0 {
+            out.push(",")
+        }
+        let ch = raw.byte(i)
+        if ch == 48 { out.push("0") }
+        else if ch == 49 { out.push("1") }
+        else if ch == 50 { out.push("2") }
+        else if ch == 51 { out.push("3") }
+        else if ch == 52 { out.push("4") }
+        else if ch == 53 { out.push("5") }
+        else if ch == 54 { out.push("6") }
+        else if ch == 55 { out.push("7") }
+        else if ch == 56 { out.push("8") }
+        else if ch == 57 { out.push("9") }
+        i = i + 1
+    }
+    out
+}
+
+pub fn fmt_usd_x10000(v: u64) -> str {
+    let dollars = v / 10000
+    let frac = v % 10000
+    if dollars == 0 && frac > 0 && frac < 1000 {
+        let pad = if frac < 10 { "000" }
+            else if frac < 100 { "00" }
+            else { "0" }
+        "${dollars}.${pad}${frac}"
+    } else {
+        let cents = (frac + 50) / 100
+        let d2 = if cents >= 100 { dollars + 1 } else { dollars }
+        let c2 = if cents >= 100 { cents - 100 } else { cents }
+        let cpad = if c2 < 10 { "0" } else { "" }
+        "${fmt_commas(d2)}.${cpad}${c2}"
+    }
+}
+
+pub fn fmt_dollars_x10000(v: u64) -> str {
+    let out = "$"
+    out.push(fmt_usd_x10000(v))
+    out
+}
+
+pub fn fmt_frac_x10000(v: u64) -> str {
+    let whole = v / 10000
+    let frac = v % 10000
+    let pad = if frac < 10 { "000" }
+        else if frac < 100 { "00" }
+        else if frac < 1000 { "0" }
+        else { "" }
+    "${whole}.${pad}${frac}"
+}
+
+pub fn fmt_compact_u64(v: u64) -> str {
+    if v < 1000 { return "${v}" }
+    if v < 1000000 {
+        let tenths = (v + 50) / 100
+        if tenths >= 10000 { return "1.0M" }
+        return "${tenths / 10}.${tenths % 10}K"
+    }
+    if v < 1000000000 {
+        let tenths = (v + 50000) / 100000
+        if tenths >= 10000 { return "1.0B" }
+        return "${tenths / 10}.${tenths % 10}M"
+    }
+    let tenths = (v + 50000000) / 100000000
+    "${tenths / 10}.${tenths % 10}B"
+}
+
+// Always clean 2-decimal dollars for dashboard UI ($0.06, $90.08, $2,383.23)
+pub fn fmt_money_ui(v_x10000: u64) -> str {
+    let cents = (v_x10000 + 50) / 100
+    let whole = cents / 100
+    let rem = cents % 100
+    let pad = if rem < 10 { "0" } else { "" }
+    let sym = "$"
+    "${sym}${fmt_commas(whole)}.${pad}${rem}"
+}
+
+// Compact dollars for tight SVG bar labels ($90, $1.2K, $0.65, $0)
+fn fmt_money_short(v_x10000: u64) -> str {
+    if v_x10000 == 0 { return "$0" }
+    let sym = "$"
+    if v_x10000 < 10000 {
+        let cents = (v_x10000 + 50) / 100
+        if cents >= 100 { return "${sym}1" }
+        let pad = if cents < 10 { "0" } else { "" }
+        return "${sym}0.${pad}${cents}"
+    }
+    let dollars = (v_x10000 + 5000) / 10000
+    if dollars >= 1000 {
+        let tenths = (dollars + 50) / 100
+        return "${sym}${tenths / 10}.${tenths % 10}K"
+    }
+    "${sym}${dollars}"
+}
+
+fn plural_word(n: u64, sing: str, plur: str) -> str {
+    if n == 1 { sing.clone() } else { plur.clone() }
+}
+
+fn fmt_ms_human(ms: u64) -> str {
+    if ms == 0 { return "—" }
+    if ms < 1000 { "${ms} ms" }
+    else {
+        let tenths = (ms + 50) / 100
+        "${tenths / 10}.${tenths % 10}s"
+    }
+}
+
+fn fmt_tps_x10(v: u64) -> str {
+    if v == 0 { return "—" }
+    "${v / 10}.${v % 10} tok/s"
+}
+
+fn fmt_x10_plain(v: u64) -> str {
+    "${v / 10}.${v % 10}"
+}
+
+fn delta_text(cur: u64, base: u64) -> str {
+    if base == 0 {
+        if cur > 0 { return "New activity" }
+        return "No activity"
+    }
+    let neg = cur < base
+    let diff = if neg { base - cur } else { cur - base }
+    let pct = pct_x10_ratio(diff, base)
+    if pct == 0 { return "Steady" }
+    let sign = if neg { "−" } else { "+" }
+    "${sign}${fmt_pct_x10(pct)}"
+}
+
+fn fmt_minutes(min: u64) -> str {
+    if min >= 120 {
+        let tenths = (min * 10 + 30) / 60
+        "${tenths / 10}.${tenths % 10}h"
+    } else {
+        "${min}m"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+test "fmt_compact_u64 and fmt_money_ui format cleanly with half-up rounding" {
+    assert fmt_compact_u64(0) == "0"
+    assert fmt_compact_u64(999) == "999"
+    assert fmt_compact_u64(1000) == "1.0K"
+    assert fmt_compact_u64(107427) == "107.4K"
+    assert fmt_compact_u64(999950) == "1.0M"
+    assert fmt_compact_u64(919253260) == "919.3M"
+    assert fmt_compact_u64(999950000) == "1.0B"
+    assert fmt_compact_u64(1250000000) == "1.3B"
+    assert fmt_money_ui(556) == "$0.06"
+    assert fmt_money_ui(900800) == "$90.08"
+    assert fmt_money_ui(23832300) == "$2,383.23"
+}
+
+fn fmt_x10000_plain(v: u64) -> str {
+    let whole = v / 10000
+    let frac = v % 10000
+    let pad = if frac < 10 { "000" }
+        else if frac < 100 { "00" }
+        else if frac < 1000 { "0" }
+        else { "" }
+    "${whole}.${pad}${frac}0000"
+}
+
+fn fmt_pct_x10_plain(v: u64) -> str {
+    "${v / 10}.${v % 10}000000"
+}
+
+// Convert fraction scaled by 10000 (e.g. 8750) to percent scaled by 10 (e.g. 875 -> "87.5%").
+fn frac_x10000_to_pct_x10(v: u64) -> u64 {
+    (v + 5) / 10
+}
+
+fn fmt_quota_pct_x10000(v: u64) -> str {
+    fmt_pct_x10(frac_x10000_to_pct_x10(v))
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+test "exact formatting helpers" {
+    assert fmt_usd_x10000(1807383) == "180.74"
+    assert fmt_usd_x10000(19665000) == "1,966.50"
+    assert fmt_usd_x10000(99950) == "10.00"
+    assert fmt_usd_x10000(999) == "0.0999"
+    assert fmt_usd_x10000(1000) == "0.10"
+    assert fmt_commas(1234567) == "1,234,567"
+    assert fmt_frac_x10000(8750) == "0.8750"
+    assert fmt_pct_x10(cache_hit_pct_x10(100, 900)) == "90.0%"
+}

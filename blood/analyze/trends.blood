@@ -1,0 +1,159 @@
+namespace agy_usage
+
+pub fn compute_daily_insights_from_rows(rows: Vec<DailyRow>) -> DailyInsights {
+    let days = rows.len()
+    let calls_sum: u64 = 0
+    let fresh_sum: u64 = 0
+    let cache_sum: u64 = 0
+    let total_tokens: u64 = 0
+    let cost_sum: u64 = 0
+    let gem_sum: u64 = 0
+    let saved_sum: u64 = 0
+
+    let i: u64 = 0
+    while i < days {
+        let r = rows[i]
+        calls_sum = calls_sum + r.calls
+        fresh_sum = fresh_sum + r.fresh_in
+        cache_sum = cache_sum + r.cache_read
+        total_tokens = total_tokens + r.total_tokens
+        cost_sum = cost_sum + r.cost_x10000
+        gem_sum = gem_sum + r.gemini_cost_x10000
+        saved_sum = saved_sum + r.cache_saved_x10000
+        i = i + 1
+    }
+
+    let overall_cache_hit_x10 = cache_hit_pct_x10(fresh_sum, cache_sum)
+    let avg_calls_per_day = if days > 0 { (calls_sum + days / 2) / days } else { 0 }
+    let avg_tokens_per_call = if calls_sum > 0 { (total_tokens + calls_sum / 2) / calls_sum } else { 0 }
+    let avg_cost_per_day_x10000 = if days > 0 { (cost_sum + days / 2) / days } else { 0 }
+    let gemini_share_pct = if cost_sum > 0 { (gem_sum * 100 + cost_sum / 2) / cost_sum } else { 0 }
+    let third_party_share_pct = if cost_sum > 0 {
+        if gemini_share_pct >= 100 { 0 } else { 100 - gemini_share_pct }
+    } else { 0 }
+
+    DailyInsights {
+        days,
+        calls_sum,
+        cache_saved_x10000: saved_sum,
+        overall_cache_hit_x10,
+        avg_calls_per_day,
+        avg_tokens_per_call,
+        avg_cost_per_day_x10000,
+        gemini_share_pct,
+        third_party_share_pct,
+    }
+}
+
+pub fn compute_weekly_bridge_from_rows(rows: Vec<DailyRow>) -> PeriodBridge {
+    let total = rows.len()
+    let recent_start = if total > 7 { total - 7 } else { 0 }
+    let prior_start = if recent_start > 7 { recent_start - 7 } else { 0 }
+
+    let p_calls: u64 = 0
+    let p_fresh: u64 = 0
+    let p_cache: u64 = 0
+    let p_toks: u64 = 0
+    let p_cost: u64 = 0
+    let k = prior_start
+    while k < recent_start {
+        let r = rows[k]
+        p_calls = p_calls + r.calls
+        p_fresh = p_fresh + r.fresh_in
+        p_cache = p_cache + r.cache_read
+        p_toks = p_toks + r.total_tokens
+        p_cost = p_cost + r.cost_x10000
+        k = k + 1
+    }
+
+    let r_calls: u64 = 0
+    let r_fresh: u64 = 0
+    let r_cache: u64 = 0
+    let r_toks: u64 = 0
+    let r_cost: u64 = 0
+    let m = recent_start
+    while m < total {
+        let r = rows[m]
+        r_calls = r_calls + r.calls
+        r_fresh = r_fresh + r.fresh_in
+        r_cache = r_cache + r.cache_read
+        r_toks = r_toks + r.total_tokens
+        r_cost = r_cost + r.cost_x10000
+        m = m + 1
+    }
+
+    let neg = r_cost < p_cost
+    let diff = if neg { p_cost - r_cost } else { r_cost - p_cost }
+
+    PeriodBridge {
+        prior_days: recent_start - prior_start,
+        recent_days: total - recent_start,
+        prior_calls: p_calls,
+        recent_calls: r_calls,
+        prior_tokens: p_toks,
+        recent_tokens: r_toks,
+        prior_cost_x10000: p_cost,
+        recent_cost_x10000: r_cost,
+        prior_cache_hit_x10: cache_hit_pct_x10(p_fresh, p_cache),
+        recent_cache_hit_x10: cache_hit_pct_x10(r_fresh, r_cache),
+        delta_cost_neg: neg,
+        delta_cost_abs_x10000: diff,
+    }
+}
+
+pub fn detect_bonus_resets_from_rows(hist_rows: Vec<HistoryRow>, cap_rows: Vec<CapRow>) -> ResetSummary {
+    let gem_refills: u64 = 0
+    let tp_refills: u64 = 0
+
+    let prev_g_rem: u64 = 0
+    let prev_g_rst = ""
+    let has_prev_g = false
+
+    let prev_t_rem: u64 = 0
+    let prev_t_rst = ""
+    let has_prev_t = false
+
+    let i: u64 = 0
+    while i < hist_rows.len() {
+        let r = hist_rows[i]
+        if r.has_gemini_weekly_rem && r.gemini_weekly_reset.len() > 0 {
+            if has_prev_g && r.gemini_weekly_reset == prev_g_rst && r.gemini_weekly_rem_x10000 > prev_g_rem && r.gemini_weekly_rem_x10000 - prev_g_rem > 20 {
+                gem_refills = gem_refills + 1
+            }
+            prev_g_rem = r.gemini_weekly_rem_x10000
+            prev_g_rst = r.gemini_weekly_reset.clone()
+            has_prev_g = true
+        }
+        if r.has_third_party_weekly_rem && r.third_party_weekly_reset.len() > 0 {
+            if has_prev_t && r.third_party_weekly_reset == prev_t_rst && r.third_party_weekly_rem_x10000 > prev_t_rem && r.third_party_weekly_rem_x10000 - prev_t_rem > 20 {
+                tp_refills = tp_refills + 1
+            }
+            prev_t_rem = r.third_party_weekly_rem_x10000
+            prev_t_rst = r.third_party_weekly_reset.clone()
+            has_prev_t = true
+        }
+        i = i + 1
+    }
+
+    let g_5h_sum: u64 = 0
+    let g_wk_sum: u64 = 0
+    let g_5h_cnt: u64 = 0
+    let g_wk_cnt: u64 = 0
+    let j: u64 = 0
+    while j < cap_rows.len() {
+        let cr = cap_rows[j]
+        if cr.pool == "gemini" {
+            if cr.cap_5h_x10000 > 0 { g_5h_sum = g_5h_sum + cr.cap_5h_x10000; g_5h_cnt = g_5h_cnt + 1 }
+            if cr.cap_weekly_x10000 > 0 { g_wk_sum = g_wk_sum + cr.cap_weekly_x10000; g_wk_cnt = g_wk_cnt + 1 }
+        }
+        j = j + 1
+    }
+
+    ResetSummary {
+        snapshots: hist_rows.len(),
+        gemini_refills: gem_refills,
+        third_party_refills: tp_refills,
+        gemini_5h_avg_cap_x10000: if g_5h_cnt > 0 { (g_5h_sum + g_5h_cnt / 2) / g_5h_cnt } else { 0 },
+        gemini_wk_avg_cap_x10000: if g_wk_cnt > 0 { (g_wk_sum + g_wk_cnt / 2) / g_wk_cnt } else { 0 },
+    }
+}

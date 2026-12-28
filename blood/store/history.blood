@@ -1,0 +1,93 @@
+namespace agy_usage
+
+struct HistoryRowInput {
+    existing_csv: str
+    prev_quota: QuotaSnapshot
+    existing_rows: u64
+    timestamp: str
+    quota: QuotaSnapshot
+    latest_calls: u64
+    latest_life_tokens: u64
+    latest_life_fresh: u64
+    latest_life_cache: u64
+    latest_life_out: u64
+    latest_life_thinking: u64
+    latest_life_usd_x10000: u64
+    latest_life_gem_usd_x10000: u64
+    latest_life_tp_usd_x10000: u64
+    last_5h_tokens: u64
+    last_5h_usd_x10000: u64
+    last_7d_tokens: u64
+    last_7d_usd_x10000: u64
+    last_30d_tokens: u64
+    last_30d_usd_x10000: u64
+    force_append: bool
+}
+
+struct HistoryAppendResult {
+    appended: bool
+    text: str
+}
+
+fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
+    if !inp.force_append && inp.existing_rows > 0 && same_quota_reading(clone_quota_snapshot(inp.prev_quota), clone_quota_snapshot(inp.quota)) {
+        return HistoryAppendResult {
+            appended: false,
+            text: inp.existing_csv.clone(),
+        }
+    }
+    let g5 = if inp.quota.has_gemini_5h { fmt_frac_x10000(inp.quota.gemini_5h_x10000) } else { "" }
+    let gw = if inp.quota.has_gemini_weekly { fmt_frac_x10000(inp.quota.gemini_weekly_x10000) } else { "" }
+    let t5 = if inp.quota.has_3p_5h { fmt_frac_x10000(inp.quota.third_party_5h_x10000) } else { "" }
+    let tw = if inp.quota.has_3p_weekly { fmt_frac_x10000(inp.quota.third_party_weekly_x10000) } else { "" }
+    let life_usd = fmt_usd_x10000(inp.latest_life_usd_x10000).replace(",", "")
+    let gem_usd = fmt_usd_x10000(inp.latest_life_gem_usd_x10000).replace(",", "")
+    let tp_usd = fmt_usd_x10000(inp.latest_life_tp_usd_x10000).replace(",", "")
+    let usd_5h = fmt_usd_x10000(inp.last_5h_usd_x10000).replace(",", "")
+    let usd_7d = fmt_usd_x10000(inp.last_7d_usd_x10000).replace(",", "")
+    let usd_30d = fmt_usd_x10000(inp.last_30d_usd_x10000).replace(",", "")
+    let hit_x10 = cache_hit_pct_x10(inp.latest_life_fresh, inp.latest_life_cache)
+    let th_x10 = pct_x10_ratio(inp.latest_life_thinking, inp.latest_life_out)
+    let hit_s = "${hit_x10 / 10}.${hit_x10 % 10}"
+    let th_s = "${th_x10 / 10}.${th_x10 % 10}"
+    let row = "${inp.timestamp},${inp.quota.cli_version},${g5},${gw},${inp.quota.gemini_5h_reset},${inp.quota.gemini_weekly_reset},${t5},${tw},${inp.quota.third_party_5h_reset},${inp.quota.third_party_weekly_reset},${inp.latest_calls},${inp.latest_life_tokens},${inp.latest_life_fresh},${inp.latest_life_cache},${hit_s},${inp.latest_life_out},${inp.latest_life_thinking},${th_s},${life_usd},${gem_usd},${tp_usd},${inp.last_5h_tokens},${usd_5h},${inp.last_7d_tokens},${usd_7d},,${inp.last_30d_tokens},${usd_30d},,,20b71ec4dd3abad5,complete,manual,,,,,,,,,\n"
+    let out = inp.existing_csv.clone()
+    if out.len() > 0 && !out.ends_with("\n") {
+        out.push("\n")
+    }
+    out.push(row)
+    HistoryAppendResult {
+        appended: true,
+        text: out,
+    }
+}
+
+test "append_dedup_history_row skips duplicates and appends new readings" {
+    let hdr = "t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr,c,lt,a,b,d,e,f,g,lu,h,i,l5t,l5u,j,k,l,m,n,o,p,q,r,s,u,w,x,y,z,aa,bb,cc,dd\n"
+    let q = QuotaSnapshot {
+        has_any: true, has_gemini_5h: true, has_gemini_weekly: true, has_3p_5h: false, has_3p_weekly: false,
+        gemini_5h_x10000: 8000, gemini_weekly_x10000: 5000, third_party_5h_x10000: 0, third_party_weekly_x10000: 0,
+        gemini_5h_reset: "r1", gemini_weekly_reset: "r2", third_party_5h_reset: "", third_party_weekly_reset: "",
+        cli_version: "1.5.0", timestamp_local: "2026-12-27 10:00:00",
+    }
+    let first = append_dedup_history_row(HistoryRowInput {
+        existing_csv: hdr, prev_quota: empty_quota_snapshot(), existing_rows: 0,
+        timestamp: "2026-12-27 10:00:00", quota: clone_quota_snapshot(q),
+        latest_calls: 10, latest_life_tokens: 1000, latest_life_fresh: 100, latest_life_cache: 800,
+        latest_life_out: 100, latest_life_thinking: 40, latest_life_usd_x10000: 25000,
+        latest_life_gem_usd_x10000: 25000, latest_life_tp_usd_x10000: 0,
+        last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1000, last_7d_usd_x10000: 25000,
+        last_30d_tokens: 1000, last_30d_usd_x10000: 25000, force_append: false,
+    })
+    assert first.appended
+    let second = append_dedup_history_row(HistoryRowInput {
+        existing_csv: first.text.clone(), prev_quota: clone_quota_snapshot(q), existing_rows: 1,
+        timestamp: "2026-12-27 10:05:00", quota: clone_quota_snapshot(q),
+        latest_calls: 10, latest_life_tokens: 1000, latest_life_fresh: 100, latest_life_cache: 800,
+        latest_life_out: 100, latest_life_thinking: 40, latest_life_usd_x10000: 25000,
+        latest_life_gem_usd_x10000: 25000, latest_life_tp_usd_x10000: 0,
+        last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1000, last_7d_usd_x10000: 25000,
+        last_30d_tokens: 1000, last_30d_usd_x10000: 25000, force_append: false,
+    })
+    assert !second.appended
+}

@@ -1,0 +1,106 @@
+namespace agy_usage
+
+fn stream_sqlite_scan(sql: str, mut data: AgyScanData, mut tasks: Map<str, u64>) -> bool
+    needs { std.sys.Clock, std.sys.Process } {
+    let args: Vec<str> = ["sqlite3", ":memory:"]
+    let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: false }
+    let .Some(child) = (try std.sys.spawn_io(std.sys.argv_command(args), opts)).ok() else { return false }
+    let sql_bytes = std.bytes.of_str(sql)
+    if (try child.write_all(sql_bytes.view_of())).is_err() {
+        child.abort()
+        return false
+    }
+    child.close_stdin()
+    let pending = ""
+    let chunk = std.bytes.Bytes.new()
+    let budget: u64 = 60000000000
+    let start = std.sys.Clock.now()
+    while true {
+        let elapsed = std.sys.Clock.now() - start
+        if elapsed >= budget {
+            child.abort()
+            return false
+        }
+        chunk.clear()
+        let read_res = try child.read_stdout_within(mut chunk, budget - elapsed)
+        let nread = match read_res {
+            .Ok(n) => n,
+            .Err(_) => {
+                child.abort()
+                return false
+            }
+        }
+        if nread == 0 { break }
+        let piece = (try chunk.to_str()).ok() ?? ""
+        pending.push(piece)
+        let start_pos: u64 = 0
+        while true {
+            let nl = (try pending.find_from("\n", start_pos)).ok() ?? std.u64.MAX
+            if nl == std.u64.MAX { break }
+            let end_pos = if nl > start_pos && pending.byte(nl - 1) == 13 { nl - 1 } else { nl }
+            if end_pos > start_pos {
+                parse_step_line(pending[start_pos..end_pos].clone(), mut data, mut tasks)
+            }
+            start_pos = nl + 1
+        }
+        if start_pos > 0 {
+            pending = pending[start_pos..pending.len()].clone()
+        }
+    }
+    if pending.len() > 0 {
+        parse_step_line(pending, mut data, mut tasks)
+    }
+    child.abort()
+    true
+}
+
+pub fn scan_agy_conversations() -> AgyScanData needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let data = empty_agy_scan()
+    let home: str = (try std.os.env("HOME")).ok() ?? ""
+    if home == "" { return data }
+    let dir = "${home}/.gemini/antigravity-cli/conversations"
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    let .Some(entries) = entries_opt else { return data }
+
+    let db_paths = Vec.new<str>()
+    let i: u64 = 0
+    while i < entries.len() {
+        let name = entries[i].name
+        if name.ends_with(".db") {
+            data.db_count = data.db_count + 1
+            db_paths.push("${dir}/${name}")
+        } else if name.ends_with(".pb") {
+            data.pb_count = data.pb_count + 1
+        }
+        i = i + 1
+    }
+    if db_paths.len() == 0 {
+        data.ok = true
+        return data
+    }
+    db_paths.sort()
+
+    // Stream in batches of 50 DBs so each sqlite3 stdin payload stays small and fast.
+    let tasks = Map.new<str, u64>()
+    let batch_size: u64 = 50
+    let idx: u64 = 0
+    let any_ok = false
+    while idx < db_paths.len() {
+        let sql = ".mode list\n.separator |\n"
+        let end = if idx + batch_size < db_paths.len() { idx + batch_size } else { db_paths.len() }
+        let j = idx
+        while j < end {
+            let esc = db_paths[j].replace("'", "''")
+            sql.push("ATTACH DATABASE 'file:${esc}?mode=ro' AS d;\n")
+            sql.push("SELECT 'S',${j},step_type,status,CASE WHEN error_details IS NOT NULL THEN 1 ELSE 0 END,CASE WHEN step_type=132 THEN hex(substr(metadata,1,160))||':'||hex(substr(metadata,max(1,length(metadata)-160))) ELSE hex(metadata) END FROM d.steps WHERE step_type IN (14,15,23,132) AND metadata IS NOT NULL ORDER BY idx;\n")
+            sql.push("DETACH DATABASE d;\n")
+            j = j + 1
+        }
+        if stream_sqlite_scan(sql, mut data, mut tasks) {
+            any_ok = true
+        }
+        idx = end
+    }
+    data.ok = any_ok
+    data
+}

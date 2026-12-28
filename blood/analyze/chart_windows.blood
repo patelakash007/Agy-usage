@@ -1,0 +1,63 @@
+namespace agy_usage
+
+pub fn compute_chart_windows(rows: Vec<DailyRow>) -> ChartWindows {
+    let total = rows.len()
+    if total == 0 {
+        return ChartWindows {
+            range_label: "",
+            total_7d_x10000: 0,
+            total_14d_x10000: 0,
+            avg_14d_x10000: 0,
+            total_30d_x10000: 0,
+            tokens_7d: 0,
+            tokens_30d: 0,
+        }
+    }
+    let s7 = if total > 7 { total - 7 } else { 0 }
+    let s14 = if total > 14 { total - 14 } else { 0 }
+    let s30 = if total > 30 { total - 30 } else { 0 }
+
+    let sum7: u64 = 0
+    let sum14: u64 = 0
+    let sum30: u64 = 0
+    let tok7: u64 = 0
+    let tok30: u64 = 0
+    let i: u64 = s30
+    while i < total {
+        let c = rows[i].cost_x10000
+        let t = rows[i].total_tokens
+        sum30 = sum30 + c
+        tok30 = tok30 + t
+        if i >= s14 { sum14 = sum14 + c }
+        if i >= s7 { sum7 = sum7 + c; tok7 = tok7 + t }
+        i = i + 1
+    }
+    let count14 = total - s14
+    let avg14 = if count14 > 0 { (sum14 + count14 / 2) / count14 } else { 0 }
+
+    let first = rows[s14].day.clone()
+    let last = rows[total - 1].day.clone()
+    let range_lbl = if first.len() >= 10 && last.len() >= 10 {
+        let fm = first[5..7].clone()
+        let fd = strip_leading_zero(first[8..10].clone())
+        let lm = last[5..7].clone()
+        let ld = strip_leading_zero(last[8..10].clone())
+        if fm == lm {
+            "${month_short(fm)} ${fd}–${ld}"
+        } else {
+            "${month_short(fm)} ${fd}–${month_short(lm)} ${ld}"
+        }
+    } else {
+        "Last 14d"
+    }
+
+    ChartWindows {
+        range_label: range_lbl,
+        total_7d_x10000: sum7,
+        total_14d_x10000: sum14,
+        avg_14d_x10000: avg14,
+        total_30d_x10000: sum30,
+        tokens_7d: tok7,
+        tokens_30d: tok30,
+    }
+}

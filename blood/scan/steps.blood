@@ -1,0 +1,269 @@
+namespace agy_usage
+
+fn tool_category(name: str) -> str {
+    if name == "run_command" { "Terminal" }
+    else if name == "read_file" || name == "find_by_name" || name == "grep_search" || name == "list_dir" { "Read files" }
+    else if name == "edit_file" || name == "replace_file_content" || name == "multi_replace_file_content" { "Edit files" }
+    else if name == "write_file" || name == "write_to_file" { "Write files" }
+    else if name == "search_web" || name == "read_url_content" { "Web research" }
+    else if name == "update_steps" || name == "update_focus" || name == "enter_plan_mode" || name == "exit_plan_mode" { "Planning" }
+    else if name == "invoke_subagent" || name == "manage_subagents" || name == "define_subagent" { "Delegate" }
+    else if name == "manage_task" { "Tasks" }
+    else if name == "generate_image" { "Images" }
+    else if name == "send_message" { "Messages" }
+    else if name == "ask_question" { "Questions" }
+    else if name == "schedule" { "Scheduling" }
+    else if name == "run_workflow" { "Workflows" }
+    else if name == "list_plugin_accounts" || name == "search_marketplace" { "Plugins" }
+    else { "Other" }
+}
+
+// Extract tool name from f4 message (f4.f2 = tool name) without reading tool arguments (f4.f3/f4.f7).
+fn pb_extract_tool_name(buf: [u8], start: u64, end: u64) -> str {
+    let i = start
+    while i < end {
+        let k = pb_read_varint(buf, i, end)
+        if !k.ok { break }
+        let fnum = k.val / 8
+        let wt = k.val % 8
+        if fnum == 2 && wt == 2 {
+            let ln = pb_read_varint(buf, k.next, end)
+            if ln.ok && ln.next + ln.val <= end && ln.val > 0 && ln.val <= 64 {
+                return std.bytes.to_str(buf[ln.next..ln.next + ln.val]) ?? ""
+            }
+            return ""
+        }
+        i = pb_skip_field(buf, wt, k.next, end)
+    }
+    ""
+}
+
+// Scan tail bytes for protobuf timestamp field f8 (tag 0x42) or f7 (tag 0x3a) and f12 run_id (tag 0x62).
+fn scan_tail_ts_ms(buf: [u8]) -> u64 {
+    let n = buf.len()
+    let best: u64 = 0
+    let i: u64 = 0
+    while i + 6 < n {
+        let b = buf[i]
+        if b == 66 || b == 58 {
+            let ln = buf[i + 1].to_u64()
+            if ln >= 6 && ln <= 16 && i + 2 + ln <= n {
+                let ts = pb_ts_ms(buf, i + 2, i + 2 + ln)
+                if ts > best { best = ts }
+            }
+        }
+        i = i + 1
+    }
+    best
+}
+
+fn scan_tail_run_str(buf: [u8]) -> str {
+    let n = buf.len()
+    let i: u64 = 0
+    while i + 38 <= n {
+        if buf[i] == 98 && buf[i + 1] == 36 {
+            let s = i + 2
+            let e = s + 36
+            if buf[s + 8] == 45 && buf[s + 13] == 45 && buf[s + 18] == 45 && buf[s + 23] == 45 {
+                return std.bytes.to_str(buf[s..e]) ?? ""
+            }
+        }
+        i = i + 1
+    }
+    ""
+}
+
+fn task_number(mut tasks: Map<str, u64>, chat_idx: str, run_id: str) -> u64 {
+    if run_id == "" { return 0 }
+    let key = "${chat_idx}:${run_id}"
+    let found = tasks.lookup(key) ?? 0
+    if found != 0 { return found }
+    let next_id = tasks.len() + 1
+    tasks.insert(key, next_id)
+    next_id
+}
+
+fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) needs { std.sys.Clock } {
+    // Format: S|<chat_idx>|<step_type>|<status>|<has_err>|<hex_or_head:tail>
+    if !line.starts_with("S|") { return }
+    let p1 = (try line.find_from("|", 2)).ok() ?? std.u64.MAX
+    if p1 == std.u64.MAX { return }
+    let chat_idx = line[2..p1].clone()
+    let p2 = (try line.find_from("|", p1 + 1)).ok() ?? std.u64.MAX
+    if p2 == std.u64.MAX { return }
+    let st_type = (try std.num.parse_u64(line[p1 + 1..p2])).ok() ?? 0
+    let p3 = (try line.find_from("|", p2 + 1)).ok() ?? std.u64.MAX
+    if p3 == std.u64.MAX { return }
+    let status = (try std.num.parse_u64(line[p2 + 1..p3])).ok() ?? 0
+    let p4 = (try line.find_from("|", p3 + 1)).ok() ?? std.u64.MAX
+    if p4 == std.u64.MAX { return }
+    let has_err = line[p3 + 1..p4] == "1"
+    let failed = has_err || status == 7
+    let payload_hex = line[p4 + 1..line.len()].clone()
+
+    if st_type == 14 {
+        data.user_prompts = data.user_prompts + 1
+        return
+    }
+    if st_type == 23 {
+        data.compactions = data.compactions + 1
+    }
+
+    if st_type == 132 {
+        let colon = (try payload_hex.find(":")).ok() ?? std.u64.MAX
+        let head_hex = if colon != std.u64.MAX { payload_hex[0..colon].clone() } else { payload_hex.clone() }
+        let tail_hex = if colon != std.u64.MAX { payload_hex[colon + 1..payload_hex.len()].clone() } else { "" }
+        let head = hex_to_bytes(head_hex)
+        let tail = hex_to_bytes(tail_hex)
+        let hview = head.view_of()
+        let hn = hview.len()
+        let t1_ms: u64 = 0
+        let tname = ""
+        let i: u64 = 0
+        while i < hn {
+            let k = pb_read_varint(hview, i, hn)
+            if !k.ok { break }
+            let fnum = k.val / 8
+            let wt = k.val % 8
+            if fnum == 1 && wt == 2 && t1_ms == 0 {
+                let ln = pb_read_varint(hview, k.next, hn)
+                if ln.ok && ln.next + ln.val <= hn {
+                    t1_ms = pb_ts_ms(hview, ln.next, ln.next + ln.val)
+                    i = ln.next + ln.val
+                } else { break }
+            } else if fnum == 4 && wt == 2 {
+                let ln = pb_read_varint(hview, k.next, hn)
+                if ln.ok {
+                    let sub_end = if ln.next + ln.val <= hn { ln.next + ln.val } else { hn }
+                    tname = pb_extract_tool_name(hview, ln.next, sub_end)
+                    break
+                } else { break }
+            } else {
+                i = pb_skip_field(hview, wt, k.next, hn)
+            }
+        }
+        let t8_ms = scan_tail_ts_ms(tail.view_of())
+        let run_str = scan_tail_run_str(tail.view_of())
+        let tid = task_number(mut tasks, chat_idx, run_str)
+        let has_dur = t1_ms > 0 && t8_ms >= t1_ms && t8_ms - t1_ms <= 3600000
+        let dur_ms = if has_dur { t8_ms - t1_ms } else { 0 }
+        data.tools.push(AgyToolSample {
+            ts_sec: t1_ms / 1000,
+            task_id: tid,
+            category: tool_category(tname),
+            duration_ms: dur_ms,
+            has_duration: has_dur,
+            failed,
+        })
+        return
+    }
+
+    if st_type == 15 || st_type == 23 {
+        let raw = hex_to_bytes(payload_hex)
+        let buf = raw.view_of()
+        let n = buf.len()
+        let t1_ms: u64 = 0
+        let t6_ms: u64 = 0
+        let t7_ms: u64 = 0
+        let t8_ms: u64 = 0
+        let step_eid: u64 = 0
+        let run_str = ""
+        let has_usage = false
+        let usage = AgyUsageBlob { eid: 0, fresh_in: 0, cache_read: 0, out: 0, thinking: 0, visible: 0, split_known: false }
+        let i: u64 = 0
+        while i < n {
+            let k = pb_read_varint(buf, i, n)
+            if !k.ok { break }
+            let fnum = k.val / 8
+            let wt = k.val % 8
+            if fnum == 1 && wt == 2 && t1_ms == 0 {
+                let ln = pb_read_varint(buf, k.next, n)
+                if ln.ok && ln.next + ln.val <= n { t1_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                else { break }
+            } else if fnum == 6 && wt == 2 {
+                let ln = pb_read_varint(buf, k.next, n)
+                if ln.ok && ln.next + ln.val <= n { t6_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                else { break }
+            } else if fnum == 7 && wt == 2 {
+                let ln = pb_read_varint(buf, k.next, n)
+                if ln.ok && ln.next + ln.val <= n { t7_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                else { break }
+            } else if fnum == 8 && wt == 2 {
+                let ln = pb_read_varint(buf, k.next, n)
+                if ln.ok && ln.next + ln.val <= n { t8_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                else { break }
+            } else if fnum == 9 && wt == 2 {
+                let ln = pb_read_varint(buf, k.next, n)
+                if ln.ok && ln.next + ln.val <= n {
+                    usage = pb_parse_usage(buf, ln.next, ln.next + ln.val)
+                    has_usage = true
+                    i = ln.next + ln.val
+                } else { break }
+            } else if fnum == 11 && wt == 0 {
+                let v = pb_read_varint(buf, k.next, n)
+                if !v.ok { break }
+                step_eid = v.val
+                i = v.next
+            } else if fnum == 12 && wt == 2 {
+                let ln = pb_read_varint(buf, k.next, n)
+                if ln.ok && ln.next + ln.val <= n {
+                    if ln.val > 0 && ln.val <= 64 {
+                        run_str = std.bytes.to_str(buf[ln.next..ln.next + ln.val]) ?? ""
+                    }
+                    i = ln.next + ln.val
+                } else { break }
+            } else {
+                i = pb_skip_field(buf, wt, k.next, n)
+            }
+        }
+        if !has_usage { return }
+        let total = usage.fresh_in + usage.cache_read + usage.out
+        if total == 0 { return }
+        let eid = if usage.eid > 0 { usage.eid } else { step_eid }
+        let info = agy_model_by_enum(eid)
+        let cost_micro = if info.known_price {
+            token_micro_usd(usage.fresh_in, info.rate_fresh_x10000)
+                + token_micro_usd(usage.cache_read, info.rate_cache_x10000)
+                + token_micro_usd(usage.out, info.rate_out_x10000)
+        } else { 0 }
+        let uncached_micro = if info.known_price {
+            token_micro_usd(usage.fresh_in + usage.cache_read, info.rate_fresh_x10000)
+                + token_micro_usd(usage.out, info.rate_out_x10000)
+        } else { 0 }
+        let end_ms = if t8_ms > 0 { t8_ms } else { t7_ms }
+        let has_timing = t1_ms > 0 && end_ms >= t1_ms && end_ms - t1_ms <= 3600000
+        let wall_ms = if has_timing { end_ms - t1_ms } else { 0 }
+        let ttft_ms = if has_timing && t6_ms >= t1_ms && t6_ms <= end_ms { t6_ms - t1_ms } else { 0 }
+        let gen_ms = if has_timing && t6_ms >= t1_ms && end_ms >= t6_ms { end_ms - t6_ms } else { 0 }
+        let ts_sec = t1_ms / 1000
+        let ldt = if ts_sec > 0 {
+            local_day_hour_wday(ts_sec)
+        } else {
+            LocalDayTime { day: "", hour: 0, weekday: 0 }
+        }
+        let tid = task_number(mut tasks, chat_idx, run_str)
+        data.calls.push(AgyCallSample {
+            ts_sec,
+            day_local: ldt.day,
+            hour_local: ldt.hour,
+            weekday_local: ldt.weekday,
+            task_id: tid,
+            model_eid: eid,
+            fresh_in: usage.fresh_in,
+            cache_read: usage.cache_read,
+            out: usage.out,
+            thinking: usage.thinking,
+            visible: usage.visible,
+            total,
+            split_known: usage.split_known,
+            known_price: info.known_price,
+            cost_micro,
+            uncached_micro,
+            ttft_ms,
+            gen_ms,
+            wall_ms,
+            has_timing,
+            failed,
+        })
+    }
+}

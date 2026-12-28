@@ -1,0 +1,113 @@
+namespace agy_usage
+
+fn day_key_compact(data: [u8], start: u64, end: u64) -> u64 {
+    let key: u64 = 0
+    let i = start
+    let digits: u64 = 0
+    while i < end && digits < 8 {
+        let b = data[i]
+        if b >= 48 && b <= 57 {
+            key = key * 10 + (b - 48).to_u64()
+            digits = digits + 1
+        }
+        i = i + 1
+    }
+    key
+}
+
+fn day_key_str(s: str) -> u64 {
+    let bs = std.bytes.of_str(s)
+    day_key_compact(bs.view_of(), 0, bs.len())
+}
+
+fn month_short(mm: str) -> str {
+    if mm == "01" { "Jan" }
+    else if mm == "02" { "Feb" }
+    else if mm == "03" { "Mar" }
+    else if mm == "04" { "Apr" }
+    else if mm == "05" { "May" }
+    else if mm == "06" { "Jun" }
+    else if mm == "07" { "Jul" }
+    else if mm == "08" { "Aug" }
+    else if mm == "09" { "Sep" }
+    else if mm == "10" { "Oct" }
+    else if mm == "11" { "Nov" }
+    else if mm == "12" { "Dec" }
+    else { mm.clone() }
+}
+
+fn strip_leading_zero(dd: str) -> str {
+    if dd.len() == 2 && dd.byte(0) == 48 {
+        dd[1..2].clone()
+    } else {
+        dd.clone()
+    }
+}
+
+fn day_label(day: str) -> str {
+    if day.len() != 10 { return "—" }
+    "${month_short(day[5..7].clone())} ${strip_leading_zero(day[8..10].clone())}"
+}
+
+fn days_in_month(day: str) -> u64 {
+    if day.len() < 10 { return 30 }
+    let y = (try std.num.parse_u64(day[0..4])).ok() ?? 0
+    let m = (try std.num.parse_u64(day[5..7])).ok() ?? 0
+    if m == 2 {
+        let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+        if leap { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
+}
+
+// ---------------------------------------------------------------------------
+// Meter-aligned weekly comparisons (by weekly reset timestamp)
+// ---------------------------------------------------------------------------
+
+fn fmt_epoch_short(ts_sec: u64) -> str needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
+    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    std.time.format_civil(dt, "%b %d %H:%M")
+}
+
+fn epoch_to_local_day(ts_sec: u64) -> str needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
+    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    std.time.format_date(dt.date)
+}
+
+fn date_weekday_mon0(day: str) -> u64 {
+    if (try std.time.parse_date(day)).ok() is .Some(dd) {
+        match std.time.weekday(dd) {
+            .Mon => 0,
+            .Tue => 1,
+            .Wed => 2,
+            .Thu => 3,
+            .Fri => 4,
+            .Sat => 5,
+            .Sun => 6,
+        }
+    } else { 0 }
+}
+
+struct LocalDayTime {
+    day: str
+    hour: u64
+    weekday: u64
+}
+
+fn local_day_hour_wday(ts_sec: u64) -> LocalDayTime needs { std.sys.Clock } {
+    let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
+    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    let day = std.time.format_date(dt.date)
+    let hour = dt.time.hour.to_u64()
+    let weekday: u64 = match std.time.weekday(dt.date) {
+        .Mon => 0,
+        .Tue => 1,
+        .Wed => 2,
+        .Thu => 3,
+        .Fri => 4,
+        .Sat => 5,
+        .Sun => 6,
+    }
+    LocalDayTime { day, hour, weekday }
+}

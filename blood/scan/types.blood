@@ -1,0 +1,67 @@
+namespace agy_usage
+
+@derive(Copy)
+pub struct AgyUsageBlob {
+    pub eid: u64
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
+    pub split_known: bool
+}
+
+pub struct AgyCallSample {
+    pub ts_sec: u64
+    pub day_local: str
+    pub hour_local: u64
+    pub weekday_local: u64
+    pub task_id: u64
+    pub model_eid: u64
+    pub fresh_in: u64
+    pub cache_read: u64
+    pub out: u64
+    pub thinking: u64
+    pub visible: u64
+    pub total: u64
+    pub split_known: bool
+    pub known_price: bool
+    pub cost_micro: u64
+    pub uncached_micro: u64
+    pub ttft_ms: u64
+    pub gen_ms: u64
+    pub wall_ms: u64
+    pub has_timing: bool
+    pub failed: bool
+}
+
+pub struct AgyToolSample {
+    pub ts_sec: u64
+    pub task_id: u64
+    pub category: str
+    pub duration_ms: u64
+    pub has_duration: bool
+    pub failed: bool
+}
+
+pub struct AgyScanData {
+    pub ok: bool
+    pub db_count: u64
+    pub pb_count: u64
+    pub compactions: u64
+    pub user_prompts: u64
+    pub calls: Vec<AgyCallSample>
+    pub tools: Vec<AgyToolSample>
+}
+
+pub fn empty_agy_scan() -> AgyScanData {
+    AgyScanData {
+        ok: false,
+        db_count: 0,
+        pb_count: 0,
+        compactions: 0,
+        user_prompts: 0,
+        calls: Vec.new<AgyCallSample>(),
+        tools: Vec.new<AgyToolSample>(),
+    }
+}

@@ -1,0 +1,277 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Per-model aggregation (base models AND effort variants, zero bias)
+// ---------------------------------------------------------------------------
+
+struct ModelAccum {
+    name: str
+    base_model: str
+    effort: str
+    pool: str
+    calls: u64
+    fresh_in: u64
+    cache_read: u64
+    out: u64
+    thinking: u64
+    visible: u64
+    total_tokens: u64
+    cost_micro: u64
+    uncached_micro: u64
+    recent_7d_micro: u64
+    unpriced: u64
+    ttfts: Vec<u64>
+    walls: Vec<u64>
+    tps_vals: Vec<u64>
+    first_day: str
+    last_day: str
+}
+
+fn new_model_accum(key: str, info: AgyModelInfo, by_base: bool) -> ModelAccum {
+    ModelAccum {
+        name: key.clone(),
+        base_model: info.base_model.clone(),
+        effort: if by_base { "All" } else { info.effort.clone() },
+        pool: info.pool.clone(),
+        calls: 0, fresh_in: 0, cache_read: 0, out: 0, thinking: 0, visible: 0,
+        total_tokens: 0, cost_micro: 0, uncached_micro: 0, recent_7d_micro: 0, unpriced: 0,
+        ttfts: Vec.new<u64>(), walls: Vec.new<u64>(), tps_vals: Vec.new<u64>(),
+        first_day: "", last_day: "",
+    }
+}
+
+struct TaskCostRec {
+    model_key: str
+    mixed: bool
+    cost_micro: u64
+    tokens: u64
+    thinking: u64
+    tool_calls: u64
+    tool_failures: u64
+}
+
+fn capacity_verdict_model(est_tasks_wk: u64, recent_7d_usd: u64, pool_wk_cap: u64, tasks: u64) -> str {
+    if pool_wk_cap == 0 || tasks < 3 || est_tasks_wk == 0 {
+        return "Need more data"
+    }
+    let pace_pct = (recent_7d_usd * 100 + pool_wk_cap / 2) / pool_wk_cap
+    if pace_pct <= 25 && est_tasks_wk >= 250 { "Practically unlimited" }
+    else if pace_pct <= 55 && est_tasks_wk >= 80 { "Comfortable" }
+    else if pace_pct <= 85 { "Watch on heavy weeks" }
+    else { "Tight pool" }
+}
+
+fn build_model_stats(
+    calls: [AgyCallSample],
+    tools: [AgyToolSample],
+    by_base: bool,
+    recent_start: str,
+    gem_wk_cap_x10000: u64,
+    tp_wk_cap_x10000: u64,
+) -> (Vec<ModelStat>, u64) {
+    // Map task_id -> tool count & failure count
+    let task_tools = Map.new<u64, u64>()
+    let task_tool_fails = Map.new<u64, u64>()
+    let ti: u64 = 0
+    while ti < tools.len() {
+        let t = tools[ti]
+        if t.task_id > 0 {
+            let prev = task_tools.lookup(t.task_id) ?? 0
+            task_tools.insert(t.task_id, prev + 1)
+            if t.failed {
+                let pf = task_tool_fails.lookup(t.task_id) ?? 0
+                task_tool_fails.insert(t.task_id, pf + 1)
+            }
+        }
+        ti = ti + 1
+    }
+
+    let accs = Map.new<str, ModelAccum>()
+    let task_map = Map.new<u64, TaskCostRec>()
+
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        let info = agy_model_by_enum(c.model_eid)
+        let key = if by_base { info.base_model.clone() } else { info.label.clone() }
+        let acc = accs.remove(key) ?? new_model_accum(key, info, by_base)
+        acc.calls = acc.calls + 1
+        acc.fresh_in = acc.fresh_in + c.fresh_in
+        acc.cache_read = acc.cache_read + c.cache_read
+        acc.out = acc.out + c.out
+        acc.thinking = acc.thinking + c.thinking
+        acc.visible = acc.visible + c.visible
+        acc.total_tokens = acc.total_tokens + c.total
+        acc.cost_micro = acc.cost_micro + c.cost_micro
+        acc.uncached_micro = acc.uncached_micro + c.uncached_micro
+        if !c.known_price { acc.unpriced = acc.unpriced + 1 }
+        if recent_start != "" && c.day_local >= recent_start {
+            acc.recent_7d_micro = acc.recent_7d_micro + c.cost_micro
+        }
+        if c.has_timing {
+            if c.ttft_ms > 0 { acc.ttfts.push(c.ttft_ms) }
+            if c.wall_ms > 0 { acc.walls.push(c.wall_ms) }
+            let tps = call_tps_x10(c.out, c.gen_ms)
+            if tps > 0 { acc.tps_vals.push(tps) }
+        }
+        if c.day_local.len() == 10 {
+            if acc.first_day == "" || c.day_local < acc.first_day { acc.first_day = c.day_local.clone() }
+            if acc.last_day == "" || c.day_local > acc.last_day { acc.last_day = c.day_local.clone() }
+        }
+        accs.insert(key.clone(), acc)
+
+        if c.task_id > 0 {
+            let rec = task_map.remove(c.task_id) ?? TaskCostRec {
+                model_key: key.clone(),
+                mixed: false,
+                cost_micro: 0,
+                tokens: 0,
+                thinking: 0,
+                tool_calls: task_tools.lookup(c.task_id) ?? 0,
+                tool_failures: task_tool_fails.lookup(c.task_id) ?? 0,
+            }
+            if rec.model_key != key { rec.mixed = true }
+            rec.cost_micro = rec.cost_micro + c.cost_micro
+            rec.tokens = rec.tokens + c.total
+            rec.thinking = rec.thinking + c.thinking
+            task_map.insert(c.task_id, rec)
+        }
+        i = i + 1
+    }
+
+    // Collect single-model task stats per model key
+    let task_costs = Map.new<str, Vec<u64>>()
+    let task_counts = Map.new<str, u64>()
+    let task_cost_sums = Map.new<str, u64>()
+    let task_tok_sums = Map.new<str, u64>()
+    let task_think_sums = Map.new<str, u64>()
+    let model_tools = Map.new<str, u64>()
+    let model_tool_fails = Map.new<str, u64>()
+    let mixed_tasks: u64 = 0
+
+    for tid in task_map.keys_view() {
+        if task_map.get_view(tid) is .Some(tr) {
+            if tr.mixed {
+                mixed_tasks = mixed_tasks + 1
+            } else {
+                let mk = tr.model_key.clone()
+                let cnt = task_counts.lookup(mk) ?? 0
+                task_counts.insert(mk.clone(), cnt + 1)
+                let cs = task_cost_sums.lookup(mk) ?? 0
+                task_cost_sums.insert(mk.clone(), cs + tr.cost_micro)
+                let ts = task_tok_sums.lookup(mk) ?? 0
+                task_tok_sums.insert(mk.clone(), ts + tr.tokens)
+                let ths = task_think_sums.lookup(mk) ?? 0
+                task_think_sums.insert(mk.clone(), ths + tr.thinking)
+                let tc = model_tools.lookup(mk) ?? 0
+                model_tools.insert(mk.clone(), tc + tr.tool_calls)
+                let tf = model_tool_fails.lookup(mk) ?? 0
+                model_tool_fails.insert(mk.clone(), tf + tr.tool_failures)
+                let vec = task_costs.remove(mk) ?? Vec.new<u64>()
+                vec.push(micro_to_x10000(tr.cost_micro))
+                task_costs.insert(mk, vec)
+            }
+        }
+    }
+
+    let raw_list = Vec.new<ModelStat>()
+    for mk in accs.keys_view() {
+        if accs.get_view(mk) is .Some(a) {
+            let tasks = task_counts.lookup(mk) ?? 0
+            let tc_vec = task_costs.lookup(mk) ?? Vec.new<u64>()
+            let med_task_cost = median_u64(tc_vec)
+            let mean_task_cost = if tasks > 0 { micro_to_x10000((task_cost_sums.lookup(mk) ?? 0) / tasks) } else { 0 }
+            let avg_tok_task = if tasks > 0 { (task_tok_sums.lookup(mk) ?? 0) / tasks } else { 0 }
+            let avg_th_task = if tasks > 0 { (task_think_sums.lookup(mk) ?? 0) / tasks } else { 0 }
+            let m_tools = model_tools.lookup(mk) ?? 0
+            let m_tfails = model_tool_fails.lookup(mk) ?? 0
+            let cost_x10000 = micro_to_x10000(a.cost_micro)
+            let saved_x10000 = if a.uncached_micro > a.cost_micro { micro_to_x10000(a.uncached_micro - a.cost_micro) } else { 0 }
+            let cost_1m = if a.total_tokens > 0 {
+                (a.cost_micro * 10000 + a.total_tokens / 2) / a.total_tokens
+            } else { 0 }
+            let pool_cap = if a.pool == "3p" { tp_wk_cap_x10000 } else { gem_wk_cap_x10000 }
+            let ref_cost = if med_task_cost > 0 { med_task_cost } else { mean_task_cost }
+            let est_tasks_wk = if pool_cap > 0 && ref_cost > 0 { pool_cap / ref_cost } else { 0 }
+            let rec7_usd = micro_to_x10000(a.recent_7d_micro)
+            let cap_lbl = capacity_verdict_model(est_tasks_wk, rec7_usd, pool_cap, tasks)
+
+            raw_list.push(ModelStat {
+                name: a.name.clone(),
+                base_model: a.base_model.clone(),
+                effort: a.effort.clone(),
+                pool: a.pool.clone(),
+                calls: a.calls,
+                tasks,
+                fresh_in: a.fresh_in,
+                cache_read: a.cache_read,
+                out: a.out,
+                thinking: a.thinking,
+                visible: a.visible,
+                total_tokens: a.total_tokens,
+                cost_x10000,
+                cache_saved_x10000: saved_x10000,
+                unpriced: a.unpriced,
+                cache_hit_x10: cache_hit_pct_x10(a.fresh_in, a.cache_read),
+                thinking_share_x10: pct_x10_ratio(a.thinking, a.out),
+                avg_thinking_call: if a.calls > 0 { a.thinking / a.calls } else { 0 },
+                avg_thinking_task: avg_th_task,
+                median_cost_task_x10000: med_task_cost,
+                mean_cost_task_x10000: mean_task_cost,
+                avg_tokens_task: avg_tok_task,
+                cost_per_1m_x10000: cost_1m,
+                ttft_p50_ms: median_u64(a.ttfts.clone()),
+                ttft_p95_ms: percentile_u64(a.ttfts.clone(), 95),
+                wall_p50_ms: median_u64(a.walls.clone()),
+                tok_per_sec_x10: median_u64(a.tps_vals.clone()),
+                tool_calls: m_tools,
+                tool_failures: m_tfails,
+                tools_per_task_x10: if tasks > 0 { (m_tools * 10 + tasks / 2) / tasks } else { 0 },
+                tool_fail_x10: pct_x10_ratio(m_tfails, m_tools),
+                first_day: a.first_day.clone(),
+                last_day: a.last_day.clone(),
+                recent_7d_cost_x10000: rec7_usd,
+                est_tasks_per_wk: est_tasks_wk,
+                capacity_label: cap_lbl,
+            })
+        }
+    }
+
+    // Sort descending by call count (deterministic tie-break by name)
+    let sorted = Vec.new<ModelStat>()
+    let used = Vec.filled<bool>(raw_list.len(), false)
+    let k: u64 = 0
+    while k < raw_list.len() {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < raw_list.len() {
+            if !used[j] {
+                if best == std.u64.MAX
+                    || raw_list[j].calls > raw_list[best].calls
+                    || (raw_list[j].calls == raw_list[best].calls && raw_list[j].name < raw_list[best].name) {
+                    best = j
+                }
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            sorted.push(raw_list[best].clone())
+        }
+        k = k + 1
+    }
+    (sorted, mixed_tasks)
+}
+
+fn build_new_models(models: [ModelStat], recent_start: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < models.len() {
+        let m = models[i]
+        if m.first_day.len() == 10 && m.first_day >= recent_start {
+            out.push(m.name.clone())
+        }
+        i = i + 1
+    }
+    out
+}
