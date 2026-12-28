@@ -848,7 +848,8 @@ fn render_pace_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         let pm = tw.prior_matched
         let tp_pct = if tp_cap > 0 { (cur.cost_x10000 * 100 + tp_cap / 2) / tp_cap } else { 0 }
         let tp_elap = if cur.elapsed_hours == 0 { "<1h" } else { "${cur.elapsed_hours}h" }
-        let tp_det = "${view_line("Window", "${cur.start_label} → ${cur.end_label}")}${view_line("Prior matched (${tw.matched_hours}h)", fmt_money_ui(pm.cost_x10000))}${view_line("Tasks (prior → new)", "${fmt_commas(pm.tasks)} → ${fmt_commas(cur.tasks)}")}"
+        let tp_match = if tw.matched_hours == 0 { "<1h" } else { "${tw.matched_hours}h" }
+        let tp_det = "${view_line("Window", "${cur.start_label} → ${cur.end_label}")}${view_line("Prior matched (${tp_match})", fmt_money_ui(pm.cost_x10000))}${view_line("Tasks (prior → new)", "${fmt_commas(pm.tasks)} → ${fmt_commas(cur.tasks)}")}"
         "${view_bar("Current cycle (${tp_elap})", "${fmt_money_ui(cur.cost_x10000)} of ~${fmt_money_ui(tp_cap)}", tp_pct, "#0d9488")}${view_details("See Claude & GPT cycle details", "${fmt_commas(cur.calls)} calls", tp_det)}"
     }
     let c_tp = tag_card(view_card(CardArgs {
@@ -862,7 +863,7 @@ fn render_pace_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
     let peak_5h = if s.usd_5h_peak_x10000 > ins.live_5h_usd_x10000 { s.usd_5h_peak_x10000 } else { ins.live_5h_usd_x10000 }
     let p_last = if peak_5h > 0 { (ins.live_5h_usd_x10000 * 100 + peak_5h / 2) / peak_5h } else { 0 }
     let p_med = if peak_5h > 0 { (s.usd_5h_p50_x10000 * 100 + peak_5h / 2) / peak_5h } else { 0 }
-    let burst_det = "${view_line("Latest 5h volume", "${fmt_compact_u64(ins.live_5h_tokens)} tokens · ${fmt_commas(ins.live_5h_calls)} calls")}${view_line("Slowest-heavy 5% burst (p95)", fmt_money_ui(s.usd_5h_p95_x10000))}${view_line("Saved 5h snapshots", fmt_commas(s.rows))}${view_note("Rolling 5-hour windows are compared separately, never summed.")}"
+    let burst_det = "${view_line("Latest 5h volume", "${fmt_compact_u64(ins.live_5h_tokens)} tokens · ${fmt_commas(ins.live_5h_calls)} calls")}${view_line("Heaviest 1-in-20 burst (p95)", fmt_money_ui(s.usd_5h_p95_x10000))}${view_line("Saved 5h snapshots", fmt_commas(s.rows))}${view_note("Rolling 5-hour windows are compared separately, never summed.")}"
     let c_5h = tag_card(view_card(CardArgs {
         title: "5-Hour Session Intensity",
         contents: "${view_bar("Last 5 hours", fmt_money_ui(ins.live_5h_usd_x10000), p_last, "#ff743d")}${view_bar("Typical 5h session", fmt_money_ui(s.usd_5h_p50_x10000), p_med, "#8759dc")}${view_bar("All-time peak 5h", fmt_money_ui(peak_5h), 100, "#0d9488")}${view_details("See 5-hour details", ins.live_5h_stamp, burst_det)}",
@@ -1019,7 +1020,7 @@ fn render_daily_cards(ins: AgyInsightsBundle) -> str {
 
     let c_heat = tag_card(view_card(CardArgs {
         title: "28-Day Activity Calendar",
-        contents: "${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active days" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day" })}",
+        contents: "${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active (all time)" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day" })}",
         badge: "Mon – Sun",
         tone: "green",
     }), "daily")
@@ -1166,7 +1167,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let cap_det = "${view_line("Gemini typical 5h / weekly cap", "${fmt_money_ui(g.cap_5h_p50_x10000)} / ${fmt_money_ui(g.cap_wk_p50_x10000)}")}${view_line("Gemini cap checks / limit hits", "${fmt_commas(g.intervals)} checks · ${fmt_commas(g.exhaustions)} hits")}${view_line("Claude & GPT 5h / weekly cap", "${fmt_money_ui(tp.cap_5h_p50_x10000)} / ${fmt_money_ui(tp.cap_wk_p50_x10000)}")}${view_line("Claude & GPT cap checks / hits", "${fmt_commas(tp.intervals)} checks · ${fmt_commas(tp.exhaustions)} hits")}${view_note("Historical plan capacity estimates only. Current remaining quota is intentionally omitted.")}"
     let c_cap = tag_card(view_card(CardArgs {
         title: "Plan Fit & Headroom",
-        contents: "${view_bar("Gemini pool", "${fmt_money_ui(g.weekly_demand_x10000)} of ~${fmt_money_ui(g.cap_wk_p50_x10000)} (${g.demand_pct}%)", g_pct, if g_pct >= 75 { "#ff743d" } else { "#0d9488" })}${view_bar("Claude & GPT pool", "${fmt_money_ui(tp.weekly_demand_x10000)} of ~${fmt_money_ui(tp.cap_wk_p50_x10000)} (${tp.demand_pct}%)", tp_pct, "#8759dc")}${view_details("See cap check details", "${g.intervals + tp.intervals} checks", cap_det)}",
+        contents: "${view_bar("Gemini pool (7d)", "${fmt_money_ui(g.weekly_demand_x10000)} of ~${fmt_money_ui(g.cap_wk_p50_x10000)} (${g.demand_pct}%)", g_pct, if g_pct >= 75 { "#ff743d" } else { "#0d9488" })}${view_bar("Claude & GPT (7d)", "${fmt_money_ui(tp.weekly_demand_x10000)} of ~${fmt_money_ui(tp.cap_wk_p50_x10000)} (${tp.demand_pct}%)", tp_pct, "#8759dc")}${view_details("See cap check details", "${g.intervals + tp.intervals} checks", cap_det)}",
         badge: g.verdict.clone(),
         tone: if g.verdict == "Comfortable at your pace" { "green" } else { "amber" },
     }), "more")
