@@ -32,16 +32,21 @@ fn compare_usage(a: PeriodSlice, b: PeriodSlice) -> str {
 
 fn view_today(d: Discoveries) -> str {
     if d.clock == "" { return "" }
-    let body = if d.comparable { compare_usage(d.yesterday, d.today) }
+    let body = if d.comparable {
+        let a = d.yesterday
+        let b = d.today
+        let values = view_figures3(FigPair { value: fmt_compact_u64(b.total_tokens), label: "Tokens" }, FigPair { value: fmt_commas(b.calls), label: "Calls" }, FigPair { value: fmt_money_ui(b.cost_x10000), label: "API value" })
+        "${values}${view_details("vs yesterday · same time", "${shift_label(a.total_tokens, b.total_tokens)} tokens", compare_usage(a, b))}"
+    }
         else { view_note("Waiting for two days of matching call records.") }
     tag_card(view_card(CardArgs {
-        title: "By this time", contents: body, badge: "${d.clock} IST", tone: "blue",
+        title: "Today", contents: body, badge: "${d.clock} IST", tone: "blue",
     }), "overview")
 }
 
 fn view_plan_comparison(d: Discoveries) -> str {
     if d.plans.len() != 2 {
-        return tag_card(view_card(CardArgs {
+        return tag_card(fold_card(CardArgs {
             title: "Plan to plan", badge: "waiting", tone: "blue",
             contents: view_note("No matching full days yet. Comparisons need the same day numbers in two recorded plan periods."),
         }), "quota")
@@ -69,7 +74,7 @@ fn view_cache_breaks(d: Discoveries) -> str {
     if bars == "" { return "" }
     tag_card(view_card(CardArgs {
         title: "Cache after a break", badge: "same chat", tone: "blue",
-        contents: "${bars}${view_note("Blue shows reuse with the same model and effort. Pink includes switches after any gap.")}",
+        contents: "${bars}${view_note("Same variant in blue. Switches include all gaps.")}",
     }), "rhythm")
 }
 

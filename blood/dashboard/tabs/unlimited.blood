@@ -122,12 +122,8 @@ fn view_unlimited_cards(ins: AgyInsightsBundle) -> str {
             let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
             let passed = unlimited_passed(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
             let low = unlimited_low_data(m) || pool_cap == 0
-            let sentence = if low {
-                "Need more measured usage, timing or capacity data."
-            } else if passed == 11 {
-                "Yes — based on your average cache hit ${fmt_pct_x10(m.cache_hit_x10)}, speed ${fmt_tps_x10(m.tok_per_sec_x10)}, time/task ${fmt_ms_long(m.task_dur_p50_ms)}, cost/task ${fmt_money_ui(m.mean_cost_task_x10000)}, and workload ${fmt_commas(avg_tasks)} tasks/week."
-            } else {
-                "${fmt_commas(avg_tasks)} tasks/week at ${fmt_money_ui(m.mean_cost_task_x10000)}/task · ${fmt_pct_x10(m.cache_hit_x10)} cache reuse."
+            let sentence = if low { "Not enough data" } else {
+                "~${fmt_commas(avg_tasks)} tasks/wk · ${fmt_money_ui(m.mean_cost_task_x10000)}/task · ${fmt_pct_x10(m.cache_hit_x10)} cache"
             }
             let badge = if low { "?" } else if passed == 11 { "YES" } else { "NO" }
             let badge_class = if low { "verdict-low" } else if passed == 11 { "verdict-yes" } else { "verdict-no" }
@@ -177,7 +173,8 @@ fn view_compare_cards(ins: AgyInsightsBundle) -> str {
             chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.tool_fail_x10)}</b><span>Tool fail %</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.recent_7d_cost_x10000)}</b><span>Recent 7d</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_commas(avg_tasks)}</b><span>Tasks/wk fit</span></div>")
-            out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></div><div class=\"stat-grid\">${chips}</div></div>")
+            let score = "${fmt_tps_x10(m.tok_per_sec_x10)} · ${money_or_dash(m.mean_cost_task_x10000)}/task"
+            out.push("<details class=\"pick-card pick-${slot_name}-${i}\"><summary><span>${html_escape(m.name)}<small>${score}</small></span><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></summary><div class=\"stat-grid\">${chips}</div></details>")
             i = i + 1
         }
         slot = slot + 1
@@ -213,8 +210,8 @@ fn view_what_if_cards(ins: AgyInsightsBundle, target_x10: u64, label: str) -> st
         chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(r.new_cost_x10000)}</b><span>New cost</span></div>")
         chips.push("<div class=\"stat-chip\"><b>${fmt_commas(r.new_est_tasks_wk)}</b><span>Tasks/wk</span></div>")
         chips.push("<div class=\"stat-chip\"><b>${cache_txt}</b><span>Cache</span></div>")
-        chips.push("<div class=\"stat-chip\"><b><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></b><span>Verdict</span></div>")
-        cards.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(short_model_name(m.name))}</div><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></div><div class=\"savings-big\">${fmt_money_ui(r.saved_x10000)} saved</div>${view_bar("Savings", fmt_money_ui(r.saved_x10000), pct, "var(--lime)")}<div class=\"stat-grid\">${chips}</div></div>")
+
+        cards.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(short_model_name(m.name))}</div><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></div>${view_bar(cache_txt, "${fmt_money_ui(r.saved_x10000)} saved", pct, "var(--lime)")}${view_details("Projection", "~${fmt_commas(r.new_est_tasks_wk)} tasks/wk", "<div class=\"stat-grid\">${chips}</div>")}</div>")
         i = i + 1
     }
     "<div class=\"target-panel target-${label}\">${cards}</div>"
@@ -223,39 +220,39 @@ fn view_what_if_cards(ins: AgyInsightsBundle, target_x10: u64, label: str) -> st
 fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
     let pick_models = ins.all_variant_models
 
-    // 1. Practically Unlimited (YES/NO cards for the 3 selected models)
+    if pick_models.len() == 0 {
+        return view_card(CardArgs { title: "Practically Unlimited", contents: view_note("No recorded models yet."), badge: "waiting", tone: "blue" })
+    }
+    let slots = ["a", "b", "c"]
+    let names = ["A", "B", "C"]
+    let picker = "<div class=\"pickers\" aria-label=\"Choose 3 models\">"
+    let slot: u64 = 0
+    while slot < 3 && slot < pick_models.len() {
+        let options = ""
+        let active = ""
+        let i: u64 = 0
+        while i < pick_models.len() {
+            let key = "pick-${slots[slot]}-${i}"
+            let label = html_escape(short_model_name(pick_models[i].name))
+            active.push("<span class=\"pick-val ${key}\">${label}</span>")
+            options.push("<label for=\"${key}\" class=\"pick-label\">${label}</label>")
+            i = i + 1
+        }
+        picker.push("<details name=\"pick-model\"><summary><span class=\"slot\">${names[slot]}</span>${active}</summary><div class=\"pick-grid\">${options}</div></details>")
+        slot = slot + 1
+    }
+    picker.push("</div>")
     let c_unlim = tag_card(view_card(CardArgs {
         title: "Practically Unlimited",
-        contents: "${view_note("Based on your average usage for each model. Pick any 3 models in Compare 3 Models.")}${view_unlimited_cards(ins)}",
-        badge: "yes / no",
+        contents: view_unlimited_cards(ins),
+        badge: "your pace",
         tone: "green",
     }), "unlimited")
 
-    // 2. Compare 3 Models (all variants picker + card-based stats)
-    let picker = "<details id=\"pick-details\"><summary><span>Choose 3 models</span><span class=\"pill\">all ${pick_models.len()}</span></summary><div class=\"det-body\">"
-    picker.push("<div class=\"kpi-sub\">Model A</div><div class=\"pick-grid\">")
-    let i: u64 = 0
-    while i < pick_models.len() {
-        picker.push("<label for=\"pick-a-${i}\" class=\"pick-label\">${html_escape(short_model_name(pick_models[i].name))}</label>")
-        i = i + 1
-    }
-    picker.push("</div><div class=\"kpi-sub\">Model B</div><div class=\"pick-grid\">")
-    i = 0
-    while i < pick_models.len() {
-        picker.push("<label for=\"pick-b-${i}\" class=\"pick-label\">${html_escape(short_model_name(pick_models[i].name))}</label>")
-        i = i + 1
-    }
-    picker.push("</div><div class=\"kpi-sub\">Model C</div><div class=\"pick-grid\">")
-    i = 0
-    while i < pick_models.len() {
-        picker.push("<label for=\"pick-c-${i}\" class=\"pick-label\">${html_escape(short_model_name(pick_models[i].name))}</label>")
-        i = i + 1
-    }
-    picker.push("</div></div></details>")
     let c_pick = tag_card(view_card(CardArgs {
         title: "Compare 3 Models",
-        contents: "${picker}${view_compare_cards(ins)}",
-        badge: "pick any 3",
+        contents: "${picker}${view_details("Compare stats", "your picks", view_compare_cards(ins))}",
+        badge: "all ${pick_models.len()}",
         tone: "blue",
     }), "unlimited")
 
@@ -274,7 +271,7 @@ fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
     target_labels.push("</div>")
     let c_whatif = tag_card(view_card(CardArgs {
         title: "Cache What-If",
-        contents: "${view_note("Average cache hit is ${fmt_pct_x10(ins.lifetime.cache_hit_x10)}. Top 3 by calls at each target, with the same workload.")}${target_labels}${panels}",
+        contents: "${view_note("Top 3 by calls · choose a cache hit target.")}${target_labels}${panels}",
         badge: "95–99%",
         tone: "amber",
     }), "unlimited")
@@ -320,9 +317,9 @@ fn view_capacity_trials(ins: AgyInsightsBundle) -> str {
     }
     let body = "${panels[0]}${panels[1]}${panels[2]}"
     if body == "" { return "" }
-    tag_card(view_card(CardArgs {
+    tag_card(fold_card(CardArgs {
         title: "What could fit?", badge: "tasks / week", tone: "pink",
-        contents: "${view_note("Estimates for your picks if each used its whole weekly pool at your average cost per task. The 5-hour limit still applies.")}${body}",
+        contents: "${view_note("One variant per weekly pool. The 5h limit still applies.")}${body}",
     }), "unlimited")
 }
 

@@ -21,13 +21,13 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 2. Merges fresh daily totals into `daily_history.csv` *(preserving any older higher counts)* and probes live `agy usage --json` to keep `history.csv` meter reset timestamps up to date *(falls back gracefully if offline)*.
 3. Uses fixed-point integer math for token composition, 5h/weekly/monthly API-equivalent value, unbiased Top 3 model-variant stats (with reasoning effort), meter-aligned weekly comparisons, workload-adjusted behavior change signals, IST on-peak vs. off-peak speed, 28-day heatmap, and practical subscription capacity.
 4. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
-5. Builds the zero-JS **Pencil / Neobrutalist** visual mobile dashboard with 6 bottom tabs (**Overview · Quota · Models · Rhythm · Signals · Unlimited**), inline SVG charts, stat-chip grids, ring gauges, card-based stack legends, bars, sparklines, heatmaps, bubble maps, timelines, light & dark themes, collapsible details, and **no current remaining-quota balance**:
-   - **Overview** — Lifetime-first hero (tokens, API value, tasks, cache), today vs. yesterday through the same IST cutoff, Task Patterns, Token Breakdown, Top 3 Models (variant names with reasoning effort, a short Practically Unlimited verdict, and what would make each one unlimited), Quota Value (5h/weekly/monthly), Behavior Watch, Cache Superpower, Weekly Journey (last 5 weeks), Monthly Trend, and Lifetime Speed & Tools
-   - **Quota** — 5h/weekly/monthly API-equivalent value and utilization for Gemini and Claude & GPT, model share by calls and API value, Gemini weekly meter, Claude & GPT pool, 5-hour session intensity, last 7 days pulse, matched subscription days, plan patterns, and forecast
-   - **Models** — Fastest first word, fastest generation and lowest average task cost, Model Comparison cards, Speed vs. Cost map (numbered bubbles + cards), Top 5 Variants cards, Model Timeline, and Model Behavior Watch (reasoning, workload, first word, typing speed, task time, cache)
-   - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), habits, Mon–Sun aligned 28-day heatmap, same-chat cache reuse after breaks and model switches, weekday vs weekend, prompt sizes, response speed (IST), reliability, and weekly trends
-   - **Signals** — Anomalies (top 5), estimated limit changes and possible weekly refills, tool actions (top 5), plan fit & headroom, and data coverage
-   - **Unlimited** — Practically Unlimited YES/NO cards (the 11 average criteria stay behind the scenes; low-usage models show "Not enough data"), a zero-JS 3-model picker with all observed variants and card-based comparisons, weekly task estimates for larger limits or lower costs, and a Cache What-If selector (95–99%) showing new cost, savings, tasks/week fit, and verdict for the top 3 models
+5. Builds a mobile dashboard with six tabs, light and dark themes, inline SVG charts and no JavaScript. Tap **+** for the numbers behind a summary. Current quota balances stay off the dashboard.
+   - **Overview** shows lifetime totals, today vs. yesterday at the same time, top models by call share and weekly value.
+   - **Quota** compares API value with estimated 5-hour, weekly and monthly limits for both pools.
+   - **Models** compares speed, cost, reasoning effort and changes in behavior.
+   - **Rhythm** shows active hours, a 28-day calendar, cache reuse and reliability.
+   - **Signals** highlights possible limit changes, refills, unusual activity and tool use.
+   - **Unlimited** lets you change each of three model picks, compare their stats and explore weekly capacity. Cache targets from 95–99% apply to the three most-used variants.
 6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---

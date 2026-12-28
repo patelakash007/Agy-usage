@@ -16,8 +16,8 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     // 1. Model Comparison
     let c_top = tag_card(view_card(CardArgs {
         title: "Model Comparison",
-        contents: "${view_note("The 3 models selected in Unlimited, with all stats.")}${view_compare_cards(ins)}",
-        badge: "all stats",
+        contents: "${view_note("Change your picks in Unlimited.")}${view_compare_cards(ins)}",
+        badge: "your picks",
         tone: "blue",
     }), "models")
 
@@ -43,7 +43,7 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
         all_html.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(mv.name)}</div><span class=\"pill\">${fmt_commas(mv.calls)} · ${fmt_money_ui(mv.cost_x10000)}</span></div>${inner}</div>")
         ai = ai + 1
     }
-    let c_all = tag_card(view_card(CardArgs {
+    let c_all = tag_card(fold_card(CardArgs {
         title: "Top 5 Variants",
         contents: all_html,
         badge: "top 5",
@@ -51,7 +51,7 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     }), "models")
 
     // 4. Model Timeline
-    let c_timeline = tag_card(view_card(CardArgs {
+    let c_timeline = tag_card(fold_card(CardArgs {
         title: "Model Timeline",
         contents: "${view_note("When each variant was active.")}${view_model_timeline(ins)}",
         badge: "top 5",
@@ -84,7 +84,7 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
         else if has_mix { bh_badge = "workload mix"; bh_tone = "blue" }
         else { bh_badge = "all steady"; bh_tone = "green" }
     }
-    let c_behav = tag_card(view_card(CardArgs {
+    let c_behav = tag_card(fold_card(CardArgs {
         title: "Model Behavior Watch",
         contents: "${view_note("Last 7 days vs the 7 before. Reasoning and first-word changes compare similar input sizes. Other figures show raw results.")}${bh_body}",
         badge: bh_badge,
@@ -119,11 +119,11 @@ fn view_model_leaders(models: [ModelStat]) -> str {
     i = 0
     while i < 3 {
         let m = models[picks[i]]
-        body.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><b>${labels[i]}</b><span class=\"pill pill-${colors[i]}\">${values[i]}</span></div><div class=\"verdict-name\">${html_escape(m.name)}</div></div>")
+        body.push("<div class=\"spotlight\"><div><small>${labels[i]}</small><b>${html_escape(m.name)}</b></div><span class=\"pill pill-${colors[i]}\">${values[i]}</span></div>")
         i = i + 1
     }
     tag_card(view_card(CardArgs {
         title: "Where each shines", badge: "${eligible} variants", tone: "green",
-        contents: "${body}${view_note("Best recorded results with 50+ calls and 10+ single-variant tasks. Workloads vary.")}",
+        contents: "${body}${view_note("50+ calls · 10+ tasks · workloads vary.")}",
     }), "models")
 }

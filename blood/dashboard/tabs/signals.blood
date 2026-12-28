@@ -24,14 +24,15 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     if ins.new_models.len() > 0 {
         anom_body.push(view_anomaly_card("New model", "first seen", [FigPair { value: ins.new_models[0].clone(), label: "Model" }]))
     }
-    let c_anomalies = tag_card(view_card(CardArgs {
+    let count = dlim + tlim + (if ins.new_models.len() > 0 { 1 } else { 0 })
+    let c_anomalies = tag_card(fold_card(CardArgs {
         title: "Anomalies",
         contents: if anom_body.len() > 0 { anom_body } else { view_note("Nothing unusual yet.") },
-        badge: "top 5",
+        badge: "${count} spotted",
         tone: "amber",
     }), "signals")
 
-    // 2. What Agy Does for You (tools)
+    // 2. Tool actions (tools)
     let smooth_x10 = tool_smooth_x10(ins)
     let t_segs = tool_stack_segments(ins)
     let t_cols = ["var(--yellow)", "var(--cyan)", "var(--pink)", "var(--lime)", "var(--orange)"]
@@ -43,7 +44,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
         let tc = ins.tool_cats[ti]
         let pct = (tc.count * 100 + max_tc / 2) / max_tc
         let val_s = if tc.failures > 0 {
-            "${fmt_commas(tc.count)} · ${tc.failures} fail (${fmt_pct_x10(tc.fail_x10)})"
+            "${fmt_commas(tc.count)} · ${tc.failures} failed"
         } else {
             fmt_commas(tc.count)
         }
@@ -51,13 +52,13 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
         ti = ti + 1
     }
     let c_tools = tag_card(view_card(CardArgs {
-        title: "What Agy Does for You",
+        title: "Tool actions",
         contents: if t_segs.len() > 0 {
-            "${view_note("${fmt_commas(ins.total_tools)} actions · ${fmt_pct_x10(smooth_x10)} smooth")}${view_stack(t_segs.view_of())}${t_bars}"
+            "${view_note("${fmt_commas(ins.total_tools)} actions · top 5")}${t_bars}"
         } else {
             view_note("No tool actions recorded yet.")
         },
-        badge: if ins.total_tools > 0 { "${fmt_pct_x10(smooth_x10)} smooth" } else { "no tools" },
+        badge: if ins.total_tools > 0 { "${fmt_pct_x10(smooth_x10)} successful" } else { "no tools" },
         tone: "green",
     }), "signals")
 
@@ -68,7 +69,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let tp_pct = if tp.demand_pct > 100 { 100 } else { tp.demand_pct }
     let cap_verdict = worse_capacity_verdict(g.verdict, tp.verdict)
     let cap_det = "${view_chips([FigPair { value: "${fmt_money_ui(g.cap_5h_p50_x10000)} / ${fmt_money_ui(g.cap_wk_p50_x10000)}", label: "Gemini 5h / weekly cap" }, FigPair { value: "${fmt_commas(g.intervals)} · ${fmt_commas(g.exhaustions)} hits", label: "Gemini checks" }, FigPair { value: "${fmt_money_ui(tp.cap_5h_p50_x10000)} / ${fmt_money_ui(tp.cap_wk_p50_x10000)}", label: "Claude & GPT 5h / weekly cap" }, FigPair { value: "${fmt_commas(tp.intervals)} · ${fmt_commas(tp.exhaustions)} hits", label: "Claude & GPT checks" }])}${view_note("Historical plan capacity estimates only. Current remaining quota is intentionally omitted.")}"
-    let c_cap = tag_card(view_card(CardArgs {
+    let c_cap = tag_card(fold_card(CardArgs {
         title: "Plan Fit & Headroom",
         contents: "${view_bar("Gemini pool (7d)", "${fmt_money_ui(g.weekly_demand_x10000)} of ~${fmt_money_ui(g.cap_wk_p50_x10000)} (${g.demand_pct}%)", g_pct, quota_color(g_pct))}${view_bar("Claude & GPT (7d)", "${fmt_money_ui(tp.weekly_demand_x10000)} of ~${fmt_money_ui(tp.cap_wk_p50_x10000)} (${tp.demand_pct}%)", tp_pct, quota_color(tp_pct))}${view_details("See cap check details", "${g.intervals + tp.intervals} checks", cap_det)}",
         badge: cap_verdict.clone(),
@@ -77,12 +78,12 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
 
     // 4. Data Coverage
     let dc = ins.data_coverage
-    let c_coverage = tag_card(view_card(CardArgs {
+    let c_coverage = tag_card(fold_card(CardArgs {
         title: "Data Coverage",
         contents: "${view_figures3(FigPair { value: fmt_commas(dc.db_count), label: "Databases" }, FigPair { value: fmt_commas(dc.calls), label: "Calls" }, FigPair { value: fmt_commas(dc.tools), label: "Tools" })}${view_chips([FigPair { value: "${fmt_commas(dc.days_covered)} (${fmt_commas(dc.active_days)} active)", label: "Days covered" }, FigPair { value: "${day_label(dc.first_day)} – ${day_label(dc.last_day)}", label: "Date range" }, FigPair { value: fmt_commas(dc.unpriced_calls), label: "Unpriced calls" }, FigPair { value: fmt_commas(dc.unknown_models), label: "Unknown models" }, FigPair { value: fmt_commas(dc.missing_timing), label: "Missing timing" }, FigPair { value: fmt_commas(dc.split_unknown), label: "Split unknown" }, FigPair { value: fmt_commas(dc.user_prompts), label: "User prompts" }, FigPair { value: fmt_commas(dc.compactions), label: "Compactions" }])}",
-        badge: "how complete",
+        badge: "${fmt_commas(dc.calls)} calls",
         tone: "green",
     }), "signals")
 
-    "${c_anomalies}${view_limit_changes(ins.discoveries)}${c_tools}${c_cap}${c_coverage}"
+    "${view_limit_changes(ins.discoveries)}${c_tools}${c_anomalies}${c_cap}${c_coverage}"
 }

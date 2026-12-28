@@ -37,7 +37,7 @@ pub fn render_insights_dashboard(
 ) -> str {
     if s.rows == 0 && d.days == 0 && !ins.has_scan {
         let empty = "<div class=\"card\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your usage and populate this dashboard.</p></div>"
-        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Lifetime", cost: "—", tasks: "—", cache: "—", stamp: "" }, "", 0)
+        return dashboard_shell(empty, "", "", 0)
     }
 
     let life = ins.lifetime
@@ -46,7 +46,7 @@ pub fn render_insights_dashboard(
     let since = if first_day.len() == 10 { day_label(first_day) } else { "Day 1" }
     let hdr = ShellHeader {
         tokens_headline: fmt_compact_u64(hero_tok),
-        sub_label: "Lifetime · since ${since} · ${ins.active_days} active days",
+        sub_label: "Since ${since} · ${ins.active_days} active days",
         cost: fmt_money_ui(life.cost_x10000),
         tasks: fmt_commas(life.tasks),
         cache: fmt_pct_x10(life.cache_hit_x10),
@@ -72,15 +72,14 @@ pub fn render_insights_dashboard(
         ti = ti + 1
     }
 
-    let body = ""
-    body.push(render_overview_cards(ins, d))
-    body.push(render_quota_cards(ins, s))
-    body.push(render_models_cards(ins))
-    body.push(render_rhythm_cards(ins))
-    body.push(render_signals_cards(ins))
-    body.push(render_unlimited_cards(ins))
+    let body = dashboard_tab(TabHeader { id: "overview", title: "", color: "yellow" }, "${lifetime_cover(hdr)}${render_overview_cards(ins, d)}")
+    body.push(dashboard_tab(TabHeader { id: "quota", title: "Quota & Value", color: "cyan" }, render_quota_cards(ins, s)))
+    body.push(dashboard_tab(TabHeader { id: "models", title: "Models & Behavior", color: "purple" }, render_models_cards(ins)))
+    body.push(dashboard_tab(TabHeader { id: "rhythm", title: "Your Rhythm", color: "pink" }, render_rhythm_cards(ins)))
+    body.push(dashboard_tab(TabHeader { id: "signals", title: "Signals & Health", color: "orange" }, render_signals_cards(ins)))
+    body.push(dashboard_tab(TabHeader { id: "unlimited", title: "Unlimited & What If", color: "lime" }, render_unlimited_cards(ins)))
 
-    dashboard_shell(body, hdr, extra_inputs, pick_lim)
+    dashboard_shell(body, hdr.stamp, extra_inputs, pick_lim)
 }
 
 test "Pencil dashboard renders zero-JS lifetime-first cards with model variants" {
@@ -218,6 +217,12 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     }
     let html = render_insights_dashboard(s, d, br, win, view_zero_bar("12-26"), ins)
     assert !html.contains("<script")
+    assert !html.contains("<table")
+    assert html.contains("Lifetime tokens")
+    assert html.contains("<details class=\"rank\"")
+    assert html.contains("<details class=\"card fold\"")
+    assert html.contains("<section class=\"sheet\" data-tab=\"overview\"")
+    assert html.contains("class=\"pick-val pick-c-2\"")
     assert !html.contains("Quota left")
     assert !html.contains("Live Quota")
     assert !html.contains("% left")
@@ -262,11 +267,11 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert !html.contains("Full before/after")
     assert html.contains("Midnight Builder")
     assert html.contains("Habits")
-    assert html.contains("28-Day Activity Calendar")
+    assert html.contains("28-Day Activity")
     assert html.contains("Response Speed (IST)")
     assert html.contains("Reliability")
     assert html.contains("Anomalies")
-    assert html.contains("What Agy Does for You")
+    assert html.contains("Tool actions")
     assert html.contains("Plan Fit &amp; Headroom")
     assert html.contains("Data Coverage")
     assert html.contains("Unlimited")
@@ -297,15 +302,15 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert html.contains("workload")
     assert html.contains("call time")
     assert html.contains("cache")
-    assert html.contains("5h value")
-    assert html.contains("weekly value")
-    assert html.contains("monthly value")
+    assert html.contains("5h · 7d · month")
+    assert html.contains("Last 7 days")
+    assert html.contains("Month")
     assert html.contains("$30.00")
     assert html.contains("$120.00")
     assert html.contains("$514.29")
-    assert html.contains("Lifetime · since Nov 27")
-    assert html.contains("$30.00 API value")
-    assert html.contains("12 tasks")
-    assert html.contains("94.8% cache")
+    assert html.contains("Since Nov 27")
+    assert html.contains("$30.00</b><span>API value")
+    assert html.contains("12</b><span>Tasks")
+    assert html.contains("94.8%</b><span>Cache hit")
     assert !html.contains("Gemini 4 Neon</b>")
 }
