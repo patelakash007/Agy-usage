@@ -1,6 +1,6 @@
 # Antigravity usage on this phone
 
-Updated 2026-12-28 15:12:58 local time · CLI 1.6.4 · 128 saved quota readings
+Updated 2026-12-28 15:20:29 local time · CLI 1.6.4 · 128 saved quota readings
 
 ## At a glance
 
