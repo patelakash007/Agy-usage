@@ -847,8 +847,9 @@ fn render_pace_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         let cur = tw.current
         let pm = tw.prior_matched
         let tp_pct = if tp_cap > 0 { (cur.cost_x10000 * 100 + tp_cap / 2) / tp_cap } else { 0 }
+        let tp_elap = if cur.elapsed_hours == 0 { "<1h" } else { "${cur.elapsed_hours}h" }
         let tp_det = "${view_line("Window", "${cur.start_label} → ${cur.end_label}")}${view_line("Prior matched (${tw.matched_hours}h)", fmt_money_ui(pm.cost_x10000))}${view_line("Tasks (prior → new)", "${fmt_commas(pm.tasks)} → ${fmt_commas(cur.tasks)}")}"
-        "${view_bar("Current cycle (${cur.elapsed_hours}h)", "${fmt_money_ui(cur.cost_x10000)} of ~${fmt_money_ui(tp_cap)}", tp_pct, "#0d9488")}${view_details("See Claude & GPT cycle details", "${fmt_commas(cur.calls)} calls", tp_det)}"
+        "${view_bar("Current cycle (${tp_elap})", "${fmt_money_ui(cur.cost_x10000)} of ~${fmt_money_ui(tp_cap)}", tp_pct, "#0d9488")}${view_details("See Claude & GPT cycle details", "${fmt_commas(cur.calls)} calls", tp_det)}"
     }
     let c_tp = tag_card(view_card(CardArgs {
         title: "Claude & GPT Pool",

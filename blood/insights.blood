@@ -812,28 +812,35 @@ fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now
         }
     }
 
+    let grace_sec: u64 = 120
     let cur_end = resets[resets.len() - 1]
-    let cur_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
-    let cur_obs_end = if now_sec < cur_end && now_sec > cur_start { now_sec } else { cur_end }
-    let current = slice_meter_window(calls, pool, cur_start, cur_obs_end, now_sec >= cur_end)
-    let matched_sec = if cur_obs_end > cur_start { cur_obs_end - cur_start } else { week_sec }
-
-    // Prior cycle: use previous reset if distinct, else cur_start - 7d -> cur_start
-    let prior_end = if resets.len() >= 2 && resets[resets.len() - 2] <= cur_start + 3600 {
+    let raw_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
+    // Prior cycle: use previous reset if distinct, else raw_start - 7d -> raw_start
+    let prior_end = if resets.len() >= 2 && resets[resets.len() - 2] <= raw_start + 3600 {
         resets[resets.len() - 2]
     } else {
-        cur_start
+        raw_start
     }
-    let prior_start = if prior_end > week_sec { prior_end - week_sec } else { 0 }
+    // Include the triggering call whose request start (t1) precedes server reset_time by seconds
+    let cur_start = if raw_start > grace_sec && raw_start - grace_sec >= prior_end {
+        raw_start - grace_sec
+    } else {
+        raw_start
+    }
+    let cur_obs_end = if now_sec < cur_end && now_sec > raw_start { now_sec + 1 } else { cur_end }
+    let current = slice_meter_window(calls, pool, cur_start, cur_obs_end, now_sec >= cur_end)
+    let matched_sec = if cur_obs_end > raw_start { cur_obs_end - raw_start } else { week_sec }
+
+    let prior_start = if prior_end > week_sec + grace_sec { prior_end - week_sec - grace_sec } else if prior_end > week_sec { prior_end - week_sec } else { 0 }
     let prior_full = slice_meter_window(calls, pool, prior_start, prior_end, true)
-    let prior_match_end = if prior_start + matched_sec < prior_end { prior_start + matched_sec } else { prior_end }
+    let prior_match_end = if prior_start + matched_sec + grace_sec < prior_end { prior_start + matched_sec + grace_sec } else { prior_end }
     let prior_matched = slice_meter_window(calls, pool, prior_start, prior_match_end, true)
 
     let r_idx: u64 = 0
     while r_idx < resets.len() {
         let re = resets[r_idx]
         if re <= now_sec {
-            let rs = if re > week_sec { re - week_sec } else { 0 }
+            let rs = if re > week_sec + grace_sec { re - week_sec - grace_sec } else if re > week_sec { re - week_sec } else { 0 }
             completed.push(slice_meter_window(calls, pool, rs, re, true))
         }
         r_idx = r_idx + 1
@@ -1599,23 +1606,29 @@ pub fn build_agy_insights(
     let week_top_models = build_week_model_shares(calls, 0, 0, false, r7_start, cov_day)
     if gem_resets.len() > 0 {
         let week_sec: u64 = 604800
+        let grace_sec: u64 = 120
         let cur_end = gem_resets[gem_resets.len() - 1]
-        let cur_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
-        let cur_obs_end = if now_sec < cur_end { now_sec } else { cur_end }
+        let raw_start = if cur_end > week_sec { cur_end - week_sec } else { 0 }
+        let prior_end = if gem_resets.len() >= 2 && gem_resets[gem_resets.len() - 2] <= raw_start + 3600 {
+            gem_resets[gem_resets.len() - 2]
+        } else {
+            raw_start
+        }
+        let cur_start = if raw_start > grace_sec && raw_start - grace_sec >= prior_end {
+            raw_start - grace_sec
+        } else {
+            raw_start
+        }
+        let cur_obs_end = if now_sec < cur_end { now_sec + 1 } else { cur_end }
         let m_cur = slice_calls_by_epoch(calls, "This meter week", cur_start, cur_obs_end)
         if m_cur.calls > 0 {
-            let prior_end = if gem_resets.len() >= 2 && gem_resets[gem_resets.len() - 2] <= cur_start + 3600 {
-                gem_resets[gem_resets.len() - 2]
-            } else {
-                cur_start
-            }
-            let prior_start = if prior_end > week_sec { prior_end - week_sec } else { 0 }
-            let elapsed_sec = if cur_obs_end > cur_start { cur_obs_end - cur_start } else { 0 }
+            let prior_start = if prior_end > week_sec + grace_sec { prior_end - week_sec - grace_sec } else if prior_end > week_sec { prior_end - week_sec } else { 0 }
+            let elapsed_sec = if cur_obs_end > raw_start { cur_obs_end - raw_start } else { 0 }
             let matched_sec = if elapsed_sec > week_sec { week_sec } else { elapsed_sec }
             uses_real_meter = true
             meter_this_week = m_cur
             meter_prior_full = slice_calls_by_epoch(calls, "Prior meter week", prior_start, prior_end)
-            meter_prior_matched = slice_calls_by_epoch(calls, "Prior matched", prior_start, prior_start + matched_sec)
+            meter_prior_matched = slice_calls_by_epoch(calls, "Prior matched", prior_start, prior_start + matched_sec + grace_sec)
             meter_matched_hours = matched_sec / 3600
             week_top_models = build_week_model_shares(calls, cur_start, cur_obs_end, true, "", "")
         }
