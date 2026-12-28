@@ -8,39 +8,26 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     // 1. Anomalies
     let anom_body = ""
     let ai: u64 = 0
-    while ai < ins.anomaly_days.len() {
+    let dlim = if ins.anomaly_days.len() < 2 { ins.anomaly_days.len() } else { 2 }
+    while ai < dlim {
         let ad = ins.anomaly_days[ai]
         anom_body.push(view_line("Unusual day", "${day_label(ad.day)} · ${fmt_money_ui(ad.cost_x10000)} · ${fmt_compact_u64(ad.tokens)} tokens"))
         ai = ai + 1
     }
     ai = 0
-    while ai < ins.task_insights.anomaly_tasks.len() {
+    let tlim = if ins.task_insights.anomaly_tasks.len() < 2 { ins.task_insights.anomaly_tasks.len() } else { 2 }
+    while ai < tlim {
         let t = ins.task_insights.anomaly_tasks[ai]
         anom_body.push(view_line("Unusual task", "${day_label(t.day)} · ${fmt_money_ui(t.cost_x10000)} · ${fmt_compact_u64(t.tokens)} tokens · ${t.tools} tools"))
         ai = ai + 1
     }
-    ai = 0
-    while ai < ins.new_models.len() {
-        anom_body.push(view_line("New model", ins.new_models[ai]))
-        ai = ai + 1
-    }
-    let peak_hb = ""
-    let peak_hb_calls: u64 = 0
-    ai = 0
-    while ai < ins.hour_blocks.len() {
-        if ins.hour_blocks[ai].calls > peak_hb_calls {
-            peak_hb_calls = ins.hour_blocks[ai].calls
-            peak_hb = ins.hour_blocks[ai].label.clone()
-        }
-        ai = ai + 1
-    }
-    if peak_hb_calls > 0 {
-        anom_body.push(view_line("Busiest 4-hour block", "${peak_hb} IST · ${fmt_commas(peak_hb_calls)} calls"))
+    if ins.new_models.len() > 0 {
+        anom_body.push(view_line("New model", ins.new_models[0]))
     }
     let c_anomalies = tag_card(view_card(CardArgs {
         title: "Anomalies",
         contents: if anom_body.len() > 0 { anom_body } else { view_note("Nothing unusual yet.") },
-        badge: "what's unusual",
+        badge: "top 5",
         tone: "amber",
     }), "signals")
 
@@ -51,7 +38,8 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let t_bars = ""
     let max_tc = if ins.tool_cats.len() > 0 && ins.tool_cats[0].count > 0 { ins.tool_cats[0].count } else { 1 }
     let ti: u64 = 0
-    while ti < ins.tool_cats.len() {
+    let tlim2 = if ins.tool_cats.len() < 5 { ins.tool_cats.len() } else { 5 }
+    while ti < tlim2 {
         let tc = ins.tool_cats[ti]
         let pct = (tc.count * 100 + max_tc / 2) / max_tc
         let val_s = if tc.failures > 0 {
@@ -65,7 +53,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let c_tools = tag_card(view_card(CardArgs {
         title: "What Agy Does for You",
         contents: if t_segs.len() > 0 {
-            "${view_lead("${fmt_commas(ins.total_tools)} tool actions completed — ${fmt_pct_x10(smooth_x10)} ran smoothly.")}${view_stack(t_segs.view_of())}${view_details("See all action types", "${ins.total_tool_failures} failures", t_bars)}"
+            "${view_note("${fmt_commas(ins.total_tools)} actions · ${fmt_pct_x10(smooth_x10)} smooth")}${view_stack(t_segs.view_of())}${view_details("See top 5 action types", "${ins.total_tool_failures} failures", t_bars)}"
         } else {
             view_note("No tool actions recorded yet.")
         },

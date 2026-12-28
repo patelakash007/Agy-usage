@@ -206,7 +206,7 @@ fn tool_stack_segments(ins: AgyInsightsBundle) -> Vec<StackSeg> {
     let t_segs = Vec.new<StackSeg>()
     let t_cols = ["var(--yellow)", "var(--cyan)", "var(--pink)", "var(--lime)", "var(--orange)"]
     let t_shown: u64 = 0
-    let tlim = if ins.tool_cats.len() < 4 { ins.tool_cats.len() } else { 4 }
+    let tlim = if ins.tool_cats.len() < 5 { ins.tool_cats.len() } else { 5 }
     let ti: u64 = 0
     while ti < tlim {
         let tc = ins.tool_cats[ti]
@@ -262,15 +262,14 @@ fn behavior_plain(b: BehaviorChangeRow) -> str {
     }
     let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
     let ttft_txt = "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}"
-    let work_txt = delta_pct_text(b.prompt_prior, b.prompt_recent)
     if b.verdict == "Steady" {
-        "Same-size prompts stayed steady across ${fmt_commas(b.recent_calls)} recent calls (${b.matched_pct}% matched)."
+        "Steady on same-size prompts."
     } else if b.verdict == "Observed shift" {
-        "Same-size prompts moved: reasoning ${think_txt}, first word ${ttft_txt}. Workload ${work_txt}."
+        "Same-size prompts moved: reasoning ${think_txt}, first word ${ttft_txt}."
     } else if b.verdict == "Workload mix shift" {
-        "Raw numbers moved because your prompts changed size (workload ${work_txt}); same-size calls stayed steady."
+        "Prompts changed size; same-size calls steady."
     } else {
-        "Only ${b.matched_pct}% of calls matched by prompt size — keep watching."
+        "Only ${b.matched_pct}% same-size match."
     }
 }
 
@@ -286,7 +285,7 @@ fn view_quota_pool(cap: PoolCapacity, label: str) -> str {
 
 fn view_quota_summary(ins: AgyInsightsBundle) -> str {
     let tp = ins.tp_cap
-    "${view_quota_pool(ins.gemini_cap, "Gemini pool")}${view_line("Claude & GPT value", "5h ${fmt_money_ui(tp.cap_5h_p50_x10000)} · weekly ${fmt_money_ui(tp.cap_wk_p50_x10000)} · monthly ${fmt_money_ui(tp.month_cap_x10000)}")}${view_line("Claude & GPT used", "5h ${fmt_money_ui(tp.live_5h_x10000)} · weekly ${fmt_money_ui(tp.weekly_demand_x10000)} · monthly ${fmt_money_ui(tp.month_mtd_x10000)}")}"
+    "${view_quota_pool(ins.gemini_cap, "Gemini pool")}${view_line("Claude & GPT", "5h ${fmt_money_ui(tp.cap_5h_p50_x10000)} · wk ${fmt_money_ui(tp.cap_wk_p50_x10000)} · mo ${fmt_money_ui(tp.month_cap_x10000)}")}${view_line("Claude & GPT used", "5h ${fmt_money_ui(tp.live_5h_x10000)} · wk ${fmt_money_ui(tp.weekly_demand_x10000)} · mo ${fmt_money_ui(tp.month_mtd_x10000)}")}"
 }
 
 fn view_behavior_row(b: BehaviorChangeRow) -> str {
@@ -308,15 +307,21 @@ fn view_behavior_row(b: BehaviorChangeRow) -> str {
 
 fn view_behavior_summary(ins: AgyInsightsBundle) -> str {
     if ins.behavior_rows.len() == 0 {
-        return view_note("Needs at least 8 calls in both the prior and recent 7 days for the same model+effort to check for behavior shifts.")
+        return view_note("Needs at least 8 calls in both the prior and recent 7 days for the same model+effort.")
     }
     let out = ""
     let i: u64 = 0
     while i < ins.behavior_rows.len() {
         let b = ins.behavior_rows[i]
         let pill_t = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else if b.verdict == "Workload mix shift" { "blue" } else { "purple" }
-        let plain = behavior_plain(b)
-        out.push("<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><p class=\"kpi-sub\">${html_escape(plain)}</p></div>")
+        let think_txt = if b.think_from_zero { "new" } else {
+            let sign = if b.adj_think_neg { "−" } else { "+" }
+            "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
+        }
+        let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
+        let ttft_txt = "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}"
+        let work_txt = delta_pct_text(b.prompt_prior, b.prompt_recent)
+        out.push("<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div></div></div>")
         i = i + 1
     }
     out
@@ -427,4 +432,104 @@ fn view_model_share(models: [ModelStat], total_calls: u64, limit: u64) -> str {
     }
     let cost_html = if total_cost > 0 { "<div class=\"kpi-sub\">By API value</div>${view_stack(cost_segs.view_of())}" } else { "" }
     "<div class=\"kpi-sub\">By calls</div>${view_stack(call_segs.view_of())}${cost_html}"
+}
+
+fn view_spark_row(label: str, values: [u64], color: str, latest: str) -> str {
+    if values.len() == 0 { return "" }
+    let max_v: u64 = 1
+    let i: u64 = 0
+    while i < values.len() {
+        if values[i] > max_v { max_v = values[i] }
+        i = i + 1
+    }
+    let bars = ""
+    i = 0
+    while i < values.len() {
+        let h = (values[i] * 100 + max_v / 2) / max_v
+        let hh = if values[i] > 0 && h < 6 { 6 } else { h }
+        bars.push("<i class=\"spark-bar\" style=\"height:${hh}%;background:${html_escape(color)}\"></i>")
+        i = i + 1
+    }
+    "<div class=\"spark-row\"><span class=\"spark-label\">${html_escape(label)}</span><span class=\"spark-bars\">${bars}</span><span class=\"spark-val\">${html_escape(latest)}</span></div>"
+}
+
+fn view_weekly_trends(ins: AgyInsightsBundle) -> str {
+    if ins.week_trends.len() == 0 { return view_note("No weekly trends yet.") }
+    let start = if ins.week_trends.len() > 5 { ins.week_trends.len() - 5 } else { 0 }
+    let cache = Vec.new<u64>()
+    let ttft = Vec.new<u64>()
+    let tps = Vec.new<u64>()
+    let fail = Vec.new<u64>()
+    let i = start
+    while i < ins.week_trends.len() {
+        let w = ins.week_trends[i]
+        cache.push(w.cache_hit_x10)
+        ttft.push(w.ttft_p50_ms)
+        tps.push(w.tps_p50_x10)
+        fail.push(w.failure_x10)
+        i = i + 1
+    }
+    let last = ins.week_trends[ins.week_trends.len() - 1]
+    "${view_spark_row("Cache", cache.view_of(), "var(--cyan)", fmt_pct_x10(last.cache_hit_x10))}${view_spark_row("First word", ttft.view_of(), "var(--orange)", fmt_ms_human(last.ttft_p50_ms))}${view_spark_row("Speed", tps.view_of(), "var(--lime)", fmt_tps_x10(last.tps_p50_x10))}${view_spark_row("Fail", fail.view_of(), "var(--pink)", fmt_pct_x10(last.failure_x10))}"
+}
+
+fn view_prompt_size(ins: AgyInsightsBundle) -> str {
+    let total = ins.prompt_under_50k + ins.prompt_50k_100k + ins.prompt_100k_200k + ins.prompt_over_200k
+    if total == 0 { return view_note("No prompt sizes recorded yet.") }
+    let segs = [
+        StackSeg { label: "Under 50K", value: fmt_commas(ins.prompt_under_50k), pct_x10: pct_x10_ratio(ins.prompt_under_50k, total), color: "var(--yellow)" },
+        StackSeg { label: "50–100K", value: fmt_commas(ins.prompt_50k_100k), pct_x10: pct_x10_ratio(ins.prompt_50k_100k, total), color: "var(--cyan)" },
+        StackSeg { label: "100–200K", value: fmt_commas(ins.prompt_100k_200k), pct_x10: pct_x10_ratio(ins.prompt_100k_200k, total), color: "var(--pink)" },
+        StackSeg { label: "200K+", value: fmt_commas(ins.prompt_over_200k), pct_x10: pct_x10_ratio(ins.prompt_over_200k, total), color: "var(--purple)" },
+    ]
+    view_stack(segs)
+}
+
+fn view_weekday_weekend(ins: AgyInsightsBundle) -> str {
+    let wd = ins.weekday_avg_usd_x10000
+    let we = ins.weekend_avg_usd_x10000
+    let peak = if wd > we { wd } else { we }
+    let peak_safe = if peak > 0 { peak } else { 1 }
+    "${view_bar("Weekday avg", fmt_money_ui(wd), (wd * 100 + peak_safe / 2) / peak_safe, "var(--cyan)")}${view_bar("Weekend avg", fmt_money_ui(we), (we * 100 + peak_safe / 2) / peak_safe, "var(--pink)")}"
+}
+
+fn view_task_patterns(ins: AgyInsightsBundle) -> str {
+    let ti = ins.task_insights
+    let peak = if ti.cost_max_x10000 > 0 { ti.cost_max_x10000 } else { 1 }
+    let p50 = (ti.cost_p50_x10000 * 100 + peak / 2) / peak
+    let p90 = (ti.cost_p90_x10000 * 100 + peak / 2) / peak
+    let p95 = (ti.cost_p95_x10000 * 100 + peak / 2) / peak
+    let figs = view_figures3(FigPair { value: fmt_money_ui(ti.cost_p50_x10000), label: "Typical task" }, FigPair { value: fmt_money_ui(ti.cost_max_x10000), label: "Most expensive" }, FigPair { value: fmt_commas(ti.tasks), label: "Tasks" })
+    let bars = "${view_bar("Typical (p50)", fmt_money_ui(ti.cost_p50_x10000), p50, "var(--yellow)")}${view_bar("90th percentile", fmt_money_ui(ti.cost_p90_x10000), p90, "var(--cyan)")}${view_bar("95th percentile", fmt_money_ui(ti.cost_p95_x10000), p95, "var(--pink)")}${view_bar("Most expensive", fmt_money_ui(ti.cost_max_x10000), 100, "var(--orange)")}"
+    let tool_line = if ti.most_tools > 0 {
+        view_line("Most tool-heavy task", "${ti.most_tools} tools on ${day_label(ti.most_tools_day)}")
+    } else { "" }
+    let lines = "${view_line("Tasks per active day", "${ti.tasks_per_active_day_x10 / 10}.${ti.tasks_per_active_day_x10 % 10}")}${view_line("Mixed-model tasks", fmt_pct_x10(ti.mixed_pct_x10))}${view_line("Failed tasks", "${fmt_commas(ti.failed_tasks)} (${fmt_pct_x10(ti.failed_pct_x10)})")}${view_line("Longest task", "${fmt_ms_long(ti.duration_max_ms)} on ${day_label(ti.duration_max_day)}")}${tool_line}"
+    let det = "${view_line("Median calls / tokens / tools per task", "${fmt_commas(ti.calls_p50)} / ${fmt_compact_u64(ti.tokens_p50)} / ${fmt_commas(ti.tools_p50)}")}${view_line("Median task duration", fmt_ms_human(ti.duration_p50_ms))}${view_line("Top task", "${fmt_money_ui(ti.cost_max_x10000)} on ${day_label(ti.cost_max_day)} · ${fmt_compact_u64(ti.cost_max_tokens)} tokens · ${ti.cost_max_tools} tools")}"
+    "${figs}${bars}${lines}${view_details("See task size & timing", "${fmt_commas(ti.tasks)} tasks", det)}"
+}
+
+fn view_model_timeline(ins: AgyInsightsBundle) -> str {
+    if ins.all_variant_models.len() == 0 { return view_note("No model history yet.") }
+    let first_day = ins.data_coverage.first_day
+    let last_day = ins.data_coverage.last_day
+    if first_day.len() != 10 || last_day.len() != 10 { return view_note("No model history yet.") }
+    let total_days = days_between(first_day, last_day) + 1
+    let total_safe = if total_days > 0 { total_days } else { 1 }
+    let colors = ["var(--yellow)", "var(--cyan)", "var(--pink)", "var(--lime)", "var(--orange)"]
+    let lim = if ins.all_variant_models.len() < 5 { ins.all_variant_models.len() } else { 5 }
+    let out = ""
+    let i: u64 = 0
+    while i < lim {
+        let m = ins.all_variant_models[i]
+        let start_off = days_between(first_day, m.first_day)
+        let end_off = days_between(first_day, m.last_day)
+        let left = (start_off * 100 + total_safe / 2) / total_safe
+        let span = if end_off >= start_off { end_off - start_off + 1 } else { 1 }
+        let width = (span * 100 + total_safe / 2) / total_safe
+        let w = if width < 3 { 3 } else if width > 100 { 100 } else { width }
+        out.push("<div class=\"timeline-row\"><span class=\"timeline-name\">${html_escape(short_model_name(m.name))}</span><span class=\"timeline-track\"><i style=\"left:${left}%;width:${w}%;background:${colors[i % colors.len()]}\"></i></span><span class=\"timeline-dates\">${html_escape(day_label(m.first_day))} – ${html_escape(day_label(m.last_day))}</span></div>")
+        i = i + 1
+    }
+    out
 }

@@ -15,7 +15,7 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     }
     let c_rhythm = tag_card(view_card(CardArgs {
         title: ins.rhythm_title.clone(),
-        contents: "${view_lead(ins.rhythm_note)}${svg_rhythm_24h(ins.hour_12_calls.view_of())}${view_details("See 4-hour blocks (IST)", "24h split", h_det)}",
+        contents: "${view_note("Night share: ${ins.night_share_pct}% · 8 PM – 4 AM IST")}${svg_rhythm_24h(ins.hour_12_calls.view_of())}${view_details("See 4-hour blocks (IST)", "24h split", h_det)}",
         badge: "your rhythm",
         tone: "blue",
     }), "rhythm")
@@ -46,11 +46,6 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     }
     heat.push("</div>")
     heat.push("<div class=\"heat-leg\"><span>Less</span><i class=\"hsq\" style=\"background:var(--soft)\"></i><i class=\"hsq h1\"></i><i class=\"hsq h2\"></i><i class=\"hsq h3\"></i><i class=\"hsq h4\"></i><span>More</span></div>")
-    let wd_note = if ins.weekend_avg_usd_x10000 > ins.weekday_avg_usd_x10000 {
-        "All-time pace: weekends average ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day on weekdays."
-    } else {
-        "All-time pace: weekdays average ${fmt_money_ui(ins.weekday_avg_usd_x10000)}/day vs ${fmt_money_ui(ins.weekend_avg_usd_x10000)}/day on weekends."
-    }
     let heat_note = if ins.heatmap_28d.len() > 0 {
         let first = ins.heatmap_28d[0].day.clone()
         let last = ins.heatmap_28d[ins.heatmap_28d.len() - 1].day.clone()
@@ -58,7 +53,7 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     } else { "" }
     let c_heat = tag_card(view_card(CardArgs {
         title: "28-Day Activity Calendar",
-        contents: "${heat_note}${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active (all time)" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak (all time)" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day (all time)" })}${view_note(wd_note)}",
+        contents: "${heat_note}${heat}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active (all time)" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak (all time)" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day (all time)" })}",
         badge: "Mon – Sun",
         tone: "green",
     }), "rhythm")
@@ -77,10 +72,10 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
         }
         pi = pi + 1
     }
-    let speed_lead = if fastest_lbl.len() > 0 {
-        "Fastest replies happen during ${fastest_lbl} (${fmt_ms_human(fastest_ms)} typical wait)."
+    let speed_note = if fastest_lbl.len() > 0 {
+        view_note("Fastest: ${fastest_lbl} · ${fmt_ms_human(fastest_ms)}")
     } else {
-        "Typical wait for first word is ${fmt_ms_human(ins.overall_ttft_p50_ms)}."
+        view_note("Typical first word: ${fmt_ms_human(ins.overall_ttft_p50_ms)}")
     }
     let band_bars = ""
     let bcols = ["var(--purple)", "var(--orange)", "var(--cyan)"]
@@ -94,7 +89,7 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
     let lat_det = "${view_line("Slowest 1-in-20 wait (p95)", fmt_ms_human(ins.overall_ttft_p95_ms))}${view_line("Slowest 1-in-20 full reply", fmt_ms_human(ins.overall_wall_p95_ms))}${view_line("Memory cleanups", fmt_commas(ins.compactions))}${view_line("Failed AI calls", fmt_commas(ins.failed_calls))}"
     let c_speed = tag_card(view_card(CardArgs {
         title: "Response Speed (IST)",
-        contents: "${view_lead(speed_lead)}${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${band_bars}${view_details("See latency & reliability details", "${ins.compactions} cleanups", lat_det)}",
+        contents: "${speed_note}${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${band_bars}${view_details("See latency & reliability details", "${ins.compactions} cleanups", lat_det)}",
         badge: "speed",
         tone: "blue",
     }), "rhythm")
@@ -127,5 +122,29 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
         tone: "amber",
     }), "rhythm")
 
-    "${c_rhythm}${c_habits}${c_heat}${c_speed}${c_reliability}"
+    // 6. Weekly Trends
+    let c_trends = tag_card(view_card(CardArgs {
+        title: "Weekly Trends",
+        contents: "${view_note("Cache, first word, speed, and failures by week.")}${view_weekly_trends(ins)}",
+        badge: "last 5 weeks",
+        tone: "amber",
+    }), "rhythm")
+
+    // 7. Prompt Size
+    let c_prompt = tag_card(view_card(CardArgs {
+        title: "Prompt Size",
+        contents: "${view_note("How big your prompts are.")}${view_prompt_size(ins)}",
+        badge: "workload",
+        tone: "blue",
+    }), "rhythm")
+
+    // 8. Weekday vs Weekend
+    let c_week = tag_card(view_card(CardArgs {
+        title: "Weekday vs Weekend",
+        contents: "${view_note("Average API value per day.")}${view_weekday_weekend(ins)}",
+        badge: "pace",
+        tone: "green",
+    }), "rhythm")
+
+    "${c_rhythm}${c_habits}${c_heat}${c_week}${c_prompt}${c_speed}${c_reliability}${c_trends}"
 }

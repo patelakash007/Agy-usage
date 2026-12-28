@@ -8,7 +8,7 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
     // 1. Quota Value (full)
     let c_value = tag_card(view_card(CardArgs {
         title: "Quota Value",
-        contents: "${view_lead("What your plan's allowance is worth at list prices, and how much you've used. Estimates from historical cap checks — not a bill.")}${view_quota_pool(ins.gemini_cap, "Gemini pool")}${view_quota_pool(ins.tp_cap, "Claude & GPT pool")}",
+        contents: "${view_note("API-equivalent value at list prices. Not a bill.")}${view_quota_pool(ins.gemini_cap, "Gemini pool")}${view_quota_pool(ins.tp_cap, "Claude & GPT pool")}",
         badge: "5h · weekly · monthly",
         tone: "amber",
     }), "quota")
@@ -16,7 +16,7 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
     // 2. Model Share
     let c_share = tag_card(view_card(CardArgs {
         title: "Model Share",
-        contents: "${view_lead("Which model variants use the most of your allowance.")}${view_model_share(ins.all_variant_models.view_of(), ins.lifetime.calls, 5)}",
+        contents: view_model_share(ins.all_variant_models.view_of(), ins.lifetime.calls, 5),
         badge: "by calls & value",
         tone: "blue",
     }), "quota")
@@ -36,13 +36,13 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         let pm = gw.prior_matched
         let pf = gw.prior_full
         let pace_line = if pm.cost_x10000 == 0 {
-            "Started ${cur.start_label} (${cur.elapsed_hours}h elapsed so far)."
+            "Started ${cur.start_label}."
         } else if cur.cost_x10000 >= pm.cost_x10000 {
             let pct = pct_x10_ratio(cur.cost_x10000 - pm.cost_x10000, pm.cost_x10000)
-            "Running ${fmt_pct_x10(pct)} ahead of last week at the same ${gw.matched_hours}-hour mark (${fmt_money_ui(pm.cost_x10000)} last wk)."
+            "${fmt_pct_x10(pct)} ahead of last week at the same ${gw.matched_hours}h mark."
         } else {
             let pct = pct_x10_ratio(pm.cost_x10000 - cur.cost_x10000, pm.cost_x10000)
-            "Running ${fmt_pct_x10(pct)} lighter than last week at the same ${gw.matched_hours}-hour mark (${fmt_money_ui(pm.cost_x10000)} last wk)."
+            "${fmt_pct_x10(pct)} lighter than last week at the same ${gw.matched_hours}h mark."
         }
         let peak_p = if cur.cost_x10000 > pm.cost_x10000 { cur.cost_x10000 } else { pm.cost_x10000 }
         let pp = if peak_p > 0 { (pm.cost_x10000 * 100 + peak_p / 2) / peak_p } else { 0 }
@@ -113,11 +113,11 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         d7k = d7k + 1
     }
     let pulse_note = if act7 == 0 {
-        "No AI calls recorded in the last 7 days."
+        "No calls in the last 7 days."
     } else if rest7 > 0 {
-        "${act7} active ${plural_word(act7, "day", "days")} and ${rest7} rest ${plural_word(rest7, "day", "days")} — peaked at ${fmt_money_ui(peak7_usd)} on ${day_label(peak7_day)}."
+        "${act7} active · ${rest7} rest · peak ${fmt_money_ui(peak7_usd)} on ${day_label(peak7_day)}."
     } else {
-        "Active all ${act7} days — peaked at ${fmt_money_ui(peak7_usd)} on ${day_label(peak7_day)}."
+        "Active all ${act7} days · peak ${fmt_money_ui(peak7_usd)} on ${day_label(peak7_day)}."
     }
     let c_7d = tag_card(view_card(CardArgs {
         title: "Last 7 Days Pulse",
@@ -149,7 +149,7 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
     } else { ins.recent_7d.tasks }
     let c_forecast = tag_card(view_card(CardArgs {
         title: "Forecast",
-        contents: "${view_figures3(FigPair { value: fmt_money_ui(projected_month), label: "This month" }, FigPair { value: fmt_money_ui(projected_week), label: "This week" }, FigPair { value: fmt_commas(projected_tasks), label: "Tasks this week" })}${view_note("Projected from your current pace. Not a bill.")}",
+        contents: "${view_figures3(FigPair { value: fmt_money_ui(projected_month), label: "This month" }, FigPair { value: fmt_money_ui(projected_week), label: "This week" }, FigPair { value: fmt_commas(projected_tasks), label: "Tasks this week" })}${view_note("Projected from current pace. Not a bill.")}",
         badge: "at this pace",
         tone: "green",
     }), "quota")

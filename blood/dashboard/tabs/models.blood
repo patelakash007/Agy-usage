@@ -18,7 +18,7 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     // 1. Top 3 Head to Head
     let c_top = tag_card(view_card(CardArgs {
         title: "Top 3 Models — Head to Head",
-        contents: "${view_lead("Every stat side by side. Ranked by calls; single-model tasks only (${ins.mixed_tasks} mixed tasks kept separate).")}${view_compare_table(ins.all_variant_models.view_of(), total_calls)}",
+        contents: "${view_note("Ranked by calls.")}${view_compare_table(ins.all_variant_models.view_of(), total_calls)}",
         badge: "all stats",
         tone: "blue",
     }), "models")
@@ -28,16 +28,17 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     let c_map = if map_svg.len() > 0 {
         tag_card(view_card(CardArgs {
             title: "Speed vs. Cost Map",
-            contents: "${view_lead("Bigger bubbles = variants you use most. Top-right is fastest and cheapest per task.")}${map_svg}",
+            contents: "${view_note("Bigger bubbles = more calls. Top-right = faster + cheaper.")}${map_svg}",
             badge: "visual map",
             tone: "blue",
         }), "models")
     } else { "" }
 
-    // 3. Every Model & Effort
+    // 3. Top 5 Variants
     let all_html = ""
     let ai: u64 = 0
-    while ai < ins.all_variant_models.len() {
+    let vlim = if ins.all_variant_models.len() < 5 { ins.all_variant_models.len() } else { 5 }
+    while ai < vlim {
         let mv = ins.all_variant_models[ai]
         let ref_c = if mv.median_cost_task_x10000 > 0 { mv.median_cost_task_x10000 } else { mv.mean_cost_task_x10000 }
         let inner = "${view_line("Pool & dates", "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}")}${view_line("Tokens & tasks", "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)} ${plural_word(mv.tasks, "task", "tasks")}")}${view_line("Typical cost / task", fmt_money_ui(ref_c))}${view_line("Cache & thinking", "${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think/call")}${view_line("Wait & speed", "${fmt_ms_human(mv.ttft_p50_ms)} wait · ${fmt_tps_x10(mv.tok_per_sec_x10)}")}"
@@ -45,13 +46,21 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
         ai = ai + 1
     }
     let c_all = tag_card(view_card(CardArgs {
-        title: "Every Model & Effort",
-        contents: view_details("Browse all ${ins.all_variant_models.len()} observed variants", "Expand", all_html),
-        badge: "${ins.all_variant_models.len()} total",
+        title: "Top 5 Variants",
+        contents: view_details("Browse top 5 variants", "Expand", all_html),
+        badge: "top 5",
         tone: "amber",
     }), "models")
 
-    // 4. Model Behavior Watch (full)
+    // 4. Model Timeline
+    let c_timeline = tag_card(view_card(CardArgs {
+        title: "Model Timeline",
+        contents: "${view_note("When each variant was active.")}${view_model_timeline(ins)}",
+        badge: "top 5",
+        tone: "blue",
+    }), "models")
+
+    // 5. Model Behavior Watch (full)
     let bh_body = ""
     let bh_badge = "all steady"
     let bh_tone = "green"
@@ -79,10 +88,10 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     }
     let c_behav = tag_card(view_card(CardArgs {
         title: "Model Behavior Watch",
-        contents: "${view_lead("Same-size prompts are the fair test. If they moved, the model changed; if only big prompts moved, your workload changed.")}${bh_body}",
+        contents: "${view_note("Same-size prompts are the fair test.")}${bh_body}",
         badge: bh_badge,
         tone: bh_tone,
     }), "models")
 
-    "${c_top}${c_map}${c_all}${c_behav}"
+    "${c_top}${c_map}${c_all}${c_timeline}${c_behav}"
 }

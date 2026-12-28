@@ -7,7 +7,7 @@ namespace agy_usage
 // 1. Lifetime Weekly Journey (7-day blocks starting from first recorded day)
 fn svg_weekly_journey(weeks: [AnchorWeek], avg_usd_x10000: u64) -> str {
     if weeks.len() == 0 { return view_note("No weekly history recorded yet.") }
-    let start_i = if weeks.len() > 8 { weeks.len() - 8 } else { 0 }
+    let start_i = if weeks.len() > 5 { weeks.len() - 5 } else { 0 }
     let count = weeks.len() - start_i
     let peak: u64 = avg_usd_x10000
     let i = start_i

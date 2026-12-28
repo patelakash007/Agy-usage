@@ -59,6 +59,15 @@ fn days_in_month(day: str) -> u64 {
     } else if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 }
 }
 
+fn days_between(start_day: str, end_day: str) -> u64 {
+    if start_day.len() != 10 || end_day.len() != 10 { return 0 }
+    let .Some(a) = (try std.time.parse_date(start_day)).ok() else { return 0 }
+    let .Some(b) = (try std.time.parse_date(end_day)).ok() else { return 0 }
+    let an = std.time.days_from_civil(a)
+    let bn = std.time.days_from_civil(b)
+    if bn >= an { (bn - an).to_u64() } else { 0 }
+}
+
 // ---------------------------------------------------------------------------
 // Meter-aligned weekly comparisons (by weekly reset timestamp)
 // ---------------------------------------------------------------------------

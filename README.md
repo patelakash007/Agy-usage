@@ -22,11 +22,11 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 3. Runs 100% exact integer math (zero floats) for token composition, 5h/weekly/monthly API-equivalent value, unbiased Top 3 model-variant stats (with reasoning effort), meter-aligned weekly comparisons, workload-adjusted behavior change signals, IST on-peak vs. off-peak speed, 28-day heatmap, and practical subscription capacity.
 4. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
 5. Builds the zero-JS **Pencil / Neobrutalist** visual mobile dashboard with 5 bottom tabs (**Overview · Quota · Models · Rhythm · Signals**), inline SVG charts, light & dark themes, collapsible details, and **no current remaining-quota balance**:
-   - **Overview** — Lifetime-first hero (tokens, API value, tasks, cache), Lifetime Story, Token Breakdown, Top 3 Models (variant names with reasoning effort), Quota Value (5h/weekly/monthly), Behavior Watch, Cache Superpower, Weekly Journey, Monthly Trend, and Lifetime Speed & Tools
+   - **Overview** — Lifetime-first hero (tokens, API value, tasks, cache), Task Patterns, Token Breakdown, Top 3 Models (variant names with reasoning effort), Quota Value (5h/weekly/monthly), Behavior Watch, Cache Superpower, Weekly Journey (last 5 weeks), Monthly Trend, and Lifetime Speed & Tools
    - **Quota** — 5h/weekly/monthly API-equivalent value and utilization for Gemini and Claude & GPT, model share by calls and API value, Gemini weekly meter, Claude & GPT pool, 5-hour session intensity, last 7 days pulse, plan patterns, and forecast
-   - **Models** — Top 3 Models head-to-head with all stats, Speed vs. Cost map (numbered bubbles + legend), every observed model variant with reasoning effort, and Model Behavior Watch (reasoning, workload, first word, typing speed, task time, cache)
-   - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), habits, Mon–Sun aligned 28-day heatmap, response speed (IST), and reliability
-   - **Signals** — Anomalies, tool actions, plan fit & headroom, and data coverage
+   - **Models** — Top 3 Models head-to-head with all stats, Speed vs. Cost map (numbered bubbles + legend), Top 5 Variants, Model Timeline, and Model Behavior Watch (reasoning, workload, first word, typing speed, task time, cache)
+   - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), habits, Mon–Sun aligned 28-day heatmap, weekday vs weekend, prompt sizes, response speed (IST), reliability, and weekly trends
+   - **Signals** — Anomalies (top 5), tool actions (top 5), plan fit & headroom, and data coverage
 6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---
