@@ -243,6 +243,8 @@ fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) n
         }
         let tid = task_number(mut tasks, chat_idx, run_str)
         data.calls.push(AgyCallSample {
+            start_ms: t1_ms,
+            chat_index: (try std.num.parse_u64(chat_idx)).ok() ?? 0,
             ts_sec,
             day_local: ldt.day,
             hour_local: ldt.hour,

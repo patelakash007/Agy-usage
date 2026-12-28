@@ -73,6 +73,7 @@ pub fn build_agy_insights(
     }
     let .Some(cov_date) = (try std.time.parse_date(cov_day)).ok() else {
         return AgyInsightsBundle {
+            discoveries: empty_discoveries(),
             has_scan: false, coverage_day: cov_day,
             recent_7d: empty_period_slice("Last 7 days"), prior_7d: empty_period_slice("Prior 7 days"),
             rolling_30d: empty_period_slice("Last 30 days"), month_mtd: empty_period_slice("This month"),
@@ -212,8 +213,8 @@ pub fn build_agy_insights(
     tp_cap.month_mtd_x10000 = tp_month_x
     tp_cap.month_cap_x10000 = tp_month_cap
     tp_cap.month_pct = if tp_month_cap > 0 { (tp_month_x * 100 + tp_month_cap / 2) / tp_month_cap } else { 0 }
-    let ref_gem_wk = if gemini_cap.cap_wk_p50_x10000 > 0 { gemini_cap.cap_wk_p50_x10000 } else { 1200000 }
-    let ref_tp_wk = if tp_cap.cap_wk_p50_x10000 > 0 { tp_cap.cap_wk_p50_x10000 } else { 44500 }
+    let ref_gem_wk = gemini_cap.cap_wk_p50_x10000
+    let ref_tp_wk = tp_cap.cap_wk_p50_x10000
 
     let (top_base_models, mixed_tasks) = build_model_stats(calls, tools, true, r7_start, ref_gem_wk, ref_tp_wk)
     let (all_variant_models, _m2) = build_model_stats(calls, tools, false, r7_start, ref_gem_wk, ref_tp_wk)
@@ -405,6 +406,7 @@ pub fn build_agy_insights(
     let new_models = build_new_models(all_variant_models.view_of(), r7_start)
 
     AgyInsightsBundle {
+        discoveries: build_discoveries(calls, drows, hrows, crows, now_sec),
         has_scan: scan.ok && calls.len() > 0,
         coverage_day: cov_day,
         recent_7d,

@@ -12,6 +12,8 @@ pub struct AgyUsageBlob {
 }
 
 pub struct AgyCallSample {
+    pub chat_index: u64
+    pub start_ms: u64
     pub ts_sec: u64
     pub day_local: str
     pub hour_local: u64

@@ -128,5 +128,5 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "blue",
     }), "overview")
 
-    "${c_tasks}${c_tokens}${c_top3}${c_quota}${c_behav}${c_cache}${c_journey}${c_mo}${c_speed_tools}"
+    "${c_tasks}${c_tokens}${view_today(ins.discoveries)}${c_top3}${c_quota}${c_behav}${c_cache}${c_journey}${c_mo}${c_speed_tools}"
 }

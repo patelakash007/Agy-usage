@@ -84,5 +84,5 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
         tone: "green",
     }), "signals")
 
-    "${c_anomalies}${c_tools}${c_cap}${c_coverage}"
+    "${c_anomalies}${view_limit_changes(ins.discoveries)}${c_tools}${c_cap}${c_coverage}"
 }

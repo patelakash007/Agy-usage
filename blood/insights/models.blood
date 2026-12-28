@@ -49,13 +49,14 @@ fn new_model_accum(key: str, info: AgyModelInfo, by_base: bool) -> ModelAccum {
 struct TaskCostRec {
     model_key: str
     mixed: bool
+    calls: u64
     cost_micro: u64
     tokens: u64
     thinking: u64
     tool_calls: u64
     tool_failures: u64
-    first_ts: u64
-    last_ts: u64
+    first_ms: u64
+    end_ms: u64
 }
 
 fn capacity_verdict_model(est_tasks_wk: u64, recent_7d_usd: u64, pool_wk_cap: u64, tasks: u64) -> str {
@@ -131,22 +132,24 @@ fn build_model_stats(
         if c.task_id > 0 {
             let rec = task_map.remove(c.task_id) ?? TaskCostRec {
                 model_key: key.clone(),
-                mixed: false,
+                mixed: false, calls: 0,
                 cost_micro: 0,
                 tokens: 0,
                 thinking: 0,
                 tool_calls: task_tools.lookup(c.task_id) ?? 0,
                 tool_failures: task_tool_fails.lookup(c.task_id) ?? 0,
-                first_ts: c.ts_sec,
-                last_ts: c.ts_sec,
+                first_ms: c.start_ms,
+                end_ms: 0,
             }
             if rec.model_key != key { rec.mixed = true }
+            rec.calls = rec.calls + 1
             rec.cost_micro = rec.cost_micro + c.cost_micro
             rec.tokens = rec.tokens + c.total
             rec.thinking = rec.thinking + c.thinking
             if c.ts_sec > 0 {
-                if rec.first_ts == 0 || c.ts_sec < rec.first_ts { rec.first_ts = c.ts_sec }
-                if c.ts_sec > rec.last_ts { rec.last_ts = c.ts_sec }
+                if rec.first_ms == 0 || c.start_ms < rec.first_ms { rec.first_ms = c.start_ms }
+                let finish = c.start_ms + c.wall_ms
+                if finish > rec.end_ms { rec.end_ms = finish }
             }
             task_map.insert(c.task_id, rec)
         }
@@ -155,6 +158,7 @@ fn build_model_stats(
 
     // Collect single-model task stats per model key
     let task_costs = Map.new<str, Vec<u64>>()
+    let task_calls = Map.new<str, u64>()
     let task_counts = Map.new<str, u64>()
     let task_cost_sums = Map.new<str, u64>()
     let task_tok_sums = Map.new<str, u64>()
@@ -170,6 +174,8 @@ fn build_model_stats(
                 mixed_tasks = mixed_tasks + 1
             } else {
                 let mk = tr.model_key.clone()
+                let call_count = task_calls.lookup(mk) ?? 0
+                task_calls.insert(mk.clone(), call_count + tr.calls)
                 let cnt = task_counts.lookup(mk) ?? 0
                 task_counts.insert(mk.clone(), cnt + 1)
                 let cs = task_cost_sums.lookup(mk) ?? 0
@@ -185,9 +191,9 @@ fn build_model_stats(
                 let vec = task_costs.remove(mk) ?? Vec.new<u64>()
                 vec.push(micro_to_x10000(tr.cost_micro))
                 task_costs.insert(mk.clone(), vec)
-                let dur = if tr.last_ts > tr.first_ts { (tr.last_ts - tr.first_ts) * 1000 } else { 0 }
+                let dur = if tr.end_ms > tr.first_ms { tr.end_ms - tr.first_ms } else { 0 }
                 let dvec = task_durs.remove(mk) ?? Vec.new<u64>()
-                dvec.push(dur)
+                if dur > 0 { dvec.push(dur) }
                 task_durs.insert(mk, dvec)
             }
         }
@@ -224,7 +230,7 @@ fn build_model_stats(
                 rate_fresh_x10000: a.rate_fresh_x10000,
                 rate_cache_x10000: a.rate_cache_x10000,
                 rate_out_x10000: a.rate_out_x10000,
-                calls: a.calls,
+                calls: a.calls, single_task_calls: task_calls.lookup(mk) ?? 0,
                 tasks,
                 fresh_in: a.fresh_in,
                 cache_read: a.cache_read,

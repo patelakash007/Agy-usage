@@ -7,6 +7,7 @@ namespace agy_usage
 
 pub struct ModelStat {
     pub name: str
+    pub single_task_calls: u64
     pub base_model: str
     pub effort: str
     pub pool: str
@@ -270,6 +271,7 @@ pub struct SessionStats {
 }
 
 pub struct AgyInsightsBundle {
+    pub discoveries: Discoveries
     pub has_scan: bool
     pub coverage_day: str
     pub recent_7d: PeriodSlice

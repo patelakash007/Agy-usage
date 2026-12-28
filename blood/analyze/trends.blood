@@ -101,7 +101,7 @@ pub fn compute_weekly_bridge_from_rows(rows: Vec<DailyRow>) -> PeriodBridge {
     }
 }
 
-pub fn detect_bonus_resets_from_rows(hist_rows: Vec<HistoryRow>, cap_rows: Vec<CapRow>) -> ResetSummary {
+pub fn detect_bonus_resets_from_rows(hist_rows: [HistoryRow], cap_rows: [CapRow]) -> ResetSummary {
     let gem_refills: u64 = 0
     let tp_refills: u64 = 0
 

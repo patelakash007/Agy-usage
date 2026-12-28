@@ -146,5 +146,5 @@ fn render_rhythm_cards(ins: AgyInsightsBundle) -> str {
         tone: "green",
     }), "rhythm")
 
-    "${c_rhythm}${c_habits}${c_heat}${c_week}${c_prompt}${c_speed}${c_reliability}${c_trends}"
+    "${c_rhythm}${c_habits}${c_heat}${view_cache_breaks(ins.discoveries)}${c_week}${c_prompt}${c_speed}${c_reliability}${c_trends}"
 }

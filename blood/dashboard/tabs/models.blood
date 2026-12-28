@@ -86,10 +86,44 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     }
     let c_behav = tag_card(view_card(CardArgs {
         title: "Model Behavior Watch",
-        contents: "${view_note("Same-size prompts are the fair test.")}${bh_body}",
+        contents: "${view_note("Last 7 days vs the 7 before. Reasoning and first-word changes compare similar input sizes. Other figures show raw results.")}${bh_body}",
         badge: bh_badge,
         tone: bh_tone,
     }), "models")
 
-    "${c_top}${c_map}${c_all}${c_timeline}${c_behav}"
+    "${view_model_leaders(ins.all_variant_models.view_of())}${c_top}${c_map}${c_all}${c_timeline}${c_behav}"
+}
+
+fn view_model_leaders(models: [ModelStat]) -> str {
+    let fastest = models.len()
+    let lowest = models.len()
+    let quickest = models.len()
+    let eligible: u64 = 0
+    let i: u64 = 0
+    while i < models.len() {
+        let m = models[i]
+        if !unlimited_low_data(m) {
+            eligible = eligible + 1
+            if fastest == models.len() || m.tok_per_sec_x10 > models[fastest].tok_per_sec_x10 { fastest = i }
+            if lowest == models.len() || m.mean_cost_task_x10000 < models[lowest].mean_cost_task_x10000 { lowest = i }
+            if quickest == models.len() || m.ttft_p50_ms < models[quickest].ttft_p50_ms { quickest = i }
+        }
+        i = i + 1
+    }
+    if eligible < 2 { return "" }
+    let picks = [quickest, fastest, lowest]
+    let labels = ["First word", "Generation", "Avg per task"]
+    let values = [fmt_ms_human(models[quickest].ttft_p50_ms), fmt_tps_x10(models[fastest].tok_per_sec_x10), fmt_money_ui(models[lowest].mean_cost_task_x10000)]
+    let colors = ["blue", "green", "pink"]
+    let body = ""
+    i = 0
+    while i < 3 {
+        let m = models[picks[i]]
+        body.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><b>${labels[i]}</b><span class=\"pill pill-${colors[i]}\">${values[i]}</span></div><div class=\"verdict-name\">${html_escape(m.name)}</div></div>")
+        i = i + 1
+    }
+    tag_card(view_card(CardArgs {
+        title: "Where each shines", badge: "${eligible} variants", tone: "green",
+        contents: "${body}${view_note("Best recorded results with 50+ calls and 10+ single-variant tasks. Workloads vary.")}",
+    }), "models")
 }

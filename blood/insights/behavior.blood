@@ -50,7 +50,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 let st = prompt_stratum(c.fresh_in + c.cache_read)
                 let tps = if c.has_timing { call_tps_x10(c.out, c.gen_ms) } else { 0 }
                 if c.day_local < recent_start {
-                    p_th.push(c.thinking)
+                    if c.split_known { p_th.push(c.thinking); p_s_th[st].push(c.thinking) }
                     p_out.push(c.out)
                     p_prompt.push(c.fresh_in + c.cache_read)
                     if c.has_timing && c.wall_ms > 0 { p_wall.push(c.wall_ms) }
@@ -58,9 +58,8 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                     if tps > 0 { p_tps.push(tps) }
                     p_fresh = p_fresh + c.fresh_in
                     p_cache = p_cache + c.cache_read
-                    p_s_th[st].push(c.thinking)
                 } else {
-                    r_th.push(c.thinking)
+                    if c.split_known { r_th.push(c.thinking); r_s_th[st].push(c.thinking) }
                     r_out.push(c.out)
                     r_prompt.push(c.fresh_in + c.cache_read)
                     if c.has_timing && c.wall_ms > 0 { r_wall.push(c.wall_ms) }
@@ -68,14 +67,13 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                     if tps > 0 { r_tps.push(tps) }
                     r_fresh = r_fresh + c.fresh_in
                     r_cache = r_cache + c.cache_read
-                    r_s_th[st].push(c.thinking)
                 }
             }
             ci = ci + 1
         }
 
-        let pc = p_th.len()
-        let rc = r_th.len()
+        let pc = p_prompt.len()
+        let rc = r_prompt.len()
         if pc >= 8 && rc >= 8 {
             let raw_th_p = median_u64(p_th)
             let raw_th_r = median_u64(r_th)
@@ -129,7 +127,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let raw_th_diff = if raw_th_r > raw_th_p { raw_th_r - raw_th_p } else { raw_th_p - raw_th_r }
             let raw_th_pct = if raw_th_p > 0 { (raw_th_diff * 1000 + raw_th_p / 2) / raw_th_p } else { 0 }
 
-            let verdict = if w_sum < 6 || matched_pct < 50 {
+            let verdict = if w_sum < 6 || tt_w_sum < 6 || matched_pct < 50 {
                 "Limited match"
             } else if adj_th_pct >= 200 || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
                 "Observed shift"
@@ -179,12 +177,14 @@ test "insights behavior change separates workload mix shift from observed shift"
     let k: u64 = 0
     while k < 10 {
         calls.push(AgyCallSample {
+            chat_index: 0, start_ms: 0,
             ts_sec: 1797500000 + k, day_local: "2026-12-18", hour_local: 14, weekday_local: 4, task_id: k + 1,
             model_eid: 1532, fresh_in: 10000, cache_read: 5000, out: 300, thinking: 100, visible: 200, total: 15300,
             split_known: true, known_price: true, cost_micro: 35000, uncached_micro: 49500,
             ttft_ms: 1200, gen_ms: 2000, wall_ms: 3200, has_timing: true, failed: false,
         })
         calls.push(AgyCallSample {
+            chat_index: 0, start_ms: 0,
             ts_sec: 1798100000 + k, day_local: "2026-12-25", hour_local: 14, weekday_local: 4, task_id: 100 + k,
             model_eid: 1532, fresh_in: 10000, cache_read: 5000, out: 305, thinking: 105, visible: 200, total: 15305,
             split_known: true, known_price: true, cost_micro: 35000, uncached_micro: 49500,
@@ -195,6 +195,7 @@ test "insights behavior change separates workload mix shift from observed shift"
     let j: u64 = 0
     while j < 12 {
         calls.push(AgyCallSample {
+            chat_index: 0, start_ms: 0,
             ts_sec: 1798101000 + j, day_local: "2026-12-26", hour_local: 20, weekday_local: 5, task_id: 200 + j,
             model_eid: 1532, fresh_in: 20000, cache_read: 130000, out: 600, thinking: 400, visible: 200, total: 150600,
             split_known: true, known_price: true, cost_micro: 90000, uncached_micro: 459000,
@@ -205,6 +206,7 @@ test "insights behavior change separates workload mix shift from observed shift"
     let m: u64 = 0
     while m < 4 {
         calls.push(AgyCallSample {
+            chat_index: 0, start_ms: 0,
             ts_sec: 1797501000 + m, day_local: "2026-12-19", hour_local: 20, weekday_local: 5, task_id: 300 + m,
             model_eid: 1532, fresh_in: 20000, cache_read: 130000, out: 590, thinking: 390, visible: 200, total: 150590,
             split_known: true, known_price: true, cost_micro: 90000, uncached_micro: 459000,
@@ -215,4 +217,11 @@ test "insights behavior change separates workload mix shift from observed shift"
     let rows = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
     assert rows.len() == 1
     assert rows[0].verdict == "Workload mix shift"
+    let ci: u64 = 0
+    while ci < calls.len() {
+        calls[ci].split_known = false
+        ci = ci + 1
+    }
+    let missing = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
+    assert missing[0].verdict == "Limited match"
 }

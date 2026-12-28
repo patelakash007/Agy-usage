@@ -145,11 +145,12 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let _cs = summarize_cap_rows(crows)
     let ins_basic = compute_daily_insights_from_rows(drows)
     let bridge = compute_weekly_bridge_from_rows(drows)
-    let _resets = detect_bonus_resets_from_rows(hrows, crows)
     let win = compute_chart_windows(drows)
     let chart_html = render_daily_bar_chart_from_rows(drows, 14)
-    let p_line = format_plans_status(root)
+    let (p_line, plan_days) = load_plan_days(root)
     let bundle = build_agy_insights(scan, drows.view_of(), hrows.view_of(), crows.view_of(), now_sec, today_str)
+
+    bundle.discoveries.plans = compare_plan_days(plan_days.view_of(), drows.view_of(), today_str)
 
     // 5. Update private FINDINGS.md quick status (preserves notes below marker)
     let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""

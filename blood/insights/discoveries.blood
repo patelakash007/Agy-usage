@@ -1,0 +1,218 @@
+namespace agy_usage
+
+@derive(Copy)
+pub struct ReuseBand {
+    pub calls: u64
+    pub fresh: u64
+    pub cached: u64
+}
+
+pub struct CapComparison {
+    pub pool: str
+    pub through: str
+    pub checks: u64
+    pub prior_short: u64
+    pub recent_short: u64
+    pub prior_week: u64
+    pub recent_week: u64
+}
+
+pub struct Discoveries {
+    pub clock: str
+    pub today: PeriodSlice
+    pub yesterday: PeriodSlice
+    pub comparable: bool
+    pub reuse: Vec<ReuseBand>
+    pub limits: Vec<CapComparison>
+    pub refills: ResetSummary
+    pub plans: Vec<PeriodSlice>
+}
+
+fn empty_discoveries() -> Discoveries {
+    Discoveries {
+        clock: "", today: empty_period_slice("Today"), yesterday: empty_period_slice("Yesterday"),
+        comparable: false, reuse: [], limits: [], plans: [],
+        refills: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
+    }
+}
+
+// SQLite streams one chat at a time in step order. Ignore overlapping calls,
+// missing timing and the first call of each chat. Group by preceding idle time.
+fn cache_after_breaks(calls: [AgyCallSample]) -> Vec<ReuseBand> {
+    let bands = Vec.with_capacity<ReuseBand>(5)
+    while bands.len() < 5 { bands.push(ReuseBand { calls: 0, fresh: 0, cached: 0 }) }
+    let i: u64 = 1
+    while i < calls.len() {
+        let a = calls[i - 1]
+        let b = calls[i]
+        let end = a.start_ms + a.wall_ms
+        if a.chat_index == b.chat_index && a.ts_sec > 0 && a.has_timing && b.start_ms >= end
+            && a.model_eid > 0 && b.model_eid > 0 && b.fresh_in + b.cache_read > 0 {
+            let gap = b.start_ms - end
+            let index: u64 = if a.model_eid != b.model_eid { 4 }
+                else if gap < 60000 { 0 } else if gap < 300000 { 1 }
+                else if gap < 1800000 { 2 } else { 3 }
+            bands[index].calls = bands[index].calls + 1
+            bands[index].fresh = bands[index].fresh + b.fresh_in
+            bands[index].cached = bands[index].cached + b.cache_read
+        }
+        i = i + 1
+    }
+    bands
+}
+
+// Compare consecutive groups of five paired measurements without crossing
+// pricing revisions. Unordered or duplicate checkpoints cannot add evidence.
+fn cap_comparison(rows: [CapRow], pool: str) -> CapComparison {
+    let result = CapComparison {
+        pool: pool.clone(), through: "", checks: 0,
+        prior_short: 0, recent_short: 0, prior_week: 0, recent_week: 0,
+    }
+    let recent_s = Vec.new<u64>()
+    let recent_w = Vec.new<u64>()
+    let prior_s = Vec.new<u64>()
+    let prior_w = Vec.new<u64>()
+    let rate = ""
+    let last = ""
+    let i = rows.len()
+    while i > 0 && result.checks < 10 {
+        i = i - 1
+        let r = rows[i]
+        if r.pool != pool { continue }
+        if r.rate == "" || (rate != "" && r.rate != rate) { break }
+        rate = r.rate.clone()
+        if r.cap_5h_x10000 == 0 || r.cap_weekly_x10000 == 0 || r.stamp.len() < 10 { continue }
+        if last != "" && r.stamp >= last { continue }
+        let .Some(date) = (try std.time.parse_date(r.stamp[0..10])).ok() else { continue }
+        if result.checks == 0 { result.through = std.time.format_date(date) }
+        last = r.stamp.clone()
+        if result.checks < 5 {
+            recent_s.push(r.cap_5h_x10000)
+            recent_w.push(r.cap_weekly_x10000)
+        } else {
+            prior_s.push(r.cap_5h_x10000)
+            prior_w.push(r.cap_weekly_x10000)
+        }
+        result.checks = result.checks + 1
+    }
+    if result.checks == 10 {
+        result.prior_short = median_u64(prior_s)
+        result.recent_short = median_u64(recent_s)
+        result.prior_week = median_u64(prior_w)
+        result.recent_week = median_u64(recent_w)
+    }
+    result
+}
+
+fn ist_day_start(now: u64) -> u64 {
+    let elapsed = (now + 19800) % 86400
+    if elapsed <= now { now - elapsed } else { 0 }
+}
+
+test "India midnight rolls the comparison window forward by one day" {
+    let midnight: u64 = 20000 * 86400 - 19800
+    assert ist_day_start(midnight - 1) == midnight - 86400
+    assert ist_day_start(midnight) == midnight
+    assert ist_day_start(midnight + 86399) == midnight
+}
+
+fn build_discoveries(calls: [AgyCallSample], days: [DailyRow], history: [HistoryRow], caps: [CapRow], now: u64)
+    -> Discoveries needs { std.sys.Clock } {
+    let d = empty_discoveries()
+    d.reuse = cache_after_breaks(calls)
+    d.limits.push(cap_comparison(caps, "gemini"))
+    d.limits.push(cap_comparison(caps, "3p"))
+    d.refills = detect_bonus_resets_from_rows(history, caps)
+    if now < 172800 || calls.len() == 0 { return d }
+    // India has no daylight saving changes. Both cutoffs include this second.
+    let start = ist_day_start(now)
+    let dt = std.time.utc(std.time.Timestamp { ns: (now + 19800).to_i64() * 1000000000 })
+    d.clock = std.time.format_civil(dt, "%H:%M")
+    d.today = slice_calls_by_epoch(calls, "Today", start, now + 1)
+    d.yesterday = slice_calls_by_epoch(calls, "Yesterday", start - 86400, now + 1 - 86400)
+    let full_prior = slice_calls_by_epoch(calls, "Yesterday", start - 86400, start)
+    let prior_ok = false
+    let today_ok = false
+    let i: u64 = 0
+    while i < days.len() {
+        let day = days[i]
+        if day.day == d.today.start_day { today_ok = day.calls == d.today.calls && day.total_tokens == d.today.total_tokens }
+        if day.day == d.yesterday.start_day { prior_ok = day.calls == full_prior.calls && day.total_tokens == full_prior.total_tokens }
+        i = i + 1
+    }
+    d.comparable = prior_ok && today_ok
+    d
+}
+
+test "cache reuse never pairs separate chats and measures from reply end" {
+    let calls = Vec.new<AgyCallSample>()
+    let stamps: Vec<u64> = [10, 71, 133, 435, 2237, 2240, 2250, 2251]
+    let i: u64 = 0
+    while i < stamps.len() {
+        calls.push(AgyCallSample {
+            chat_index: if i < 6 { 0 } else { 1 }, ts_sec: stamps[i], start_ms: stamps[i] * 1000,
+            day_local: "2026-12-28", hour_local: 12, weekday_local: 0,
+            task_id: i + 1, model_eid: if i == 5 { 1533 } else { 1532 }, fresh_in: 1000,
+            cache_read: 9000, out: 300, thinking: 100, visible: 200, total: 10300,
+            split_known: true, known_price: true, cost_micro: 10000, uncached_micro: 34500,
+            ttft_ms: 200, gen_ms: 1800, wall_ms: 2000, has_timing: true, failed: false,
+        })
+        i = i + 1
+    }
+    let bands = cache_after_breaks(calls.view_of())
+    assert bands.len() == 5
+    i = 0
+    while i < 5 {
+        assert bands[i].calls == 1
+        assert bands[i].fresh == 1000 && bands[i].cached == 9000
+        i = i + 1
+    }
+}
+
+test "task time includes the final reply and per-variant calls exclude mixed tasks" {
+    let a = AgyCallSample {
+        chat_index: 0, ts_sec: 10, start_ms: 10200, day_local: "2026-12-28", hour_local: 12, weekday_local: 0,
+        task_id: 1, model_eid: 1532, fresh_in: 1000, cache_read: 9000, out: 300,
+        thinking: 100, visible: 200, total: 10300, split_known: true, known_price: true,
+        cost_micro: 10000, uncached_micro: 34500, ttft_ms: 200, gen_ms: 1800, wall_ms: 2000,
+        has_timing: true, failed: false,
+    }
+    let b = a.clone()
+    b.task_id = 2
+    let c = b.clone()
+    c.model_eid = 1533
+    c.ts_sec = 20
+    c.start_ms = 20200
+    let calls = [a, b, c]
+    let (models, mixed) = build_model_stats(calls, [], false, "", 1000000, 0)
+    assert mixed == 1 && models[0].calls == 2
+    assert models[0].single_task_calls == 1 && models[0].tasks == 1
+    assert models[0].task_dur_p50_ms == 2000
+    let tasks = build_task_insights(calls, [], 1)
+    assert tasks.duration_max_ms == 12000
+}
+
+test "capacity comparisons match prices, isolate pools and use medians" {
+    let csv = "header\n"
+    let i: u64 = 0
+    while i < 10 {
+        let value = if i == 0 { "900" } else if i < 5 { "30" } else { "40" }
+        csv.push(",2026-12-1${i},gemini,same,1,4,${value},120\n")
+        i = i + 1
+    }
+    csv.push(",2026-12-20,3p,same,1,4,90,360\n")
+    let first = parse_cap_table(std.bytes.of_str(csv).view_of())
+    let cap = cap_comparison(first.view_of(), "gemini")
+    assert cap.checks == 10 && cap.prior_short == 300000 && cap.recent_short == 400000
+    assert cap.prior_week == cap.recent_week
+    csv.push(",2026-12-21,gemini,different,1,4,40,160\n")
+    let changed = parse_cap_table(std.bytes.of_str(csv).view_of())
+    assert cap_comparison(changed.view_of(), "gemini").checks == 1
+}
+
+test "meter corrections are candidates only with an unchanged reset and a meaningful rise" {
+    let csv = std.bytes.of_str("header\na,,,0.1000,,x,,,,\nb,,,0.1020,,x,,,,\nc,,,0.1100,,x,,,,\nd,,,0.5000,,y,,,,\n")
+    let rows = parse_history_table(csv.view_of())
+    let summary = detect_bonus_resets_from_rows(rows.view_of(), [])
+    assert summary.gemini_refills == 1 && summary.third_party_refills == 0
+}

@@ -289,12 +289,13 @@ fn delta_pct_text(prior: u64, recent: u64) -> str {
 }
 
 fn behavior_plain(b: BehaviorChangeRow) -> str {
-    let think_txt = if b.think_from_zero { "new" } else {
+    if b.verdict == "Limited match" { return "Too few comparable calls with timing and reasoning data." }
+    let think_txt = if b.verdict == "Limited match" { "—" } else if b.think_from_zero { "new" } else {
         let sign = if b.adj_think_neg { "−" } else { "+" }
         "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
     }
     let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
-    let ttft_txt = "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}"
+    let ttft_txt = if b.verdict == "Limited match" { "—" } else { "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}" }
     if b.verdict == "Steady" {
         "Steady on same-size prompts."
     } else if b.verdict == "Observed shift" {
@@ -322,20 +323,20 @@ fn view_quota_summary(ins: AgyInsightsBundle) -> str {
 }
 
 fn view_behavior_row(b: BehaviorChangeRow) -> str {
-    let think_txt = if b.think_from_zero { "new" } else {
+    let think_txt = if b.verdict == "Limited match" { "—" } else if b.think_from_zero { "new" } else {
         let sign = if b.adj_think_neg { "−" } else { "+" }
         "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
     }
     let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
-    let ttft_txt = "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}"
+    let ttft_txt = if b.verdict == "Limited match" { "—" } else { "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}" }
     let work_txt = delta_pct_text(b.prompt_prior, b.prompt_recent)
     let tps_txt = "${b.tps_prior_x10 / 10}.${b.tps_prior_x10 % 10}→${b.tps_recent_x10 / 10}.${b.tps_recent_x10 % 10}"
     let wall_txt = "${fmt_ms_human(b.wall_prior_ms)}→${fmt_ms_human(b.wall_recent_ms)}"
     let cache_txt = "${b.cache_prior_x10 / 10}→${b.cache_recent_x10 / 10}%"
     let pill_t = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else if b.verdict == "Workload mix shift" { "blue" } else { "purple" }
     let plain = behavior_plain(b)
-    let det = view_chips([FigPair { value: "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)}", label: "Thinking median" }, FigPair { value: "${fmt_compact_u64(b.prompt_prior)} → ${fmt_compact_u64(b.prompt_recent)}", label: "Prompt median" }, FigPair { value: "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)}", label: "First word" }, FigPair { value: "${fmt_ms_human(b.wall_prior_ms)} → ${fmt_ms_human(b.wall_recent_ms)}", label: "Task time" }, FigPair { value: "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}", label: "Typing speed" }, FigPair { value: "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}", label: "Cache hit" }, FigPair { value: "${fmt_commas(b.raw_out_prior)} → ${fmt_commas(b.raw_out_recent)}", label: "Reply length" }, FigPair { value: "${fmt_commas(b.prior_calls)} → ${fmt_commas(b.recent_calls)}", label: "Calls" }, FigPair { value: "${b.matched_pct}%", label: "Same-size match" }])
-    "<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><p class=\"kpi-sub\">${html_escape(plain)}</p><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div><div class=\"bstat\"><b>${html_escape(tps_txt)}</b><span>typing speed</span></div><div class=\"bstat\"><b>${html_escape(wall_txt)}</b><span>task time</span></div><div class=\"bstat\"><b>${html_escape(cache_txt)}</b><span>cache</span></div></div>${view_details("See the raw before/after", "${b.prior_calls} → ${b.recent_calls} calls", det)}</div>"
+    let det = view_chips([FigPair { value: "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)}", label: "Thinking median" }, FigPair { value: "${fmt_compact_u64(b.prompt_prior)} → ${fmt_compact_u64(b.prompt_recent)}", label: "Prompt median" }, FigPair { value: "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)}", label: "First word" }, FigPair { value: "${fmt_ms_human(b.wall_prior_ms)} → ${fmt_ms_human(b.wall_recent_ms)}", label: "Call time" }, FigPair { value: "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}", label: "Typing speed" }, FigPair { value: "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}", label: "Cache hit" }, FigPair { value: "${fmt_commas(b.raw_out_prior)} → ${fmt_commas(b.raw_out_recent)}", label: "Reply length" }, FigPair { value: "${fmt_commas(b.prior_calls)} → ${fmt_commas(b.recent_calls)}", label: "Calls" }, FigPair { value: "${b.matched_pct}%", label: "Same-size match" }])
+    "<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><p class=\"kpi-sub\">${html_escape(plain)}</p><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div><div class=\"bstat\"><b>${html_escape(tps_txt)}</b><span>typing speed</span></div><div class=\"bstat\"><b>${html_escape(wall_txt)}</b><span>call time</span></div><div class=\"bstat\"><b>${html_escape(cache_txt)}</b><span>cache</span></div></div>${view_details("See the raw before/after", "${b.prior_calls} → ${b.recent_calls} calls", det)}</div>"
 }
 
 fn view_behavior_summary(ins: AgyInsightsBundle) -> str {
@@ -347,12 +348,12 @@ fn view_behavior_summary(ins: AgyInsightsBundle) -> str {
     while i < ins.behavior_rows.len() {
         let b = ins.behavior_rows[i]
         let pill_t = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else if b.verdict == "Workload mix shift" { "blue" } else { "purple" }
-        let think_txt = if b.think_from_zero { "new" } else {
+        let think_txt = if b.verdict == "Limited match" { "—" } else if b.think_from_zero { "new" } else {
             let sign = if b.adj_think_neg { "−" } else { "+" }
             "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
         }
         let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
-        let ttft_txt = "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}"
+        let ttft_txt = if b.verdict == "Limited match" { "—" } else { "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}" }
         let work_txt = delta_pct_text(b.prompt_prior, b.prompt_recent)
         out.push("<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div></div></div>")
         i = i + 1

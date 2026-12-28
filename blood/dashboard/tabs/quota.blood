@@ -154,5 +154,5 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         tone: "green",
     }), "quota")
 
-    "${c_value}${c_share}${c_gem}${c_tp}${c_5h}${c_7d}${c_plan_patterns}${c_forecast}"
+    "${c_value}${view_plan_comparison(ins.discoveries)}${c_share}${c_gem}${c_tp}${c_5h}${c_7d}${c_plan_patterns}${c_forecast}"
 }
