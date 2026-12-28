@@ -581,9 +581,6 @@ fn dashboard_css() -> str {
     css.push(".h1{background:#ffd7bf;color:#6c2d14}.h2{background:#ffaa7c;color:#4a1b0a}.h3{background:#ff743d;color:#fff}.h4{background:#8759dc;color:#fff}")
     css.push("#theme-flip:checked~.page .h1{background:#4f352e;color:#ffd2b8}#theme-flip:checked~.page .h2{background:#7d4430;color:#ffe5d6}")
     css.push(".heat-leg{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-size:11px;font-weight:650;color:var(--soft);margin-bottom:8px}.hsq{width:13px;height:13px;border-radius:4px;display:inline-block}")
-    css.push(".cta-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}")
-    css.push(".cta-tile{display:flex;flex-direction:column;gap:4px;padding:15px 14px;border-radius:18px;background:var(--iris);color:var(--ink);text-decoration:none;min-height:76px;justify-content:center}")
-    css.push(".cta-tile.alt{background:var(--mint)}.cta-tile b{font-size:14.5px}.cta-tile small{font-size:12px;color:var(--soft);font-weight:600}")
     css.push("details{border-top:1px solid var(--edge);padding:8px 0 2px;margin-top:8px}summary{cursor:pointer;font-weight:700;font-size:13.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;list-style:none;color:var(--soft)}summary::-webkit-details-marker{display:none}")
     css.push(".det-body{padding-top:4px}.sub-row{padding:4px 0 2px 10px;border-left:2px solid var(--edge);margin-top:4px}")
     css.push("nav{display:flex;position:fixed;z-index:3;bottom:0;left:0;right:0;max-width:560px;margin:auto;background:var(--nav);border-top:1px solid var(--edge);padding:5px 8px calc(5px + env(safe-area-inset-bottom))}")
@@ -1173,15 +1170,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
         tone: if g.verdict == "Comfortable at your pace" { "green" } else { "amber" },
     }), "more")
 
-    // 5. Quick Actions (1-tap jump to Codex Dashboard + Full Report)
-    let c_links = tag_card(view_card(CardArgs {
-        title: "More & Switch",
-        contents: "<div class=\"cta-row\"><a class=\"cta-tile\" href=\"https://patelakash007.github.io/Codex-Usage/\" target=\"_blank\" rel=\"noopener noreferrer\"><b>Codex Dashboard ↗</b><small>Open your Codex stats</small></a><label class=\"cta-tile alt\" for=\"tab-all\"><b>Full Report (All)</b><small>Every visual on one scroll</small></label></div>",
-        badge: "shortcuts",
-        tone: "blue",
-    }), "more")
-
-    "${c_behav}${c_speed}${c_tools}${c_cap}${c_links}"
+    "${c_behav}${c_speed}${c_tools}${c_cap}"
 }
 
 // ---------------------------------------------------------------------------
@@ -1352,7 +1341,7 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
     assert html.contains("Your Model Mix")
     assert html.contains("Midnight Builder")
     assert html.contains("Did Any Model Change?")
-    assert html.contains("Codex Dashboard")
+    assert !html.contains("More &amp; Switch")
     assert html.contains("tab-overview")
     assert html.contains("theme-flip")
 }

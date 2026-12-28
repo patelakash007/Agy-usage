@@ -26,7 +26,7 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
    - **Pace** — Gemini weekly meter SVG pace gauge (matched hour-for-hour against last week), Claude & GPT pool pace, 5-hour session intensity, and monthly overview
    - **Models** — Pure-SVG **Speed vs. Cost** bubble map, Top 3 Model personality cards (cost/task, first-word wait, weekly headroom, expandable reasoning efforts), and an expandable list of every observed model variant
    - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), Last 7 Days pulse chart, and Mon–Sun aligned 28-day heatmap with color legend
-   - **Signals** — Workload-adjusted "Did Any Model Change?" verdict cards, IST on-peak vs. off-peak speed, proportional tool actions bar, Subscription Headroom gauges, Full Report (`All`), and a 1-tap link to the Codex dashboard
+   - **Signals** — Workload-adjusted "Did Any Model Change?" verdict cards, IST on-peak vs. off-peak speed, proportional tool actions bar, and Subscription Headroom gauges
 6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---
