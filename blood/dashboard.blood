@@ -636,10 +636,7 @@ fn dashboard_css() -> str {
     css.push("label,a{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}")
     css.push("header label{min-width:44px;display:grid;place-items:center;height:44px;font-size:13px;font-weight:700}")
     css.push(".theme svg{height:21px;width:21px}")
-    css.push(".all{border-radius:20px;background:#ffffff69;padding:0 12px}")
-    css.push("#theme-flip:checked~.page .all{background:#513c51;color:var(--ink)}")
-    css.push("#tab-all:checked~.page .all,#theme-flip:checked~#tab-all:checked~.page .all{background:var(--ink);color:var(--paper)}")
-    css.push("#theme-flip:focus-visible~.page .theme,#tab-all:focus-visible~.page .all,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
+    css.push("#theme-flip:focus-visible~.page .theme,input[name=tab]:focus-visible~.page nav{outline:2px solid var(--purple)}")
     css.push("#mix-week:focus-visible~.page .seg-bar [for=mix-week],#mix-life:focus-visible~.page .seg-bar [for=mix-life]{outline:2px solid var(--purple)}")
     css.push(".sky{display:none;height:292px;position:relative;isolation:isolate;color:#392034}")
     css.push(".sky>svg{position:absolute;inset:0;z-index:-1;width:100%;height:100%}")
@@ -653,9 +650,9 @@ fn dashboard_css() -> str {
     css.push("main{position:relative;padding:0 16px calc(104px + env(safe-area-inset-bottom))}")
     css.push(".card{border-radius:22px;padding:18px;background:var(--paper);margin-bottom:14px}")
     css.push(".card[data-tab],.heading{display:none}")
-    css.push("#tab-overview:checked~.page .sky,#tab-all:checked~.page .sky,#tab-all:checked~.page .card[data-tab]{display:block}")
-    css.push("#tab-overview:checked~.page .compact,#tab-all:checked~.page .compact{display:none}")
-    css.push("#tab-overview:checked~.page main,#tab-all:checked~.page main{margin-top:-42px}")
+    css.push("#tab-overview:checked~.page .sky{display:block}")
+    css.push("#tab-overview:checked~.page .compact{display:none}")
+    css.push("#tab-overview:checked~.page main{margin-top:-42px}")
     css.push(".heading{margin:0 2px 14px}")
     css.push(".row-between,.bar-head,.reading{display:flex;justify-content:space-between;align-items:center;gap:8px}")
     css.push(".row-between{margin-bottom:10px}.pill{border-radius:14px;padding:4px 10px;color:var(--plum);background:var(--iris);font-weight:700;font-size:12px;text-align:center;flex-shrink:0}")
@@ -719,7 +716,7 @@ struct ShellHeader {
 fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
     let css = dashboard_css()
     let amount_class = if hdr.tokens_headline.len() > 8 { "long" } else { "normal" }
-    let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18Q7 17 10 6Q12 1 14 6Q17 17 21 18M8 13Q12 10 16 13\" fill=\"none\" stroke-width=\"2.1\" stroke-linecap=\"round\"/></svg><h1>Agy</h1><span class=\"stamp\">${html_escape(hdr.stamp)}</span><label class=\"all\" for=\"tab-all\">All</label><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M12 3a9 9 0 0 0 0 18Z\"/></svg></label>"
+    let brand = "<svg class=\"logo\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 18Q7 17 10 6Q12 1 14 6Q17 17 21 18M8 13Q12 10 16 13\" fill=\"none\" stroke-width=\"2.1\" stroke-linecap=\"round\"/></svg><h1>Agy</h1><span class=\"stamp\">${html_escape(hdr.stamp)}</span><label class=\"theme\" for=\"theme-flip\" aria-label=\"Switch theme\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"2\"/><path fill=\"currentColor\" d=\"M12 3a9 9 0 0 0 0 18Z\"/></svg></label>"
     let art = "<svg aria-hidden=\"true\" preserveAspectRatio=\"none\" viewBox=\"0 0 390 296\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><linearGradient id=\"sk\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#ffedcf\"/><stop offset=\"100%\" stop-color=\"#ffa872\"/></linearGradient></defs><rect x=\"0\" y=\"0\" width=\"390\" height=\"296\" fill=\"url(#sk)\"/><circle cx=\"304\" cy=\"159\" r=\"53\" fill=\"#fff9be\"/><path d=\"M0 241Q64 205 114 213L213 178L238 190L283 166L310 182L390 146V296H0Z\" fill=\"#ed7961\"/><path d=\"M0 187Q64 197 135 228Q203 254 269 210Q325 175 390 198V296H0Z\" fill=\"#ab5080\"/><path d=\"M0 227Q53 198 125 231T270 227Q341 194 390 215V296H0Z\" fill=\"#673c73\"/><path d=\"M281 203Q160 232 229 232Q347 231 170 285H30Q66 256 209 247Q262 242 212 239Q144 232 281 203\" fill=\"#ffce8d\"/><path d=\"M7 228l7 -30l7 30Z\" fill=\"#673c73\"/><path d=\"M28 226l7 -42l7 42Z\" fill=\"#673c73\"/><path d=\"M350 214l7 -25l7 25Z\" fill=\"#673c73\"/><path d=\"M371 218l7 -43l7 43Z\" fill=\"#673c73\"/></svg>"
 
     let page = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Agy-usage · Daybreak Insights</title><style>${css}</style></head><body>"
@@ -729,7 +726,6 @@ fn dashboard_shell(body_html: str, hdr: ShellHeader) -> str {
     page.push("<input type=\"radio\" name=\"tab\" id=\"tab-compare\" aria-label=\"Models\">")
     page.push("<input type=\"radio\" name=\"tab\" id=\"tab-daily\" aria-label=\"Rhythm\">")
     page.push("<input type=\"radio\" name=\"tab\" id=\"tab-more\" aria-label=\"Signals\">")
-    page.push("<input type=\"radio\" name=\"tab\" id=\"tab-all\" aria-label=\"All\">")
     page.push("<input type=\"radio\" name=\"mix\" id=\"mix-week\" aria-label=\"This week models\">")
     page.push("<input type=\"radio\" name=\"mix\" id=\"mix-life\" aria-label=\"Lifetime models\" checked>")
     page.push("<div class=\"page\"><div class=\"compact\"><header>${brand}</header></div>")
@@ -1559,6 +1555,8 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
     assert !html.contains("More &amp; Switch")
     assert html.contains("tab-overview")
     assert html.contains("theme-flip")
+    assert !html.contains("tab-all")
+    assert !html.contains(">All<")
     assert html.contains("Lifetime Story")
     assert html.contains("Lifetime Token Breakdown")
     assert html.contains("Lifetime Rhythm")
