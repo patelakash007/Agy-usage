@@ -1,26 +1,43 @@
 namespace agy_usage
 
 // ---------------------------------------------------------------------------
-// Tab 6: Unlimited (practically-unlimited verdicts, 3-model picker, cache what-if)
+// Tab 6: Unlimited (criteria-based verdict, all-model picker, cache what-if)
 // ---------------------------------------------------------------------------
 
 struct WhatIfResult {
     new_cost_x10000: u64
     saved_x10000: u64
     new_est_tasks_wk: u64
-    new_pace_pct: u64
     verdict: str
 }
 
+fn unlimited_verdict(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
+    let calls_per_task_x10 = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
+    let fresh_call = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
+    let context_call = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
+    let ok = tasks_wk >= 250
+        && cache_x10 >= 900
+        && calls_per_task_x10 <= 50
+        && m.thinking_share_x10 <= 500
+        && fresh_call <= 50000
+        && context_call <= 200000
+        && m.tok_per_sec_x10 >= 1000
+        && m.ttft_p50_ms <= 6500
+        && m.wall_p50_ms <= 30000
+        && m.task_dur_p50_ms <= 60000
+        && cost_task_x10000 <= 5000
+    if ok { "Practically unlimited" } else { "Not yet" }
+}
+
 fn what_if_model(m: ModelStat, target_x10: u64, pool_cap: u64) -> WhatIfResult {
-    let cur_pace = if pool_cap > 0 { (m.recent_7d_cost_x10000 * 100 + pool_cap / 2) / pool_cap } else { 0 }
+    let cur_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
+    let cur_verdict = unlimited_verdict(m, m.mean_cost_task_x10000, cur_tasks, m.cache_hit_x10)
     if target_x10 <= m.cache_hit_x10 {
         return WhatIfResult {
             new_cost_x10000: m.cost_x10000,
             saved_x10000: 0,
-            new_est_tasks_wk: m.est_tasks_per_wk,
-            new_pace_pct: cur_pace,
-            verdict: m.capacity_label.clone(),
+            new_est_tasks_wk: cur_tasks,
+            verdict: cur_verdict,
         }
     }
     let total_in = m.fresh_in + m.cache_read
@@ -30,53 +47,15 @@ fn what_if_model(m: ModelStat, target_x10: u64, pool_cap: u64) -> WhatIfResult {
     let new_cost_x = micro_to_x10000(new_cost_micro)
     let saved_x = if m.cost_x10000 > new_cost_x { m.cost_x10000 - new_cost_x } else { 0 }
     let cost_ratio_x1000 = if m.cost_x10000 > 0 { (new_cost_x * 1000 + m.cost_x10000 / 2) / m.cost_x10000 } else { 1000 }
-    let new_median = (m.median_cost_task_x10000 * cost_ratio_x1000 + 500) / 1000
-    let new_est = if new_median > 0 && pool_cap > 0 { pool_cap / new_median } else { 0 }
-    let new_recent = (m.recent_7d_cost_x10000 * cost_ratio_x1000 + 500) / 1000
-    let new_pace = if pool_cap > 0 { (new_recent * 100 + pool_cap / 2) / pool_cap } else { 0 }
-    let verdict = capacity_verdict_model(new_est, new_recent, pool_cap, m.tasks)
+    let new_mean = (m.mean_cost_task_x10000 * cost_ratio_x1000 + 500) / 1000
+    let new_est = if new_mean > 0 && pool_cap > 0 { pool_cap / new_mean } else { 0 }
+    let verdict = unlimited_verdict(m, new_mean, new_est, target_x10)
     WhatIfResult {
         new_cost_x10000: new_cost_x,
         saved_x10000: saved_x,
         new_est_tasks_wk: new_est,
-        new_pace_pct: new_pace,
         verdict,
     }
-}
-
-fn view_unlimited_row(ins: AgyInsightsBundle, m: ModelStat) -> str {
-    let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-    let pace = if pool_cap > 0 { (m.recent_7d_cost_x10000 * 100 + pool_cap / 2) / pool_cap } else { 0 }
-    let pace_c = if pace > 100 { 100 } else { pace }
-    let fill = if m.capacity_label == "Practically unlimited" { "var(--lime)" } else if pace <= 55 { "var(--orange)" } else { "var(--red)" }
-    let threshold = pool_cap / 4
-    let needs = if m.capacity_label == "Practically unlimited" {
-        "Already there."
-    } else {
-        "Needs <= ${fmt_money_ui(threshold)}/wk (now ${fmt_money_ui(m.recent_7d_cost_x10000)}) and 250+ tasks/wk (now ${fmt_commas(m.est_tasks_per_wk)})."
-    }
-    let pill_t = if m.capacity_label == "Practically unlimited" { "green" } else if m.capacity_label == "Comfortable" { "blue" } else { "amber" }
-    "<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(m.name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(m.capacity_label)}</span></div><div class=\"meter\"><div class=\"meter-fill\" style=\"width:${pace_c}%;background:${fill}\"></div><div class=\"meter-mark\" style=\"left:25%\"></div></div><div class=\"behav-grid\"><div class=\"bstat\"><b>${pace}%</b><span>weekly pace</span></div><div class=\"bstat\"><b>${fmt_commas(m.est_tasks_per_wk)}</b><span>tasks/wk fit</span></div><div class=\"bstat\"><b>${fmt_money_ui(pool_cap)}</b><span>weekly cap</span></div></div><p class=\"kpi-sub\">${html_escape(needs)}</p></div>"
-}
-
-fn view_headroom(ins: AgyInsightsBundle) -> str {
-    let lim = if ins.all_variant_models.len() < 3 { ins.all_variant_models.len() } else { 3 }
-    let max_est: u64 = 1
-    let i: u64 = 0
-    while i < lim {
-        if ins.all_variant_models[i].est_tasks_per_wk > max_est { max_est = ins.all_variant_models[i].est_tasks_per_wk }
-        i = i + 1
-    }
-    let out = ""
-    i = 0
-    while i < lim {
-        let m = ins.all_variant_models[i]
-        let pct = (m.est_tasks_per_wk * 100 + max_est / 2) / max_est
-        let color = if m.capacity_label == "Practically unlimited" { "var(--lime)" } else { "var(--orange)" }
-        out.push(view_bar(short_model_name(m.name), "${fmt_commas(m.est_tasks_per_wk)} tasks/wk", pct, color))
-        i = i + 1
-    }
-    out
 }
 
 fn pick_cell(vals: [str], slot: str) -> str {
@@ -105,7 +84,95 @@ fn pick_row(label: str, a: [str], b: [str], c: [str]) -> str {
     "<tr><td>${html_escape(label)}</td>${pick_cell(a, "a")}${pick_cell(b, "b")}${pick_cell(c, "c")}</tr>"
 }
 
-fn view_pick_table(models: [ModelStat], total_calls: u64) -> str {
+fn pick_verdict_cell(vals: [str], colors: [str], slot: str) -> str {
+    let out = "<td>"
+    let i: u64 = 0
+    while i < vals.len() {
+        out.push("<span class=\"pick-val pick-${slot}-${i}\"><span class=\"pill pill-${colors[i]}\">${html_escape(vals[i])}</span></span>")
+        i = i + 1
+    }
+    out.push("</td>")
+    out
+}
+
+fn pick_verdict_row(label: str, vals: [str], colors: [str]) -> str {
+    "<tr><td>${html_escape(label)}</td>${pick_verdict_cell(vals, colors, "a")}${pick_verdict_cell(vals, colors, "b")}${pick_verdict_cell(vals, colors, "c")}</tr>"
+}
+
+fn view_criteria_table(models: [ModelStat], ins: AgyInsightsBundle) -> str {
+    let n = models.len()
+    if n == 0 { return view_note("No models yet.") }
+    let names = Vec.new<str>()
+    let verdicts = Vec.new<str>()
+    let vcolors = Vec.new<str>()
+    let tasks_wk = Vec.new<str>()
+    let cache = Vec.new<str>()
+    let calls_task = Vec.new<str>()
+    let think = Vec.new<str>()
+    let fresh_call = Vec.new<str>()
+    let context_call = Vec.new<str>()
+    let speed = Vec.new<str>()
+    let first = Vec.new<str>()
+    let time_call = Vec.new<str>()
+    let time_task = Vec.new<str>()
+    let cost_task = Vec.new<str>()
+    let think_call = Vec.new<str>()
+    let c1m = Vec.new<str>()
+    let tools_task = Vec.new<str>()
+    let tool_fail = Vec.new<str>()
+    let i: u64 = 0
+    while i < n {
+        let m = models[i]
+        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+        let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
+        let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
+        let calls_pt = if m.tasks > 0 { (m.calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
+        let fresh_c = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
+        let context_c = if m.calls > 0 { (m.fresh_in + m.cache_read) / m.calls } else { 0 }
+        names.push(short_model_name(m.name))
+        verdicts.push(verdict.clone())
+        vcolors.push(if verdict == "Practically unlimited" { "green" } else { "amber" })
+        tasks_wk.push("${if avg_tasks >= 250 { "✓" } else { "✗" }} ${fmt_commas(avg_tasks)}")
+        cache.push("${if m.cache_hit_x10 >= 900 { "✓" } else { "✗" }} ${fmt_pct_x10(m.cache_hit_x10)}")
+        calls_task.push("${if calls_pt <= 50 { "✓" } else { "✗" }} ${calls_pt / 10}.${calls_pt % 10}")
+        think.push("${if m.thinking_share_x10 <= 500 { "✓" } else { "✗" }} ${fmt_pct_x10(m.thinking_share_x10)}")
+        fresh_call.push("${if fresh_c <= 50000 { "✓" } else { "✗" }} ${fmt_compact_u64(fresh_c)}")
+        context_call.push("${if context_c <= 200000 { "✓" } else { "✗" }} ${fmt_compact_u64(context_c)}")
+        speed.push("${if m.tok_per_sec_x10 >= 1000 { "✓" } else { "✗" }} ${fmt_tps_x10(m.tok_per_sec_x10)}")
+        first.push("${if m.ttft_p50_ms <= 6500 { "✓" } else { "✗" }} ${fmt_ms_human(m.ttft_p50_ms)}")
+        time_call.push("${if m.wall_p50_ms <= 30000 { "✓" } else { "✗" }} ${fmt_ms_human(m.wall_p50_ms)}")
+        time_task.push("${if m.task_dur_p50_ms <= 60000 { "✓" } else { "✗" }} ${fmt_ms_long(m.task_dur_p50_ms)}")
+        cost_task.push("${if m.mean_cost_task_x10000 <= 5000 { "✓" } else { "✗" }} ${fmt_money_ui(m.mean_cost_task_x10000)}")
+        think_call.push(fmt_commas(m.avg_thinking_call))
+        c1m.push(fmt_money_ui(m.cost_per_1m_x10000))
+        tools_task.push("${m.tools_per_task_x10 / 10}.${m.tools_per_task_x10 % 10}")
+        tool_fail.push(fmt_pct_x10(m.tool_fail_x10))
+        i = i + 1
+    }
+    let head = "<tr><th>Criteria</th>${pick_head(names.view_of(), "a")}${pick_head(names.view_of(), "b")}${pick_head(names.view_of(), "c")}</tr>"
+    let body = ""
+    body.push(pick_verdict_row("Verdict", verdicts.view_of(), vcolors.view_of()))
+    body.push("<tr class=\"sec\"><td colspan=\"4\">Criteria</td></tr>")
+    body.push(pick_row("Tasks/wk ≥250", tasks_wk.view_of(), tasks_wk.view_of(), tasks_wk.view_of()))
+    body.push(pick_row("Cache ≥90%", cache.view_of(), cache.view_of(), cache.view_of()))
+    body.push(pick_row("Calls/task ≤5", calls_task.view_of(), calls_task.view_of(), calls_task.view_of()))
+    body.push(pick_row("Think ≤50%", think.view_of(), think.view_of(), think.view_of()))
+    body.push(pick_row("Fresh/call ≤50K", fresh_call.view_of(), fresh_call.view_of(), fresh_call.view_of()))
+    body.push(pick_row("Context ≤200K", context_call.view_of(), context_call.view_of(), context_call.view_of()))
+    body.push(pick_row("Speed ≥100", speed.view_of(), speed.view_of(), speed.view_of()))
+    body.push(pick_row("First word ≤6.5s", first.view_of(), first.view_of(), first.view_of()))
+    body.push(pick_row("Time/call ≤30s", time_call.view_of(), time_call.view_of(), time_call.view_of()))
+    body.push(pick_row("Time/task ≤60s", time_task.view_of(), time_task.view_of(), time_task.view_of()))
+    body.push(pick_row("Cost/task ≤$0.50", cost_task.view_of(), cost_task.view_of(), cost_task.view_of()))
+    body.push("<tr class=\"sec\"><td colspan=\"4\">Info</td></tr>")
+    body.push(pick_row("Think/call", think_call.view_of(), think_call.view_of(), think_call.view_of()))
+    body.push(pick_row("Cost/1M", c1m.view_of(), c1m.view_of(), c1m.view_of()))
+    body.push(pick_row("Tools/task", tools_task.view_of(), tools_task.view_of(), tools_task.view_of()))
+    body.push(pick_row("Tool fail %", tool_fail.view_of(), tool_fail.view_of(), tool_fail.view_of()))
+    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead>${head}</thead><tbody>${body}</tbody></table></div>"
+}
+
+fn view_pick_table(models: [ModelStat], total_calls: u64, ins: AgyInsightsBundle) -> str {
     let n = models.len()
     if n == 0 { return view_note("No models yet.") }
     let total = if total_calls > 0 { total_calls } else { 1 }
@@ -126,6 +193,7 @@ fn view_pick_table(models: [ModelStat], total_calls: u64) -> str {
     let slow = Vec.new<str>()
     let tps = Vec.new<str>()
     let reply = Vec.new<str>()
+    let time_task = Vec.new<str>()
     let tcalls = Vec.new<str>()
     let tfails = Vec.new<str>()
     let ttools = Vec.new<str>()
@@ -136,6 +204,8 @@ fn view_pick_table(models: [ModelStat], total_calls: u64) -> str {
     let i: u64 = 0
     while i < n {
         let m = models[i]
+        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+        let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
         names.push(short_model_name(m.name))
         calls.push(fmt_commas(m.calls))
         shares.push(fmt_pct_x10(pct_x10_ratio(m.calls, total)))
@@ -153,13 +223,14 @@ fn view_pick_table(models: [ModelStat], total_calls: u64) -> str {
         slow.push(fmt_ms_human(m.ttft_p95_ms))
         tps.push(fmt_tps_x10(m.tok_per_sec_x10))
         reply.push(fmt_ms_human(m.wall_p50_ms))
+        time_task.push(fmt_ms_long(m.task_dur_p50_ms))
         tcalls.push(fmt_commas(m.tool_calls))
         tfails.push(fmt_commas(m.tool_failures))
         ttools.push("${m.tools_per_task_x10 / 10}.${m.tools_per_task_x10 % 10}")
         tfailp.push(fmt_pct_x10(m.tool_fail_x10))
         r7.push(fmt_money_ui(m.recent_7d_cost_x10000))
-        twk.push(fmt_commas(m.est_tasks_per_wk))
-        verdict.push(m.capacity_label.clone())
+        twk.push(fmt_commas(avg_tasks))
+        verdict.push(unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10))
         i = i + 1
     }
     let head = "<tr><th>Stat</th>${pick_head(names.view_of(), "a")}${pick_head(names.view_of(), "b")}${pick_head(names.view_of(), "c")}</tr>"
@@ -183,6 +254,7 @@ fn view_pick_table(models: [ModelStat], total_calls: u64) -> str {
     body.push(pick_row("Slowest 20%", slow.view_of(), slow.view_of(), slow.view_of()))
     body.push(pick_row("Typing speed", tps.view_of(), tps.view_of(), tps.view_of()))
     body.push(pick_row("Total reply", reply.view_of(), reply.view_of(), reply.view_of()))
+    body.push(pick_row("Time / task", time_task.view_of(), time_task.view_of(), time_task.view_of()))
     body.push("<tr class=\"sec\"><td colspan=\"4\">Tools</td></tr>")
     body.push(pick_row("Tool calls", tcalls.view_of(), tcalls.view_of(), tcalls.view_of()))
     body.push(pick_row("Tool fails", tfails.view_of(), tfails.view_of(), tfails.view_of()))
@@ -203,10 +275,10 @@ fn view_what_if_table(ins: AgyInsightsBundle, target_x10: u64) -> str {
         let m = ins.all_variant_models[i]
         let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
         let r = what_if_model(m, target_x10, pool_cap)
-        rows.push("<tr><td>${html_escape(short_model_name(m.name))}</td><td class=\"val\">${fmt_pct_x10(m.cache_hit_x10)}</td><td class=\"val\">${fmt_money_ui(r.new_cost_x10000)}</td><td class=\"val\">${fmt_money_ui(r.saved_x10000)}</td><td class=\"val\">${fmt_commas(r.new_est_tasks_wk)}</td><td class=\"val\">${html_escape(r.verdict)}</td></tr>")
+        rows.push("<tr><td>${html_escape(short_model_name(m.name))}</td><td class=\"val\">${fmt_money_ui(r.new_cost_x10000)}</td><td class=\"val\">${fmt_money_ui(r.saved_x10000)}</td><td class=\"val\">${fmt_commas(r.new_est_tasks_wk)}</td><td class=\"val\">${html_escape(r.verdict)}</td></tr>")
         i = i + 1
     }
-    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead><tr><th>Model</th><th>Cache now</th><th>New cost</th><th>Savings</th><th>Tasks/wk</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>"
+    "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead><tr><th>Model</th><th>New cost</th><th>Savings</th><th>Tasks/wk</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>"
 }
 
 fn view_what_if_panel(ins: AgyInsightsBundle, target_x10: u64, label: str) -> str {
@@ -234,36 +306,21 @@ fn view_what_if_panel(ins: AgyInsightsBundle, target_x10: u64, label: str) -> st
 }
 
 fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
-    let lim = if ins.all_variant_models.len() < 3 { ins.all_variant_models.len() } else { 3 }
-    let pick_models = first_n_models(ins.all_variant_models.view_of(), 15)
+    let pick_models = ins.all_variant_models
     let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
 
-    // 1. Practically Unlimited
-    let unlim_rows = ""
-    let i: u64 = 0
-    while i < lim {
-        unlim_rows.push(view_unlimited_row(ins, ins.all_variant_models[i]))
-        i = i + 1
-    }
+    // 1. Practically Unlimited (criteria for the 3 selected models)
     let c_unlim = tag_card(view_card(CardArgs {
         title: "Practically Unlimited",
-        contents: "${view_note("A model is practically unlimited when its weekly pool can fit 250+ tasks at its typical task cost and you use 25% or less of the weekly cap.")}${unlim_rows}",
-        badge: "top 3",
+        contents: "${view_note("A model is practically unlimited when it passes all 11 criteria below. Pick any 3 models in Compare 3 Models.")}${view_criteria_table(pick_models.view_of(), ins)}",
+        badge: "criteria",
         tone: "green",
     }), "unlimited")
 
-    // 2. Headroom
-    let c_head = tag_card(view_card(CardArgs {
-        title: "Headroom",
-        contents: "${view_note("Tasks per week the weekly pool can fit at each model's typical task cost.")}${view_headroom(ins)}",
-        badge: "tasks/wk",
-        tone: "blue",
-    }), "unlimited")
-
-    // 3. Compare 3 Models
-    let picker = "<details id=\"pick-details\"><summary><span>Choose 3 models</span><span class=\"pill\">pick any 3</span></summary><div class=\"det-body\">"
+    // 2. Compare 3 Models (all variants picker + all-stats table)
+    let picker = "<details id=\"pick-details\"><summary><span>Choose 3 models</span><span class=\"pill\">all ${pick_models.len()}</span></summary><div class=\"det-body\">"
     picker.push("<div class=\"kpi-sub\">Model A</div><div class=\"pick-grid\">")
-    i = 0
+    let i: u64 = 0
     while i < pick_models.len() {
         picker.push("<label for=\"pick-a-${i}\" class=\"pick-label\">${html_escape(short_model_name(pick_models[i].name))}</label>")
         i = i + 1
@@ -283,12 +340,12 @@ fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
     picker.push("</div></div></details>")
     let c_pick = tag_card(view_card(CardArgs {
         title: "Compare 3 Models",
-        contents: "${picker}${view_pick_table(pick_models.view_of(), total_calls)}",
+        contents: "${picker}${view_pick_table(pick_models.view_of(), total_calls, ins)}",
         badge: "pick any 3",
         tone: "blue",
     }), "unlimited")
 
-    // 4. Cache What-If
+    // 3. Cache What-If (top 3 by calls)
     let targets = ["95", "96", "97", "98", "99"]
     let target_labels = "<div class=\"target-row\">"
     let panels = ""
@@ -308,5 +365,5 @@ fn render_unlimited_cards(ins: AgyInsightsBundle) -> str {
         tone: "amber",
     }), "unlimited")
 
-    "${c_unlim}${c_head}${c_pick}${c_whatif}"
+    "${c_unlim}${c_pick}${c_whatif}"
 }

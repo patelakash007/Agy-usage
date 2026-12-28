@@ -53,7 +53,7 @@ pub fn render_insights_dashboard(
         stamp: day_label(ins.coverage_day),
     }
 
-    let pick_lim = if ins.all_variant_models.len() < 15 { ins.all_variant_models.len() } else { 15 }
+    let pick_lim = ins.all_variant_models.len()
     let b_default = if pick_lim > 1 { 1 } else { 0 }
     let c_default = if pick_lim > 2 { 2 } else { 0 }
     let extra_inputs = ""
@@ -117,7 +117,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
             calls: 30, tasks: 15, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 300000, cache_saved_x10000: 300000, unpriced: 0,
             cache_hit_x10: 950, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
-            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000,
+            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000, task_dur_p50_ms: 20000,
             cost_per_1m_x10000: 3000, ttft_p50_ms: 1200, ttft_p95_ms: 2400, wall_p50_ms: 3600,
             tok_per_sec_x10: 650, tool_calls: 10, tool_failures: 1, tools_per_task_x10: 20, tool_fail_x10: 100,
             first_day: "2026-11-27", last_day: "2026-12-28", recent_7d_cost_x10000: 75000,
@@ -129,7 +129,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
             calls: 20, tasks: 10, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 200000, cache_saved_x10000: 200000, unpriced: 0,
             cache_hit_x10: 930, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
-            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000,
+            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000, task_dur_p50_ms: 20000,
             cost_per_1m_x10000: 3000, ttft_p50_ms: 1400, ttft_p95_ms: 2800, wall_p50_ms: 4200,
             tok_per_sec_x10: 600, tool_calls: 10, tool_failures: 1, tools_per_task_x10: 20, tool_fail_x10: 100,
             first_day: "2026-11-27", last_day: "2026-12-28", recent_7d_cost_x10000: 50000,
@@ -141,7 +141,7 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
             calls: 10, tasks: 5, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
             total_tokens: 10100000, cost_x10000: 100000, cache_saved_x10000: 100000, unpriced: 0,
             cache_hit_x10: 900, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
-            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000,
+            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000, task_dur_p50_ms: 20000,
             cost_per_1m_x10000: 3000, ttft_p50_ms: 1600, ttft_p95_ms: 3200, wall_p50_ms: 4800,
             tok_per_sec_x10: 550, tool_calls: 10, tool_failures: 1, tools_per_task_x10: 20, tool_fail_x10: 100,
             first_day: "2026-11-27", last_day: "2026-12-28", recent_7d_cost_x10000: 25000,
@@ -274,6 +274,10 @@ test "Pencil dashboard renders zero-JS lifetime-first cards with model variants"
     assert html.contains("Compare 3 Models")
     assert html.contains("Cache What-If")
     assert html.contains("Choose 3 models")
+    assert html.contains("Criteria")
+    assert html.contains("Not yet")
+    assert html.contains("Time / task")
+    assert html.contains("all 3")
     assert html.contains("pick-a-0")
     assert html.contains("target-95")
     assert html.contains("Gemini 4 Neon (High)")

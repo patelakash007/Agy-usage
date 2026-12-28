@@ -54,6 +54,8 @@ struct TaskCostRec {
     thinking: u64
     tool_calls: u64
     tool_failures: u64
+    first_ts: u64
+    last_ts: u64
 }
 
 fn capacity_verdict_model(est_tasks_wk: u64, recent_7d_usd: u64, pool_wk_cap: u64, tasks: u64) -> str {
@@ -135,11 +137,17 @@ fn build_model_stats(
                 thinking: 0,
                 tool_calls: task_tools.lookup(c.task_id) ?? 0,
                 tool_failures: task_tool_fails.lookup(c.task_id) ?? 0,
+                first_ts: c.ts_sec,
+                last_ts: c.ts_sec,
             }
             if rec.model_key != key { rec.mixed = true }
             rec.cost_micro = rec.cost_micro + c.cost_micro
             rec.tokens = rec.tokens + c.total
             rec.thinking = rec.thinking + c.thinking
+            if c.ts_sec > 0 {
+                if rec.first_ts == 0 || c.ts_sec < rec.first_ts { rec.first_ts = c.ts_sec }
+                if c.ts_sec > rec.last_ts { rec.last_ts = c.ts_sec }
+            }
             task_map.insert(c.task_id, rec)
         }
         i = i + 1
@@ -151,6 +159,7 @@ fn build_model_stats(
     let task_cost_sums = Map.new<str, u64>()
     let task_tok_sums = Map.new<str, u64>()
     let task_think_sums = Map.new<str, u64>()
+    let task_durs = Map.new<str, Vec<u64>>()
     let model_tools = Map.new<str, u64>()
     let model_tool_fails = Map.new<str, u64>()
     let mixed_tasks: u64 = 0
@@ -175,7 +184,11 @@ fn build_model_stats(
                 model_tool_fails.insert(mk.clone(), tf + tr.tool_failures)
                 let vec = task_costs.remove(mk) ?? Vec.new<u64>()
                 vec.push(micro_to_x10000(tr.cost_micro))
-                task_costs.insert(mk, vec)
+                task_costs.insert(mk.clone(), vec)
+                let dur = if tr.last_ts > tr.first_ts { (tr.last_ts - tr.first_ts) * 1000 } else { 0 }
+                let dvec = task_durs.remove(mk) ?? Vec.new<u64>()
+                dvec.push(dur)
+                task_durs.insert(mk, dvec)
             }
         }
     }
@@ -188,6 +201,7 @@ fn build_model_stats(
             let med_task_cost = median_u64(tc_vec)
             let mean_task_cost = if tasks > 0 { micro_to_x10000((task_cost_sums.lookup(mk) ?? 0) / tasks) } else { 0 }
             let avg_tok_task = if tasks > 0 { (task_tok_sums.lookup(mk) ?? 0) / tasks } else { 0 }
+            let durs = task_durs.lookup(mk) ?? Vec.new<u64>()
             let avg_th_task = if tasks > 0 { (task_think_sums.lookup(mk) ?? 0) / tasks } else { 0 }
             let m_tools = model_tools.lookup(mk) ?? 0
             let m_tfails = model_tool_fails.lookup(mk) ?? 0
@@ -228,6 +242,7 @@ fn build_model_stats(
                 median_cost_task_x10000: med_task_cost,
                 mean_cost_task_x10000: mean_task_cost,
                 avg_tokens_task: avg_tok_task,
+                task_dur_p50_ms: median_u64(durs),
                 cost_per_1m_x10000: cost_1m,
                 ttft_p50_ms: median_u64(a.ttfts.clone()),
                 ttft_p95_ms: percentile_u64(a.ttfts.clone(), 95),

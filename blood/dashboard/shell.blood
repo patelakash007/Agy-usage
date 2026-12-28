@@ -77,7 +77,7 @@ fn dashboard_css(pick_count: u64) -> str {
     css.push(".cmp-wrap{overflow-x:auto;margin:8px 0}")
     css.push(".cmp{width:100%;border-collapse:collapse;font-size:10.5px;min-width:320px}")
     css.push(".cmp th,.cmp td{border:1.5px solid var(--line);padding:5px 4px;text-align:right;vertical-align:top}")
-    css.push(".cmp th:first-child,.cmp td:first-child{text-align:left;font-weight:800}")
+    css.push(".cmp th:first-child,.cmp td:first-child{text-align:left;font-weight:800;white-space:nowrap}")
     css.push(".cmp thead th{background:var(--yellow);color:var(--on-bright);font-weight:900;text-transform:uppercase;font-size:9.5px;letter-spacing:.2px}")
     css.push(".cmp .sec td{background:var(--soft);font-weight:900;text-transform:uppercase;font-size:9.5px;letter-spacing:.3px;text-align:left}")
     css.push(".cmp .val{font-family:ui-monospace,'Courier New',monospace;font-weight:800}")

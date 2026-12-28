@@ -27,7 +27,7 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
    - **Models** — Top 3 Models head-to-head with all stats, Speed vs. Cost map (numbered bubbles + legend), Top 5 Variants, Model Timeline, and Model Behavior Watch (reasoning, workload, first word, typing speed, task time, cache)
    - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), habits, Mon–Sun aligned 28-day heatmap, weekday vs weekend, prompt sizes, response speed (IST), reliability, and weekly trends
    - **Signals** — Anomalies (top 5), tool actions (top 5), plan fit & headroom, and data coverage
-   - **Unlimited** — Practically Unlimited verdicts for the top 3 models (weekly pace vs the 25% line, tasks/week fit, what would make each one unlimited), Headroom bars, a zero-JS 3-model picker with an all-stats comparison table, and a Cache What-If selector (95–99%) showing new cost, savings, tasks/week fit, and verdict for the top 3 models
+   - **Unlimited** — Practically Unlimited verdicts based on 11 average criteria (tasks/week, cache hit, calls/task, thinking share, fresh input/call, context/call, speed, first word, time/call, time/task, cost/task), a zero-JS 3-model picker with all observed variants and an all-stats comparison table, and a Cache What-If selector (95–99%) showing new cost, savings, tasks/week fit, and verdict for the top 3 models
 6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---

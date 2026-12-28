@@ -31,6 +31,7 @@ pub struct ModelStat {
     pub median_cost_task_x10000: u64
     pub mean_cost_task_x10000: u64
     pub avg_tokens_task: u64
+    pub task_dur_p50_ms: u64
     pub cost_per_1m_x10000: u64
     pub ttft_p50_ms: u64
     pub ttft_p95_ms: u64

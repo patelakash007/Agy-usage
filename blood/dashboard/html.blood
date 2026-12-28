@@ -338,7 +338,7 @@ fn cmp_row(label: str, vals: [str]) -> str {
     out
 }
 
-fn view_compare_table(models: [ModelStat], total_calls: u64) -> str {
+fn view_compare_table(models: [ModelStat], total_calls: u64, ins: AgyInsightsBundle) -> str {
     if models.len() < 3 {
         return view_note("Need at least 3 model variants for a head-to-head comparison.")
     }
@@ -346,6 +346,15 @@ fn view_compare_table(models: [ModelStat], total_calls: u64) -> str {
     let m0 = models[0]
     let m1 = models[1]
     let m2 = models[2]
+    let pc0 = if m0.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+    let pc1 = if m1.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+    let pc2 = if m2.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
+    let at0 = if m0.mean_cost_task_x10000 > 0 && pc0 > 0 { pc0 / m0.mean_cost_task_x10000 } else { 0 }
+    let at1 = if m1.mean_cost_task_x10000 > 0 && pc1 > 0 { pc1 / m1.mean_cost_task_x10000 } else { 0 }
+    let at2 = if m2.mean_cost_task_x10000 > 0 && pc2 > 0 { pc2 / m2.mean_cost_task_x10000 } else { 0 }
+    let v0 = unlimited_verdict(m0, m0.mean_cost_task_x10000, at0, m0.cache_hit_x10)
+    let v1 = unlimited_verdict(m1, m1.mean_cost_task_x10000, at1, m1.cache_hit_x10)
+    let v2 = unlimited_verdict(m2, m2.mean_cost_task_x10000, at2, m2.cache_hit_x10)
     let head = "<tr><th>Stat</th><th>${html_escape(short_model_name(m0.name))}</th><th>${html_escape(short_model_name(m1.name))}</th><th>${html_escape(short_model_name(m2.name))}</th></tr>"
     let body = ""
     body.push("<tr class=\"sec\"><td colspan=\"4\">Usage</td></tr>")
@@ -367,6 +376,7 @@ fn view_compare_table(models: [ModelStat], total_calls: u64) -> str {
     body.push(cmp_row("Slowest 20%", [fmt_ms_human(m0.ttft_p95_ms), fmt_ms_human(m1.ttft_p95_ms), fmt_ms_human(m2.ttft_p95_ms)]))
     body.push(cmp_row("Typing speed", [fmt_tps_x10(m0.tok_per_sec_x10), fmt_tps_x10(m1.tok_per_sec_x10), fmt_tps_x10(m2.tok_per_sec_x10)]))
     body.push(cmp_row("Total reply", [fmt_ms_human(m0.wall_p50_ms), fmt_ms_human(m1.wall_p50_ms), fmt_ms_human(m2.wall_p50_ms)]))
+    body.push(cmp_row("Time / task", [fmt_ms_long(m0.task_dur_p50_ms), fmt_ms_long(m1.task_dur_p50_ms), fmt_ms_long(m2.task_dur_p50_ms)]))
     body.push("<tr class=\"sec\"><td colspan=\"4\">Tools</td></tr>")
     body.push(cmp_row("Tool calls", [fmt_commas(m0.tool_calls), fmt_commas(m1.tool_calls), fmt_commas(m2.tool_calls)]))
     body.push(cmp_row("Tool fails", [fmt_commas(m0.tool_failures), fmt_commas(m1.tool_failures), fmt_commas(m2.tool_failures)]))
@@ -375,7 +385,7 @@ fn view_compare_table(models: [ModelStat], total_calls: u64) -> str {
     body.push("<tr class=\"sec\"><td colspan=\"4\">Capacity</td></tr>")
     body.push(cmp_row("Recent 7d", [fmt_money_ui(m0.recent_7d_cost_x10000), fmt_money_ui(m1.recent_7d_cost_x10000), fmt_money_ui(m2.recent_7d_cost_x10000)]))
     body.push(cmp_row("Tasks / wk fit", [fmt_commas(m0.est_tasks_per_wk), fmt_commas(m1.est_tasks_per_wk), fmt_commas(m2.est_tasks_per_wk)]))
-    body.push(cmp_row("Verdict", [m0.capacity_label.clone(), m1.capacity_label.clone(), m2.capacity_label.clone()]))
+    body.push(cmp_row("Verdict", [v0, v1, v2]))
     "<div class=\"cmp-wrap\"><table class=\"cmp\"><thead>${head}</thead><tbody>${body}</tbody></table></div>"
 }
 
@@ -529,17 +539,6 @@ fn view_model_timeline(ins: AgyInsightsBundle) -> str {
         let width = (span * 100 + total_safe / 2) / total_safe
         let w = if width < 3 { 3 } else if width > 100 { 100 } else { width }
         out.push("<div class=\"timeline-row\"><span class=\"timeline-name\">${html_escape(short_model_name(m.name))}</span><span class=\"timeline-track\"><i style=\"left:${left}%;width:${w}%;background:${colors[i % colors.len()]}\"></i></span><span class=\"timeline-dates\">${html_escape(day_label(m.first_day))} – ${html_escape(day_label(m.last_day))}</span></div>")
-        i = i + 1
-    }
-    out
-}
-
-fn first_n_models(models: [ModelStat], n: u64) -> Vec<ModelStat> {
-    let out = Vec.new<ModelStat>()
-    let lim = if models.len() < n { models.len() } else { n }
-    let i: u64 = 0
-    while i < lim {
-        out.push(models[i].clone())
         i = i + 1
     }
     out

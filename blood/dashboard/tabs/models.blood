@@ -18,7 +18,7 @@ fn render_models_cards(ins: AgyInsightsBundle) -> str {
     // 1. Top 3 Head to Head
     let c_top = tag_card(view_card(CardArgs {
         title: "Top 3 Models — Head to Head",
-        contents: "${view_note("Ranked by calls.")}${view_compare_table(ins.all_variant_models.view_of(), total_calls)}",
+        contents: "${view_note("Ranked by calls.")}${view_compare_table(ins.all_variant_models.view_of(), total_calls, ins)}",
         badge: "all stats",
         tone: "blue",
     }), "models")
