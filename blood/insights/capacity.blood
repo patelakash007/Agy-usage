@@ -53,5 +53,10 @@ fn build_pool_capacity(crows: [CapRow], hrows: [HistoryRow], pool: str, weekly_d
         demand_pct,
         exhaustions,
         verdict,
+        live_5h_x10000: 0,
+        live_5h_pct: 0,
+        month_mtd_x10000: 0,
+        month_cap_x10000: 0,
+        month_pct: 0,
     }
 }

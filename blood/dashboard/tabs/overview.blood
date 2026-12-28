@@ -5,10 +5,11 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     let week_cur = if ins.meter_this_week.calls > 0 { ins.meter_this_week }
         else if ins.recent_7d.calls > 0 { ins.recent_7d }
         else { empty_period_slice("This week") }
-
-    // 1. Lifetime Story
     let first_day = if ins.anchor_weeks.len() > 0 { ins.anchor_weeks[0].start_day } else { "" }
     let since = if first_day.len() == 10 { day_label(first_day) } else { "Day 1" }
+    let total_calls = if life.calls > 0 { life.calls } else { 1 }
+
+    // 1. Lifetime Story
     let life_headline = if life.calls == 0 { "No usage yet" } else { "Your all-time AI story" }
     let life_body = if life.calls == 0 {
         "Run agy-publish after a few chats to build your lifetime story."
@@ -17,20 +18,20 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     }
     let c_story = tag_card(view_card(CardArgs {
         title: "Lifetime Story",
-        contents: "<div class=\"story-h\">${html_escape(life_headline)}</div>${view_lead(life_body)}${view_figures3(FigPair { value: fmt_compact_u64(life.total_tokens), label: "Tokens" }, FigPair { value: fmt_money_ui(life.cost_x10000), label: "Estimated value" }, FigPair { value: fmt_commas(life.tasks), label: "Tasks" })}",
+        contents: "<div class=\"story-h\">${html_escape(life_headline)}</div>${view_lead(life_body)}${view_figures3(FigPair { value: fmt_compact_u64(life.total_tokens), label: "Tokens" }, FigPair { value: fmt_money_ui(life.cost_x10000), label: "API value" }, FigPair { value: fmt_commas(life.tasks), label: "Tasks" })}",
         badge: "since ${since}",
         tone: "blue",
     }), "overview")
 
     // 2. Lifetime Token Breakdown
     let tok_segs = [
-        StackSeg { label: "Reused from cache", value: fmt_compact_u64(life.cache_read), pct_x10: pct_x10_ratio(life.cache_read, life.total_tokens), color: "#8759dc" },
-        StackSeg { label: "Fresh input", value: fmt_compact_u64(life.fresh_in), pct_x10: pct_x10_ratio(life.fresh_in, life.total_tokens), color: "#ff743d" },
-        StackSeg { label: "AI replies", value: fmt_compact_u64(life.out), pct_x10: pct_x10_ratio(life.out, life.total_tokens), color: "#0d9488" },
+        StackSeg { label: "Reused from cache", value: fmt_compact_u64(life.cache_read), pct_x10: pct_x10_ratio(life.cache_read, life.total_tokens), color: "var(--purple)" },
+        StackSeg { label: "Fresh input", value: fmt_compact_u64(life.fresh_in), pct_x10: pct_x10_ratio(life.fresh_in, life.total_tokens), color: "var(--orange)" },
+        StackSeg { label: "AI replies", value: fmt_compact_u64(life.out), pct_x10: pct_x10_ratio(life.out, life.total_tokens), color: "var(--cyan)" },
     ]
     let out_segs = [
-        StackSeg { label: "Visible reply", value: fmt_compact_u64(life.visible), pct_x10: pct_x10_ratio(life.visible, life.out), color: "#0d9488" },
-        StackSeg { label: "Hidden thinking", value: fmt_compact_u64(life.thinking), pct_x10: pct_x10_ratio(life.thinking, life.out), color: "#d97706" },
+        StackSeg { label: "Visible reply", value: fmt_compact_u64(life.visible), pct_x10: pct_x10_ratio(life.visible, life.out), color: "var(--cyan)" },
+        StackSeg { label: "Hidden thinking", value: fmt_compact_u64(life.thinking), pct_x10: pct_x10_ratio(life.thinking, life.out), color: "var(--yellow)" },
     ]
     let c_tokens = tag_card(view_card(CardArgs {
         title: "Lifetime Token Breakdown",
@@ -39,66 +40,31 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "green",
     }), "overview")
 
-    // 3. Task Insights
-    let ti = ins.task_insights
-    let task_det = "${view_line("Longest task", "${fmt_ms_human(ti.duration_max_ms)} on ${day_label(ti.duration_max_day)}")}${view_line("Most tool-heavy task", "${ti.most_tools} tools on ${day_label(ti.most_tools_day)}")}${view_line("Median calls / tokens / tools per task", "${fmt_commas(ti.calls_p50)} / ${fmt_compact_u64(ti.tokens_p50)} / ${fmt_commas(ti.tools_p50)}")}${view_line("Median task duration", fmt_ms_human(ti.duration_p50_ms))}${view_line("90th percentile task cost", fmt_money_ui(ti.cost_p90_x10000))}${view_line("95th percentile task cost", fmt_money_ui(ti.cost_p95_x10000))}"
-    let c_tasks = tag_card(view_card(CardArgs {
-        title: "Task Insights",
-        contents: "${view_figures3(FigPair { value: fmt_money_ui(ti.cost_p50_x10000), label: "Typical task" }, FigPair { value: fmt_money_ui(ti.cost_max_x10000), label: "Most expensive" }, FigPair { value: fmt_commas(ti.tasks), label: "Tasks" })}${view_line("Tasks per active day", "${ti.tasks_per_active_day_x10 / 10}.${ti.tasks_per_active_day_x10 % 10}")}${view_line("Top task", "${fmt_money_ui(ti.cost_max_x10000)} on ${day_label(ti.cost_max_day)} · ${fmt_compact_u64(ti.cost_max_tokens)} tokens · ${ti.cost_max_tools} tools")}${view_line("Mixed-model tasks", fmt_pct_x10(ti.mixed_pct_x10))}${view_line("Failed tasks", "${fmt_commas(ti.failed_tasks)} (${fmt_pct_x10(ti.failed_pct_x10)})")}${view_details("See task size & timing", "${fmt_commas(ti.tasks)} tasks", task_det)}",
-        badge: "all time",
+    // 3. Top 3 Models (compact; full head-to-head lives in Models)
+    let c_top3 = tag_card(view_card(CardArgs {
+        title: "Top 3 Models",
+        contents: "${view_top3_compact(ins.all_variant_models.view_of(), total_calls)}<p class=\"kpi-sub\"><label for=\"tab-models\" class=\"link\">Full head-to-head with all stats in Models →</label></p>",
+        badge: "by calls",
         tone: "blue",
     }), "overview")
 
-    // 3. Lifetime Model Mix (default Lifetime; This week is still available)
-    let m_colors = ["#ff743d", "#8759dc", "#0d9488", "#94a3b8"]
-    let wk_segs = Vec.new<StackSeg>()
-    let wk_total = week_cur.calls
-    let wk_shown: u64 = 0
-    let wlim = if ins.week_top_models.len() < 3 { ins.week_top_models.len() } else { 3 }
-    let wi2: u64 = 0
-    while wi2 < wlim {
-        let wm = ins.week_top_models[wi2]
-        wk_shown = wk_shown + wm.calls
-        wk_segs.push(StackSeg {
-            label: short_model_name(wm.name),
-            value: "${fmt_commas(wm.calls)} calls",
-            pct_x10: pct_x10_ratio(wm.calls, wk_total),
-            color: m_colors[wi2].clone(),
-        })
-        wi2 = wi2 + 1
-    }
-    if wk_total > wk_shown {
-        let rem = wk_total - wk_shown
-        wk_segs.push(StackSeg { label: "Other models", value: "${fmt_commas(rem)} calls", pct_x10: pct_x10_ratio(rem, wk_total), color: "#94a3b8" })
-    }
-    let lf_segs = Vec.new<StackSeg>()
-    let lf_total = if life.calls > 0 { life.calls } else { d.calls_sum }
-    let lf_shown: u64 = 0
-    let llim = if ins.top_base_models.len() < 3 { ins.top_base_models.len() } else { 3 }
-    let li2: u64 = 0
-    while li2 < llim {
-        let lm = ins.top_base_models[li2]
-        lf_shown = lf_shown + lm.calls
-        lf_segs.push(StackSeg {
-            label: short_model_name(lm.name),
-            value: "${fmt_commas(lm.calls)} calls",
-            pct_x10: pct_x10_ratio(lm.calls, lf_total),
-            color: m_colors[li2].clone(),
-        })
-        li2 = li2 + 1
-    }
-    if lf_total > lf_shown {
-        let rem = lf_total - lf_shown
-        lf_segs.push(StackSeg { label: "Other models", value: "${fmt_commas(rem)} calls", pct_x10: pct_x10_ratio(rem, lf_total), color: "#94a3b8" })
-    }
-    let donut_body = "<div class=\"seg-bar\"><label for=\"mix-week\">This week</label><label for=\"mix-life\">Lifetime</label></div>"
-    donut_body.push("<div class=\"mix-panel mix-week\">${if wk_segs.len() > 0 { svg_donut_mix(wk_segs.view_of(), fmt_commas(wk_total), "week calls") } else { view_note("No calls recorded this week yet.") }}</div>")
-    donut_body.push("<div class=\"mix-panel mix-life\">${if lf_segs.len() > 0 { svg_donut_mix(lf_segs.view_of(), fmt_commas(lf_total), "all calls") } else { view_note("No model data yet.") }}</div>")
-    donut_body.push("<p class=\"kpi-sub\"><label for=\"tab-compare\" style=\"color:var(--plum);font-weight:700\">Tap to compare speed &amp; cost across models →</label></p>")
-    let mix_hdr = "<span class=\"pill pill-blue mix-badge mix-b-week\">${ins.week_top_models.len()} ${plural_word(ins.week_top_models.len(), "model", "models")}</span><span class=\"pill pill-blue mix-badge mix-b-life\">${ins.top_base_models.len()} ${plural_word(ins.top_base_models.len(), "model", "models")}</span>"
-    let c_mix = "<div class=\"card insight\" data-tab=\"overview\"><div class=\"row-between\"><h3>Your Model Mix</h3>${mix_hdr}</div>${donut_body}</div>"
+    // 4. Quota Value (compact; full breakdown lives in Quota)
+    let c_quota = tag_card(view_card(CardArgs {
+        title: "Quota Value",
+        contents: "${view_lead("What your plan's allowance is worth at list prices, and how much you've used.")}${view_quota_summary(ins)}<p class=\"kpi-sub\"><label for=\"tab-quota\" class=\"link\">Full quota breakdown in Quota →</label></p>",
+        badge: "5h · weekly · monthly",
+        tone: "amber",
+    }), "overview")
 
-    // 4. Lifetime Cache (all-time lead)
+    // 5. Behavior Watch (compact; full before/after lives in Models)
+    let c_behav = tag_card(view_card(CardArgs {
+        title: "Behavior Watch",
+        contents: "${view_behavior_summary(ins)}<p class=\"kpi-sub\"><label for=\"tab-models\" class=\"link\">Full before/after in Models →</label></p>",
+        badge: "what changed",
+        tone: "pink",
+    }), "overview")
+
+    // 6. Cache Superpower
     let l_uncached = if life.uncached_x10000 > 0 { life.uncached_x10000 } else { d.cost_x10000 + d.cache_saved_x10000 }
     let l_actual = if life.cost_x10000 > 0 { life.cost_x10000 } else { d.cost_x10000 }
     let l_saved = if l_uncached > l_actual { l_uncached - l_actual } else { 0 }
@@ -106,12 +72,12 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     let in_tot = life.fresh_in + life.cache_read
     let io_ratio = if life.out > 0 { (in_tot + life.out / 2) / life.out } else { 0 }
     let mcache_bars = ""
-    let mc_lim = if ins.top_base_models.len() < 4 { ins.top_base_models.len() } else { 4 }
+    let mc_lim = if ins.all_variant_models.len() < 4 { ins.all_variant_models.len() } else { 4 }
     let mi: u64 = 0
     while mi < mc_lim {
-        let m = ins.top_base_models[mi]
+        let m = ins.all_variant_models[mi]
         let pct = (m.cache_hit_x10 + 5) / 10
-        mcache_bars.push(view_bar(short_model_name(m.name), "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_money_ui(m.cache_saved_x10000)} saved", pct, "#0d9488"))
+        mcache_bars.push(view_bar(short_model_name(m.name), "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_money_ui(m.cache_saved_x10000)} saved", pct, "var(--cyan)"))
         mi = mi + 1
     }
     let cache_det = "${view_line("Lifetime cache hit rate", fmt_pct_x10(life.cache_hit_x10))}${view_line("Read vs. written ratio", "${io_ratio}× more read than written")}${view_line("Prompt sizes (<50k / 50–100k / 100–200k / 200k+)", "${fmt_commas(ins.prompt_under_50k)} / ${fmt_commas(ins.prompt_50k_100k)} / ${fmt_commas(ins.prompt_100k_200k)} / ${fmt_commas(ins.prompt_over_200k)}")}${mcache_bars}"
@@ -122,7 +88,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "green",
     }), "overview")
 
-    // 5. Lifetime Weekly Journey
+    // 7. Weekly Journey
     let wk_rows = ""
     let wi: u64 = 0
     while wi < ins.anchor_weeks.len() {
@@ -139,137 +105,32 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         "Weekly history builds automatically as you use Antigravity."
     }
     let c_journey = tag_card(view_card(CardArgs {
-        title: "Weekly Journey (Lifetime)",
+        title: "Weekly Journey",
         contents: "${view_lead(wk_note)}${svg_weekly_journey(ins.anchor_weeks.view_of(), ins.anchor_avg_usd_x10000)}${view_details("See week-by-week numbers", "${ins.anchor_weeks.len()} weeks", wk_rows)}",
         badge: "since ${first_start}",
         tone: "amber",
     }), "overview")
 
-    // 6. Weekly Trends
-    let trend_html = "<div class=\"trend-grid\"><span class=\"trend-head\">Week</span><span class=\"trend-head\">Cache</span><span class=\"trend-head\">First word</span><span class=\"trend-head\">Speed</span><span class=\"trend-head\">Fail</span>"
-    let t_start = if ins.week_trends.len() > 8 { ins.week_trends.len() - 8 } else { 0 }
-    let t_i = t_start
-    while t_i < ins.week_trends.len() {
-        let w = ins.week_trends[t_i]
-        trend_html.push("<span class=\"trend-week\">W${w.index}</span><span class=\"trend-cell\">${fmt_pct_x10(w.cache_hit_x10)}</span><span class=\"trend-cell\">${fmt_ms_human(w.ttft_p50_ms)}</span><span class=\"trend-cell\">${w.tps_p50_x10 / 10}.${w.tps_p50_x10 % 10}</span><span class=\"trend-cell\">${fmt_pct_x10(w.failure_x10)}</span>")
-        t_i = t_i + 1
-    }
-    trend_html.push("</div>")
-    let c_trends = tag_card(view_card(CardArgs {
-        title: "Weekly Trends",
-        contents: if ins.week_trends.len() > 0 {
-            "${view_lead("Cache hit, first-word wait, typing speed, and failure rate by week.")}${trend_html}"
-        } else {
-            view_note("No weekly trends yet.")
-        },
-        badge: "last 8 weeks",
-        tone: "amber",
-    }), "overview")
-
-    // 6. Monthly Trend
+    // 8. Monthly Trend
+    let mo_peak = if ins.month_mtd.cost_x10000 > ins.prev_month.cost_x10000 { ins.month_mtd.cost_x10000 } else { ins.prev_month.cost_x10000 }
+    let mo_peak_safe = if mo_peak > 0 { mo_peak } else { 1 }
     let c_mo = tag_card(view_card(CardArgs {
         title: "Monthly Trend",
-        contents: "${view_figures3(FigPair { value: fmt_money_ui(ins.month_mtd.cost_x10000), label: "This month" }, FigPair { value: fmt_money_ui(ins.prev_month.cost_x10000), label: "Last month" }, FigPair { value: fmt_money_ui(ins.busiest_day_usd_x10000), label: "All-time peak (${day_label(ins.busiest_day)})" })}",
+        contents: "${view_figures3(FigPair { value: fmt_money_ui(ins.month_mtd.cost_x10000), label: "This month" }, FigPair { value: fmt_money_ui(ins.prev_month.cost_x10000), label: "Last month" }, FigPair { value: fmt_money_ui(ins.busiest_day_usd_x10000), label: "Peak day" })}${view_bar("This month", fmt_money_ui(ins.month_mtd.cost_x10000), (ins.month_mtd.cost_x10000 * 100 + mo_peak_safe / 2) / mo_peak_safe, "var(--yellow)")}${view_bar("Last month", fmt_money_ui(ins.prev_month.cost_x10000), (ins.prev_month.cost_x10000 * 100 + mo_peak_safe / 2) / mo_peak_safe, "var(--cyan)")}${view_note("All-time peak day: ${day_label(ins.busiest_day)} · ${fmt_money_ui(ins.busiest_day_usd_x10000)}.")}",
         badge: "monthly",
         tone: "green",
     }), "overview")
 
-    // 7. Lifetime Rhythm
-    let c_rhythm = tag_card(view_card(CardArgs {
-        title: "Lifetime Rhythm",
-        contents: "${view_lead(ins.rhythm_note)}${svg_rhythm_24h(ins.hour_12_calls.view_of())}${view_figures3(FigPair { value: "${ins.active_days}", label: "Active days" }, FigPair { value: "${ins.longest_streak}d", label: "Best streak" }, FigPair { value: day_label(ins.busiest_day), label: "Busiest day" })}",
-        badge: ins.rhythm_title.clone(),
-        tone: "blue",
-    }), "overview")
-
-    // 8. Lifetime Speed
-    let c_speed = tag_card(view_card(CardArgs {
-        title: "Lifetime Speed",
-        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${view_note("Median across all timed calls.")}",
-        badge: "all time",
-        tone: "blue",
-    }), "overview")
-
-    // 9. Lifetime Tools
+    // 9. Lifetime Speed & Tools
     let smooth_x10 = tool_smooth_x10(ins)
-    let t_segs = tool_stack_segments(ins)
-    let c_tools = tag_card(view_card(CardArgs {
-        title: "Lifetime Tools",
-        contents: if t_segs.len() > 0 {
-            "${view_lead("${fmt_commas(ins.total_tools)} tool actions completed — ${fmt_pct_x10(smooth_x10)} ran smoothly.")}${view_stack(t_segs.view_of())}"
-        } else {
-            view_note("No tool actions recorded yet.")
-        },
-        badge: if ins.total_tools > 0 { "${fmt_pct_x10(smooth_x10)} smooth" } else { "no tools" },
-        tone: "green",
-    }), "overview")
-
-    // 10. Plan Fit
-    let g = ins.gemini_cap
-    let tp = ins.tp_cap
-    let g_pct = if g.demand_pct > 100 { 100 } else { g.demand_pct }
-    let tp_pct = if tp.demand_pct > 100 { 100 } else { tp.demand_pct }
-    let cap_verdict = worse_capacity_verdict(g.verdict, tp.verdict)
-    let c_cap = tag_card(view_card(CardArgs {
-        title: "Plan Fit",
-        contents: "${view_bar("Gemini pool (7d)", "${fmt_money_ui(g.weekly_demand_x10000)} of ~${fmt_money_ui(g.cap_wk_p50_x10000)} (${g.demand_pct}%)", g_pct, if g_pct >= 75 { "#ff743d" } else { "#0d9488" })}${view_bar("Claude & GPT (7d)", "${fmt_money_ui(tp.weekly_demand_x10000)} of ~${fmt_money_ui(tp.cap_wk_p50_x10000)} (${tp.demand_pct}%)", tp_pct, "#8759dc")}${view_note("7-day demand vs weekly cap. Current remaining quota is intentionally omitted.")}",
-        badge: cap_verdict.clone(),
-        tone: if cap_verdict == "Comfortable at your pace" { "green" } else { "amber" },
-    }), "overview")
-
-    // 11. Efficiency
-    let cost_per_active_day = if ins.active_days > 0 { ins.lifetime.cost_x10000 / ins.active_days } else { 0 }
-    let cost_per_task = if ins.lifetime.tasks > 0 { ins.lifetime.cost_x10000 / ins.lifetime.tasks } else { 0 }
-    let cost_per_tool = if ins.total_tools > 0 { ins.lifetime.cost_x10000 / ins.total_tools } else { 0 }
-    let tokens_per_task = if ins.lifetime.tasks > 0 { ins.lifetime.total_tokens / ins.lifetime.tasks } else { 0 }
-    let eff_in = ins.lifetime.fresh_in + ins.lifetime.cache_read
-    let out_ratio_x10 = pct_x10_ratio(ins.lifetime.out, eff_in)
-    let cost_per_1m = if ins.lifetime.total_tokens > 0 { (ins.lifetime.cost_x10000 * 1000000) / ins.lifetime.total_tokens } else { 0 }
-    let c_efficiency = tag_card(view_card(CardArgs {
-        title: "Efficiency",
-        contents: "${view_figures3(FigPair { value: fmt_money_ui(cost_per_active_day), label: "Per active day" }, FigPair { value: fmt_money_ui(cost_per_task), label: "Per task" }, FigPair { value: fmt_money_ui(cost_per_tool), label: "Per tool action" })}${view_line("Tokens per task", fmt_compact_u64(tokens_per_task))}${view_line("Output / input", fmt_pct_x10(out_ratio_x10))}${view_line("Thinking share", fmt_pct_x10(ins.lifetime.thinking_share_x10))}${view_line("Cache share", fmt_pct_x10(ins.lifetime.cache_hit_x10))}${view_line("Cost per 1M tokens", fmt_money_ui(cost_per_1m))}",
+    let tool_per_task_x10 = if life.tasks > 0 { (ins.total_tools * 10 + life.tasks / 2) / life.tasks } else { 0 }
+    let top_tool = if ins.tool_cats.len() > 0 { ins.tool_cats[0].category.clone() } else { "—" }
+    let c_speed_tools = tag_card(view_card(CardArgs {
+        title: "Lifetime Speed & Tools",
+        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${view_line("Tool actions", "${fmt_commas(ins.total_tools)} · ${fmt_pct_x10(smooth_x10)} smooth")}${view_line("Tools per task", "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}")}${view_line("Most used tool", top_tool)}",
         badge: "all time",
-        tone: "green",
+        tone: "blue",
     }), "overview")
 
-    // 12. Anomalies
-    let anom_body = ""
-    let ai: u64 = 0
-    while ai < ins.anomaly_days.len() {
-        let ad = ins.anomaly_days[ai]
-        anom_body.push(view_line("Unusual day", "${day_label(ad.day)} · ${fmt_money_ui(ad.cost_x10000)} · ${fmt_compact_u64(ad.tokens)} tokens"))
-        ai = ai + 1
-    }
-    ai = 0
-    while ai < ins.task_insights.anomaly_tasks.len() {
-        let t = ins.task_insights.anomaly_tasks[ai]
-        anom_body.push(view_line("Unusual task", "${day_label(t.day)} · ${fmt_money_ui(t.cost_x10000)} · ${fmt_compact_u64(t.tokens)} tokens · ${t.tools} tools"))
-        ai = ai + 1
-    }
-    ai = 0
-    while ai < ins.new_models.len() {
-        anom_body.push(view_line("New model", ins.new_models[ai]))
-        ai = ai + 1
-    }
-    let peak_hb = ""
-    let peak_hb_calls: u64 = 0
-    ai = 0
-    while ai < ins.hour_blocks.len() {
-        if ins.hour_blocks[ai].calls > peak_hb_calls {
-            peak_hb_calls = ins.hour_blocks[ai].calls
-            peak_hb = ins.hour_blocks[ai].label.clone()
-        }
-        ai = ai + 1
-    }
-    if peak_hb_calls > 0 {
-        anom_body.push(view_line("Busiest 4-hour block", "${peak_hb} IST · ${fmt_commas(peak_hb_calls)} calls"))
-    }
-    let c_anomalies = tag_card(view_card(CardArgs {
-        title: "Anomalies",
-        contents: if anom_body.len() > 0 { anom_body } else { view_note("Nothing unusual yet.") },
-        badge: "what's unusual",
-        tone: "amber",
-    }), "overview")
-
-    "${c_story}${c_tokens}${c_tasks}${c_mix}${c_cache}${c_journey}${c_trends}${c_mo}${c_rhythm}${c_speed}${c_tools}${c_cap}${c_efficiency}${c_anomalies}"
+    "${c_story}${c_tokens}${c_top3}${c_quota}${c_behav}${c_cache}${c_journey}${c_mo}${c_speed_tools}"
 }

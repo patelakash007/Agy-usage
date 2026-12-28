@@ -1,0 +1,88 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Tab 3: Models (head-to-head, speed vs cost, every variant, behavior watch)
+// ---------------------------------------------------------------------------
+
+fn render_models_cards(ins: AgyInsightsBundle) -> str {
+    if ins.all_variant_models.len() == 0 {
+        return tag_card(view_card(CardArgs {
+            title: "Models",
+            contents: view_note("No per-model data available yet."),
+            badge: "empty",
+            tone: "amber",
+        }), "models")
+    }
+    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
+
+    // 1. Top 3 Head to Head
+    let c_top = tag_card(view_card(CardArgs {
+        title: "Top 3 Models — Head to Head",
+        contents: "${view_lead("Every stat side by side. Ranked by calls; single-model tasks only (${ins.mixed_tasks} mixed tasks kept separate).")}${view_compare_table(ins.all_variant_models.view_of(), total_calls)}",
+        badge: "all stats",
+        tone: "blue",
+    }), "models")
+
+    // 2. Speed vs Cost Map
+    let map_svg = svg_model_bubble_map(ins.all_variant_models.view_of())
+    let c_map = if map_svg.len() > 0 {
+        tag_card(view_card(CardArgs {
+            title: "Speed vs. Cost Map",
+            contents: "${view_lead("Bigger bubbles = variants you use most. Top-right is fastest and cheapest per task.")}${map_svg}",
+            badge: "visual map",
+            tone: "blue",
+        }), "models")
+    } else { "" }
+
+    // 3. Every Model & Effort
+    let all_html = ""
+    let ai: u64 = 0
+    while ai < ins.all_variant_models.len() {
+        let mv = ins.all_variant_models[ai]
+        let ref_c = if mv.median_cost_task_x10000 > 0 { mv.median_cost_task_x10000 } else { mv.mean_cost_task_x10000 }
+        let inner = "${view_line("Pool & dates", "${mv.pool} · ${day_label(mv.first_day)} – ${day_label(mv.last_day)}")}${view_line("Tokens & tasks", "${fmt_compact_u64(mv.total_tokens)} · ${fmt_commas(mv.tasks)} ${plural_word(mv.tasks, "task", "tasks")}")}${view_line("Typical cost / task", fmt_money_ui(ref_c))}${view_line("Cache & thinking", "${fmt_pct_x10(mv.cache_hit_x10)} cache · ${fmt_commas(mv.avg_thinking_call)} think/call")}${view_line("Wait & speed", "${fmt_ms_human(mv.ttft_p50_ms)} wait · ${fmt_tps_x10(mv.tok_per_sec_x10)}")}"
+        all_html.push(view_details(mv.name, "${fmt_commas(mv.calls)} · ${fmt_money_ui(mv.cost_x10000)}", inner))
+        ai = ai + 1
+    }
+    let c_all = tag_card(view_card(CardArgs {
+        title: "Every Model & Effort",
+        contents: view_details("Browse all ${ins.all_variant_models.len()} observed variants", "Expand", all_html),
+        badge: "${ins.all_variant_models.len()} total",
+        tone: "amber",
+    }), "models")
+
+    // 4. Model Behavior Watch (full)
+    let bh_body = ""
+    let bh_badge = "all steady"
+    let bh_tone = "green"
+    if ins.behavior_rows.len() == 0 {
+        bh_body = view_note("Needs at least 8 calls in both the prior and recent 7 days for the same model+effort to check for behavior shifts.")
+        bh_badge = "watching"
+        bh_tone = "blue"
+    } else {
+        let has_shift = false
+        let has_limited = false
+        let has_mix = false
+        let i: u64 = 0
+        while i < ins.behavior_rows.len() {
+            let b = ins.behavior_rows[i]
+            if b.verdict == "Observed shift" { has_shift = true }
+            else if b.verdict == "Limited match" { has_limited = true }
+            else if b.verdict == "Workload mix shift" { has_mix = true }
+            bh_body.push(view_behavior_row(b))
+            i = i + 1
+        }
+        if has_shift { bh_badge = "shift spotted"; bh_tone = "amber" }
+        else if has_limited { bh_badge = "limited match"; bh_tone = "blue" }
+        else if has_mix { bh_badge = "workload mix"; bh_tone = "blue" }
+        else { bh_badge = "all steady"; bh_tone = "green" }
+    }
+    let c_behav = tag_card(view_card(CardArgs {
+        title: "Model Behavior Watch",
+        contents: "${view_lead("Same-size prompts are the fair test. If they moved, the model changed; if only big prompts moved, your workload changed.")}${bh_body}",
+        badge: bh_badge,
+        tone: bh_tone,
+    }), "models")
+
+    "${c_top}${c_map}${c_all}${c_behav}"
+}

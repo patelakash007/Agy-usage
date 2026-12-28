@@ -21,7 +21,7 @@ pub fn render_daily_bar_chart_from_rows(rows: Vec<DailyRow>, max_days: u64) -> s
         let pct = if peak > 0 { (cost * 100 + peak / 2) / peak } else { 0 }
         let dlabel = day_label(rows[k].day)
         if cost == 0 { out.push(view_zero_bar(dlabel)) }
-        else { out.push(view_bar(dlabel, fmt_money_ui(cost), pct, "#8759dc")) }
+        else { out.push(view_bar(dlabel, fmt_money_ui(cost), pct, "var(--purple)")) }
         k = k + 1
     }
     out
@@ -37,7 +37,7 @@ pub fn render_insights_dashboard(
 ) -> str {
     if s.rows == 0 && d.days == 0 && !ins.has_scan {
         let empty = "<div class=\"card\"><div class=\"row-between\"><h3>No usage recorded yet</h3><span class=\"pill pill-amber\">getting started</span></div><p>Run <code>agy-publish</code> after using Antigravity CLI to record your usage and populate this dashboard.</p></div>"
-        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Lifetime", change: "No readings", stamp: "" })
+        return dashboard_shell(empty, ShellHeader { tokens_headline: "—", sub_label: "Lifetime", cost: "—", tasks: "—", cache: "—", stamp: "" })
     }
 
     let life = ins.lifetime
@@ -46,22 +46,24 @@ pub fn render_insights_dashboard(
     let since = if first_day.len() == 10 { day_label(first_day) } else { "Day 1" }
     let hdr = ShellHeader {
         tokens_headline: fmt_compact_u64(hero_tok),
-        sub_label: "Lifetime · since ${since}",
-        change: "${fmt_money_ui(life.cost_x10000)} · ${fmt_commas(life.tasks)} tasks",
+        sub_label: "Lifetime · since ${since} · ${ins.active_days} active days",
+        cost: fmt_money_ui(life.cost_x10000),
+        tasks: fmt_commas(life.tasks),
+        cache: fmt_pct_x10(life.cache_hit_x10),
         stamp: day_label(ins.coverage_day),
     }
 
     let body = ""
     body.push(render_overview_cards(ins, d))
-    body.push(render_pace_cards(ins, s))
-    body.push(render_compare_cards(ins))
-    body.push(render_daily_cards(ins))
+    body.push(render_quota_cards(ins, s))
+    body.push(render_models_cards(ins))
+    body.push(render_rhythm_cards(ins))
     body.push(render_signals_cards(ins))
 
     dashboard_shell(body, hdr)
 }
 
-test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining quota" {
+test "Pencil dashboard renders zero-JS lifetime-first cards with model variants" {
     let s = HistorySummary {
         rows: 10, days: 5, tok_max: 50000000, tok_p50: 10000000, tok_p95: 40000000,
         latest_calls: 100, latest_life_tokens: 100000000, latest_life_usd_x10000: 500000,
@@ -88,21 +90,84 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
         AnchorWeek { index: 1, start_day: "2026-11-27", end_day: "2026-12-03", calls: 50, total_tokens: 40000000, cost_x10000: 200000, cache_saved_x10000: 600000, cache_hit_x10: 900, active_days: 6, is_current: false },
         AnchorWeek { index: 2, start_day: "2026-12-04", end_day: "2026-12-10", calls: 60, total_tokens: 60000000, cost_x10000: 300000, cache_saved_x10000: 900000, cache_hit_x10: 948, active_days: 4, is_current: true },
     ]
+    let variants: Vec<ModelStat> = [
+        ModelStat {
+            name: "Gemini 4 Neon (High)", base_model: "Gemini 4 Neon", effort: "High", pool: "gemini",
+            calls: 30, tasks: 15, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
+            total_tokens: 10100000, cost_x10000: 300000, cache_saved_x10000: 300000, unpriced: 0,
+            cache_hit_x10: 950, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
+            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000,
+            cost_per_1m_x10000: 3000, ttft_p50_ms: 1200, ttft_p95_ms: 2400, wall_p50_ms: 3600,
+            tok_per_sec_x10: 650, tool_calls: 10, tool_failures: 1, tools_per_task_x10: 20, tool_fail_x10: 100,
+            first_day: "2026-11-27", last_day: "2026-12-28", recent_7d_cost_x10000: 75000,
+            est_tasks_per_wk: 100, capacity_label: "Comfortable",
+        },
+        ModelStat {
+            name: "Gemini 4 Neon (Medium)", base_model: "Gemini 4 Neon", effort: "Medium", pool: "gemini",
+            calls: 20, tasks: 10, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
+            total_tokens: 10100000, cost_x10000: 200000, cache_saved_x10000: 200000, unpriced: 0,
+            cache_hit_x10: 930, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
+            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000,
+            cost_per_1m_x10000: 3000, ttft_p50_ms: 1400, ttft_p95_ms: 2800, wall_p50_ms: 4200,
+            tok_per_sec_x10: 600, tool_calls: 10, tool_failures: 1, tools_per_task_x10: 20, tool_fail_x10: 100,
+            first_day: "2026-11-27", last_day: "2026-12-28", recent_7d_cost_x10000: 50000,
+            est_tasks_per_wk: 100, capacity_label: "Comfortable",
+        },
+        ModelStat {
+            name: "Gemini Helium (High)", base_model: "Gemini Helium", effort: "High", pool: "gemini",
+            calls: 10, tasks: 5, fresh_in: 1000000, cache_read: 9000000, out: 100000, thinking: 40000, visible: 60000,
+            total_tokens: 10100000, cost_x10000: 100000, cache_saved_x10000: 100000, unpriced: 0,
+            cache_hit_x10: 900, thinking_share_x10: 400, avg_thinking_call: 400, avg_thinking_task: 800,
+            median_cost_task_x10000: 1000, mean_cost_task_x10000: 1200, avg_tokens_task: 500000,
+            cost_per_1m_x10000: 3000, ttft_p50_ms: 1600, ttft_p95_ms: 3200, wall_p50_ms: 4800,
+            tok_per_sec_x10: 550, tool_calls: 10, tool_failures: 1, tools_per_task_x10: 20, tool_fail_x10: 100,
+            first_day: "2026-11-27", last_day: "2026-12-28", recent_7d_cost_x10000: 25000,
+            est_tasks_per_wk: 100, capacity_label: "Comfortable",
+        },
+    ]
+    let behavior: Vec<BehaviorChangeRow> = [
+        BehaviorChangeRow {
+            model_name: "Gemini 4 Neon (High)",
+            prior_calls: 100,
+            recent_calls: 120,
+            matched_pct: 80,
+            raw_think_prior: 300,
+            raw_think_recent: 360,
+            adj_think_delta_x10: 200,
+            adj_think_neg: false,
+            think_from_zero: false,
+            raw_ttft_prior: 1300,
+            raw_ttft_recent: 1200,
+            adj_ttft_delta_x10: 80,
+            adj_ttft_neg: true,
+            raw_out_prior: 500,
+            raw_out_recent: 550,
+            prompt_prior: 50000,
+            prompt_recent: 65000,
+            wall_prior_ms: 3200,
+            wall_recent_ms: 3000,
+            cache_prior_x10: 940,
+            cache_recent_x10: 950,
+            tps_prior_x10: 640,
+            tps_recent_x10: 660,
+            verdict: "Observed shift",
+        },
+    ]
     let ins = AgyInsightsBundle {
         has_scan: true, coverage_day: "2026-12-28", recent_7d: p7.clone(), prior_7d: empty_period_slice("Prior 7d"),
         rolling_30d: p7.clone(), month_mtd: p7.clone(), prev_month: empty_period_slice("Last month"), lifetime: p7.clone(),
         live_5h_calls: 5, live_5h_tokens: 5000000, live_5h_usd_x10000: 20000, live_5h_stamp: "Dec 28 02:30",
-        top_base_models: [], all_variant_models: [], mixed_tasks: 0,
+        top_base_models: [], all_variant_models: variants, mixed_tasks: 0,
         gemini_weeks: MeterWeekPair { pool: "gemini", has_pair: false, matched_hours: 0, current: empty_meter_cycle("gemini"), prior_full: empty_meter_cycle("gemini"), prior_matched: empty_meter_cycle("gemini"), completed: [] },
         tp_weeks: MeterWeekPair { pool: "3p", has_pair: false, matched_hours: 0, current: empty_meter_cycle("3p"), prior_full: empty_meter_cycle("3p"), prior_matched: empty_meter_cycle("3p"), completed: [] },
-        behavior_rows: [], peak_bands: [], heatmap_28d: [DayHeatCell { day: "2026-12-27", tokens: 1000000, cost_x10000: 10000, calls: 5, level: 2 }], hour_blocks: [],
+        behavior_rows: behavior, peak_bands: [], heatmap_28d: [DayHeatCell { day: "2026-12-27", tokens: 1000000, cost_x10000: 10000, calls: 5, level: 2 }], hour_blocks: [],
         active_days: 10, longest_streak: 5, busiest_day: "2026-12-27", busiest_day_usd_x10000: 100000,
         cheapest_day: "2026-12-26", cheapest_day_usd_x10000: 5000, weekday_avg_usd_x10000: 40000, weekend_avg_usd_x10000: 20000,
         prompt_under_50k: 30, prompt_50k_100k: 20, prompt_100k_200k: 8, prompt_over_200k: 2,
         overall_ttft_p50_ms: 1200, overall_ttft_p95_ms: 3500, overall_wall_p50_ms: 3000, overall_wall_p95_ms: 8000,
         overall_tps_p50_x10: 650, compactions: 1, failed_calls: 0, tool_cats: [], total_tools: 0, total_tool_failures: 0,
-        gemini_cap: PoolCapacity { pool: "gemini", intervals: 10, cap_5h_p50_x10000: 300000, cap_wk_p50_x10000: 1200000, cap_wk_min_x10000: 1150000, cap_wk_max_x10000: 1220000, weekly_demand_x10000: 300000, demand_pct: 25, exhaustions: 0, verdict: "Comfortable at your pace" },
-        tp_cap: PoolCapacity { pool: "3p", intervals: 2, cap_5h_p50_x10000: 22200, cap_wk_p50_x10000: 44500, cap_wk_min_x10000: 44000, cap_wk_max_x10000: 45000, weekly_demand_x10000: 556, demand_pct: 1, exhaustions: 0, verdict: "Need more cap checks" },
+        gemini_cap: PoolCapacity { pool: "gemini", intervals: 10, cap_5h_p50_x10000: 300000, cap_wk_p50_x10000: 1200000, cap_wk_min_x10000: 1150000, cap_wk_max_x10000: 1220000, weekly_demand_x10000: 300000, demand_pct: 25, exhaustions: 0, verdict: "Comfortable at your pace", live_5h_x10000: 100000, live_5h_pct: 33, month_mtd_x10000: 900000, month_cap_x10000: 5142857, month_pct: 18 },
+        tp_cap: PoolCapacity { pool: "3p", intervals: 2, cap_5h_p50_x10000: 22200, cap_wk_p50_x10000: 44500, cap_wk_min_x10000: 44000, cap_wk_max_x10000: 45000, weekly_demand_x10000: 556, demand_pct: 1, exhaustions: 0, verdict: "Need more cap checks", live_5h_x10000: 1000, live_5h_pct: 5, month_mtd_x10000: 3000, month_cap_x10000: 190714, month_pct: 2 },
         highlights: ["7-day tokens up 50.0%."],
         anchor_weeks: aw,
         anchor_avg_usd_x10000: 250000,
@@ -111,7 +176,7 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
         meter_prior_full: empty_period_slice("Prior full"),
         meter_matched_hours: 75,
         uses_real_meter: true,
-        week_top_models: [WeekModelShare { name: "Gemini 4 Neon", calls: 60, cost_x10000: 300000 }],
+        week_top_models: [WeekModelShare { name: "Gemini 4 Neon (High)", calls: 30, cost_x10000: 300000 }],
         hour_12_calls: [10, 20, 5, 2, 1, 2, 3, 4, 8, 12, 15, 18],
         night_share_pct: 63,
         rhythm_title: "Midnight Builder",
@@ -132,50 +197,61 @@ test "Daybreak visual insights renders zero-JS SVG dashboard with no remaining q
     assert !html.contains("Quota left")
     assert !html.contains("Live Quota")
     assert !html.contains("% left")
-    assert !html.contains("$0.0556")
-    assert html.contains("$0.06")
-    assert html.contains("Weekly Journey (Lifetime)")
-    assert html.contains("Cache Superpower")
-    assert html.contains("Your Model Mix")
-    assert html.contains("Midnight Builder")
-    assert html.contains("Did Any Model Change?")
-    assert !html.contains("More &amp; Switch")
-    assert html.contains("tab-overview")
-    assert html.contains("theme-flip")
     assert !html.contains("tab-all")
     assert !html.contains(">All<")
+    assert html.contains("tab-overview")
+    assert html.contains("tab-quota")
+    assert html.contains("tab-models")
+    assert html.contains("tab-rhythm")
+    assert html.contains("tab-signals")
+    assert html.contains("theme-flip")
     assert html.contains("Lifetime Story")
     assert html.contains("Lifetime Token Breakdown")
-    assert html.contains("Lifetime Rhythm")
-    assert html.contains("Lifetime Speed")
-    assert html.contains("Lifetime Tools")
-    assert html.contains("Plan Fit")
-    assert html.contains("This Week’s Story")
+    assert html.contains("Top 3 Models")
+    assert html.contains("Quota Value")
+    assert html.contains("Behavior Watch")
+    assert html.contains("Cache Superpower")
+    assert html.contains("Weekly Journey")
     assert html.contains("Monthly Trend")
-    assert !html.contains("Monthly Overview")
-    assert html.contains("All-time peak")
-    assert html.contains("Best streak (all time)")
-    assert html.contains("Busiest day (all time)")
-    assert html.contains("Showing Dec 27 – Dec 27")
-    assert html.contains("aria-label=\"Dec 27: 1.0M tokens, $1.00\"")
-    assert html.contains("Lifetime · since Nov 27")
-    assert html.contains("$30.00 · 12 tasks")
-    assert html.contains("All-time, warm conversations saved $90.00")
-    assert html.contains("no tools")
-    assert !html.contains("100.0% smooth")
-    assert html.contains("Need more cap checks")
-    assert html.contains("id=\"mix-life\" aria-label=\"Lifetime models\" checked")
-    assert !html.contains("id=\"mix-week\" aria-label=\"This week models\" checked")
-    assert html.contains("Task Insights")
-    assert html.contains("Weekly Trends")
-    assert html.contains("Efficiency")
-    assert html.contains("Anomalies")
-    assert html.contains("This Week vs Your Average")
+    assert html.contains("Lifetime Speed &amp; Tools")
+    assert html.contains("Quota &amp; Value")
+    assert html.contains("Model Share")
+    assert html.contains("Gemini Weekly Meter")
+    assert html.contains("Claude &amp; GPT Pool")
+    assert html.contains("5-Hour Session Intensity")
+    assert html.contains("Last 7 Days Pulse")
     assert html.contains("Plan Patterns")
     assert html.contains("Forecast")
+    assert html.contains("Top 3 Models — Head to Head")
+    assert html.contains("Speed vs. Cost Map")
+    assert html.contains("Every Model &amp; Effort")
+    assert html.contains("Model Behavior Watch")
+    assert html.contains("Midnight Builder")
     assert html.contains("Habits")
+    assert html.contains("28-Day Activity Calendar")
+    assert html.contains("Response Speed (IST)")
     assert html.contains("Reliability")
+    assert html.contains("Anomalies")
+    assert html.contains("What Agy Does for You")
+    assert html.contains("Plan Fit &amp; Headroom")
     assert html.contains("Data Coverage")
-    assert html.contains("No weekly trends yet.")
-    assert html.contains("Nothing unusual yet.")
+    assert html.contains("Gemini 4 Neon (High)")
+    assert html.contains("Gemini 4 Neon (Medium)")
+    assert html.contains("Gemini Helium (High)")
+    assert html.contains("Observed shift")
+    assert html.contains("reasoning")
+    assert html.contains("workload")
+    assert html.contains("task time")
+    assert html.contains("cache")
+    assert html.contains("5h value")
+    assert html.contains("weekly value")
+    assert html.contains("monthly value")
+    assert html.contains("$30.00")
+    assert html.contains("$120.00")
+    assert html.contains("$514.29")
+    assert html.contains("Lifetime · since Nov 27")
+    assert html.contains("$30.00 API value")
+    assert html.contains("12 tasks")
+    assert html.contains("94.8% cache")
+    assert !html.contains("Gemini 4 Neon</b>")
 }

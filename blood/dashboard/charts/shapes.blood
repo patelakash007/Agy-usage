@@ -1,6 +1,6 @@
 namespace agy_usage
 
-// 2. Cache Superpower Before vs After Visual
+// Cache Superpower before/after visual (neobrutalist pencil style).
 fn svg_cache_comparison(uncached_x10000: u64, actual_x10000: u64, disc_x10: u64) -> str {
     let max_v = if uncached_x10000 > actual_x10000 { uncached_x10000 } else { actual_x10000 }
     if max_v == 0 { return "" }
@@ -10,92 +10,18 @@ fn svg_cache_comparison(uncached_x10000: u64, actual_x10000: u64, disc_x10: u64)
     let y_full: u64 = 106 - h_full
     let y_act: u64 = 106 - h_act
 
-    let svg = "<div class=\"viz-box\"><svg viewBox=\"0 0 340 132\" width=\"100%\" role=\"img\" aria-label=\"Value before cache versus after cache\">"
-    svg.push("<line x1=\"18\" y1=\"106\" x2=\"322\" y2=\"106\" stroke=\"var(--edge)\" stroke-width=\"1.5\"/>")
-    // Full price column (left)
-    svg.push("<rect x=\"36\" y=\"${y_full}\" width=\"82\" height=\"${h_full}\" rx=\"12\" fill=\"var(--track)\" stroke=\"var(--peach)\" stroke-width=\"1.5\" stroke-dasharray=\"5 3\"/>")
-    svg.push("<text x=\"77\" y=\"${y_full - 7}\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"800\" fill=\"var(--soft)\">${html_escape(fmt_money_ui(uncached_x10000))}</text>")
-    svg.push("<text x=\"77\" y=\"122\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"700\" fill=\"var(--soft)\">Before cache</text>")
-    // Actual column (right)
-    svg.push("<rect x=\"222\" y=\"${y_act}\" width=\"82\" height=\"${h_act}\" rx=\"12\" fill=\"var(--teal)\"/>")
-    svg.push("<text x=\"263\" y=\"${y_act - 7}\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"800\" fill=\"var(--ink)\">${html_escape(fmt_money_ui(actual_x10000))}</text>")
-    svg.push("<text x=\"263\" y=\"122\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"700\" fill=\"var(--ink)\">Actual value</text>")
-    // Savings callout pill in center
-    svg.push("<path d=\"M 126 52 Q 170 30 214 66\" fill=\"none\" stroke=\"var(--teal)\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/>")
-    svg.push("<rect x=\"128\" y=\"52\" width=\"84\" height=\"28\" rx=\"14\" fill=\"var(--mint)\"/>")
-    svg.push("<text x=\"170\" y=\"70\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"800\" fill=\"var(--leaf)\">${html_escape(fmt_pct_x10(disc_x10))} off</text>")
-    svg.push("</svg></div>")
-    svg
-}
-
-// 3. Model Mix Donut Ring (circumference 314 for r=50, 100% integer math)
-// Reserves at least 2px for every nonzero slice so small slices never vanish.
-fn svg_donut_mix(segs: [StackSeg], center_big: str, center_sub: str) -> str {
-    let circ: u64 = 314
-    let lens = Vec.new<u64>()
-    let sum_len: u64 = 0
-    let max_i: u64 = 0
-    let i: u64 = 0
-    while i < segs.len() {
-        let s = segs[i]
-        let l = if s.pct_x10 == 0 { 0 } else {
-            let r = (s.pct_x10 * circ + 500) / 1000
-            if r < 2 { 2 } else { r }
-        }
-        lens.push(l)
-        sum_len = sum_len + l
-        if l > lens[max_i] { max_i = i }
-        i = i + 1
-    }
-    if sum_len > circ && lens.len() > 0 {
-        let excess = sum_len - circ
-        if lens[max_i] > excess + 2 {
-            lens[max_i] = lens[max_i] - excess
-        }
-    }
-
-    let svg = "<div class=\"donut-wrap\"><svg class=\"donut-svg\" viewBox=\"0 0 132 132\" width=\"126\" height=\"126\" role=\"img\" aria-label=\"Model share donut chart\">"
-    svg.push("<circle cx=\"66\" cy=\"66\" r=\"50\" fill=\"none\" stroke=\"var(--track)\" stroke-width=\"16\"/>")
-    let offset: u64 = 0
-    i = 0
-    while i < segs.len() {
-        let s = segs[i]
-        let seg_len = if offset + lens[i] > circ { circ - offset } else { lens[i] }
-        if seg_len > 0 {
-            let gap = if circ > seg_len { circ - seg_len } else { 0 }
-            let dash_off = if offset == 0 { 0 } else { circ - offset }
-            svg.push("<circle cx=\"66\" cy=\"66\" r=\"50\" fill=\"none\" stroke=\"${html_escape(s.color)}\" stroke-width=\"16\" stroke-dasharray=\"${seg_len} ${gap}\" stroke-dashoffset=\"${dash_off}\" transform=\"rotate(-90 66 66)\"/>")
-            offset = offset + seg_len
-        }
-        i = i + 1
-    }
-    svg.push("<text x=\"66\" y=\"63\" text-anchor=\"middle\" font-size=\"17\" font-weight=\"800\" fill=\"var(--ink)\">${html_escape(center_big)}</text>")
-    svg.push("<text x=\"66\" y=\"79\" text-anchor=\"middle\" font-size=\"10.5\" font-weight=\"600\" fill=\"var(--soft)\">${html_escape(center_sub)}</text>")
-    svg.push("</svg><div class=\"donut-leg\">")
-    let j: u64 = 0
-    while j < segs.len() {
-        let s = segs[j]
-        svg.push("<div class=\"dleg-row\"><span class=\"dot\" style=\"background:${html_escape(s.color)}\"></span><div class=\"dleg-txt\"><b>${html_escape(s.label)}</b><small>${html_escape(s.value)} · ${fmt_pct_x10(s.pct_x10)}</small></div></div>")
-        j = j + 1
-    }
-    svg.push("</div></div>")
-    svg
-}
-
-// 4. Semicircle Pace Gauge (r=64, half-circumference = 201, exact integer math)
-fn svg_pace_gauge(used_x10000: u64, cap_x10000: u64, sub_lbl: str, color: str) -> str {
-    let pct = if cap_x10000 > 0 { (used_x10000 * 100 + cap_x10000 / 2) / cap_x10000 } else { 0 }
-    let pct_c = if pct > 100 { 100 } else { pct }
-    let fill = (pct_c * 201 + 50) / 100
-    let svg = "<div class=\"viz-box\"><svg viewBox=\"0 0 240 124\" width=\"100%\" style=\"max-width:260px;display:block;margin:0 auto\" role=\"img\" aria-label=\"Weekly meter pace gauge\">"
-    svg.push("<path d=\"M 56 96 A 64 64 0 0 1 184 96\" fill=\"none\" stroke=\"var(--track)\" stroke-width=\"16\" stroke-linecap=\"round\"/>")
-    if fill > 0 {
-        svg.push("<path d=\"M 56 96 A 64 64 0 0 1 184 96\" fill=\"none\" stroke=\"${html_escape(color)}\" stroke-width=\"16\" stroke-linecap=\"round\" stroke-dasharray=\"${fill} 201\"/>")
-    }
-    svg.push("<text x=\"120\" y=\"76\" text-anchor=\"middle\" font-size=\"22\" font-weight=\"850\" fill=\"var(--ink)\">${html_escape(fmt_money_ui(used_x10000))}</text>")
-    svg.push("<text x=\"120\" y=\"96\" text-anchor=\"middle\" font-size=\"10.5\" font-weight=\"650\" fill=\"var(--soft)\">${html_escape(sub_lbl)}</text>")
-    svg.push("<text x=\"42\" y=\"116\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"var(--soft)\">$0</text>")
-    svg.push("<text x=\"198\" y=\"116\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"700\" fill=\"var(--soft)\">${html_escape(fmt_money_short(cap_x10000))}</text>")
+    let svg = "<div class=\"viz-box\"><svg viewBox=\"0 0 340 140\" width=\"100%\" role=\"img\" aria-label=\"Value before cache versus after cache\">"
+    svg.push("<line x1=\"18\" y1=\"106\" x2=\"322\" y2=\"106\" stroke=\"var(--line)\" stroke-width=\"3\"/>")
+    svg.push("<rect x=\"42\" y=\"${y_full + 4}\" width=\"82\" height=\"${h_full}\" rx=\"10\" fill=\"var(--line)\"/>")
+    svg.push("<rect x=\"36\" y=\"${y_full}\" width=\"82\" height=\"${h_full}\" rx=\"10\" fill=\"var(--yellow)\" stroke=\"var(--line)\" stroke-width=\"3\"/>")
+    svg.push("<text x=\"77\" y=\"${y_full - 8}\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"900\" fill=\"var(--ink)\">${html_escape(fmt_money_ui(uncached_x10000))}</text>")
+    svg.push("<text x=\"77\" y=\"126\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"900\" fill=\"var(--ink)\">Before cache</text>")
+    svg.push("<rect x=\"228\" y=\"${y_act + 4}\" width=\"82\" height=\"${h_act}\" rx=\"10\" fill=\"var(--line)\"/>")
+    svg.push("<rect x=\"222\" y=\"${y_act}\" width=\"82\" height=\"${h_act}\" rx=\"10\" fill=\"var(--cyan)\" stroke=\"var(--line)\" stroke-width=\"3\"/>")
+    svg.push("<text x=\"263\" y=\"${y_act - 8}\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"900\" fill=\"var(--ink)\">${html_escape(fmt_money_ui(actual_x10000))}</text>")
+    svg.push("<text x=\"263\" y=\"126\" text-anchor=\"middle\" font-size=\"11\" font-weight=\"900\" fill=\"var(--ink)\">Actual value</text>")
+    svg.push("<rect x=\"128\" y=\"50\" width=\"84\" height=\"30\" rx=\"15\" fill=\"var(--lime)\" stroke=\"var(--line)\" stroke-width=\"3\"/>")
+    svg.push("<text x=\"170\" y=\"70\" text-anchor=\"middle\" font-size=\"12\" font-weight=\"900\" fill=\"#171717\">${html_escape(fmt_pct_x10(disc_x10))} off</text>")
     svg.push("</svg></div>")
     svg
 }

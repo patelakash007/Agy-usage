@@ -116,6 +116,10 @@ pub struct BehaviorChangeRow {
     pub adj_ttft_neg: bool
     pub raw_out_prior: u64
     pub raw_out_recent: u64
+    pub prompt_prior: u64
+    pub prompt_recent: u64
+    pub wall_prior_ms: u64
+    pub wall_recent_ms: u64
     pub cache_prior_x10: u64
     pub cache_recent_x10: u64
     pub tps_prior_x10: u64
@@ -176,6 +180,11 @@ pub struct PoolCapacity {
     pub demand_pct: u64
     pub exhaustions: u64
     pub verdict: str
+    pub live_5h_x10000: u64
+    pub live_5h_pct: u64
+    pub month_mtd_x10000: u64
+    pub month_cap_x10000: u64
+    pub month_pct: u64
 }
 
 pub struct TaskAnomaly {

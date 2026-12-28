@@ -83,7 +83,7 @@ fn build_week_model_shares(calls: [AgyCallSample], start_sec: u64, end_sec: u64,
         }
         if ok {
             let info = agy_model_by_enum(c.model_eid)
-            let k = info.base_model
+            let k = info.label
             counts.insert(k.clone(), (counts.lookup(k) ?? 0) + 1)
             costs.insert(k.clone(), (costs.lookup(k) ?? 0) + c.cost_micro)
         }

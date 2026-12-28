@@ -13,12 +13,12 @@ Read this first before making any change to `Agy-usage`.
   1. `core/` (`.Early`) — shared formatters (`format.blood`), exact integer math (`math.blood`), and local time/day helpers (`time.blood`).
   2. `csv/` (`.Early`) — `reader.blood` (single RFC-4180 CSV scanner, exact integer/USD parsers) and `tables.blood` (typed table parsers).
   3. `privacy/` (`.Early`) — `blocked_terms.blood` (16 blocked payment terms), `allowlist.blood` (42 / 15 / 8 column allowlists), `sanitize_csv.blood`, and `sanitize_findings.blood` (fail-closed sanitizers).
-  4. `scan/` (`.Early`) — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, and `models.blood` (read-only Agy DB metadata scanner, protobuf decoder, verified model catalog, exact micro-USD pricing).
+  4. `scan/` (`.Early`) — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, and `models.blood` (read-only Agy DB metadata scanner, protobuf decoder, verified model catalog with variant labels + reasoning effort, exact micro-USD pricing).
   5. `live/` (`.Early`) — `probe.blood` (`agy usage --json` probe), `json.blood` (hand-written JSON helpers), and `quota.blood` (`LiveQuota` / `QuotaSnapshot`).
   6. `analyze/` (`.Early`) — `types.blood`, `summaries.blood`, `trends.blood`, and `chart_windows.blood` (exact integer summaries over parsed CSV tables).
-  7. `insights/` (`.Early`) — `types.blood`, `slices.blood`, `models.blood`, `meter.blood`, `behavior.blood`, `rhythm.blood`, `capacity.blood`, `tools.blood`, `weeks.blood`, `tasks.blood`, `coverage.blood`, and `bundle.blood` (deep analytics over scanned calls + CSV history).
+  7. `insights/` (`.Early`) — `types.blood`, `slices.blood`, `models.blood`, `meter.blood`, `behavior.blood`, `rhythm.blood`, `capacity.blood`, `tools.blood`, `weeks.blood`, `tasks.blood`, `coverage.blood`, and `bundle.blood` (deep analytics over scanned calls + CSV history; `capacity.blood` carries 5h/weekly/monthly value and utilization, and `behavior.blood` carries prompt-size and task-time changes).
   8. `store/` (`.Early`) — `daily.blood`, `history.blood`, `findings.blood`, and `plans.blood` (CSV merge, dedup history, FINDINGS quick status, plans validation).
-  9. `dashboard/` — `html.blood` (shared view helpers), `shell.blood` (CSS + shell), `page.blood` (entry renderer), `charts/` (`bubble_map.blood`, `trends.blood`, `shapes.blood`), and `tabs/` (`overview.blood`, `pace.blood`, `compare.blood`, `daily.blood`, `signals.blood`). Zero-JS **Daybreak Insights** mobile HTML with 5 bottom nav tabs (`Overview`, `Pace`, `Models`, `Rhythm`, `Signals`, plus light/dark toggle), inline SVG charts, plain-English takeaways, and raw tables inside `<details>`. No current remaining-quota balance is shown.
+  9. `dashboard/` — `html.blood` (shared view helpers), `shell.blood` (CSS + shell), `page.blood` (entry renderer), `charts/` (`bubble_map.blood`, `trends.blood`, `shapes.blood`), and `tabs/` (`overview.blood`, `quota.blood`, `models.blood`, `rhythm.blood`, `signals.blood`). Zero-JS **Pencil / Neobrutalist** mobile HTML with 5 bottom nav tabs (`Overview`, `Quota`, `Models`, `Rhythm`, `Signals`, plus light/dark toggle), inline SVG charts, plain-English takeaways, and raw tables inside `<details>`. Model names always carry reasoning effort. No current remaining-quota balance is shown.
   10. `app/` — `io.blood` (scan/IO helpers) and `main.blood` (the single entry point: scan local DBs, probe live quota, update CSVs + FINDINGS, render `index.html`, write sanitized files to `<stage_dir>`).
 - **Intentionally excluded:** no offline `report.html`, no `blood/wasm/`, no JavaScript, no remaining-quota balance UI, no extra CLI subcommands or flags.
 
@@ -36,6 +36,7 @@ Read this first before making any change to `Agy-usage`.
 
 ## Rules (Non-Negotiable)
 - **Exact fixed-point integer math** (USD scaled by `10000` / micro-USD `1000000`, cache hit % scaled by `10`), half-up rounding — no floats.
+- **Model variants:** always show the reasoning effort (e.g. `Gemini 4 Neon (High)`), never the bare base model.
 - **Single CSV reader:** add new columns or parsing fixes in `blood/csv/reader.blood`; do not duplicate CSV loops.
 - **Ownership & lint:** mark small value-only structs `@derive(Copy)` (≤ 64 bytes); keep `blood lint` at **`ok: 0 lint findings`**.
 - **Privacy & safety:** never read or publish prompts, replies, tool arguments, raw IDs, payment amounts (`plans.csv`), or `FINDINGS.md` content below `<!-- end quick status -->`. Never commit `blood/agy_usage` or gitignored personal files.

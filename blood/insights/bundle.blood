@@ -139,6 +139,10 @@ pub fn build_agy_insights(
     let win5h_cut = if now_sec > 18000 { now_sec - 18000 } else { 0 }
     let gem_7d_micro: u64 = 0
     let tp_7d_micro: u64 = 0
+    let gem_5h_micro: u64 = 0
+    let tp_5h_micro: u64 = 0
+    let gem_month_micro: u64 = 0
+    let tp_month_micro: u64 = 0
 
     let p_u50: u64 = 0
     let p_50_100: u64 = 0
@@ -158,11 +162,19 @@ pub fn build_agy_insights(
             live_5h_calls = live_5h_calls + 1
             live_5h_tokens = live_5h_tokens + c.total
             live_5h_micro = live_5h_micro + c.cost_micro
+            let info5 = agy_model_by_enum(c.model_eid)
+            if info5.pool == "3p" { tp_5h_micro = tp_5h_micro + c.cost_micro }
+            else { gem_5h_micro = gem_5h_micro + c.cost_micro }
         }
         if c.day_local >= r7_start && c.day_local <= cov_day {
             let info = agy_model_by_enum(c.model_eid)
             if info.pool == "3p" { tp_7d_micro = tp_7d_micro + c.cost_micro }
             else { gem_7d_micro = gem_7d_micro + c.cost_micro }
+        }
+        if c.day_local >= mtd_start && c.day_local <= cov_day {
+            let infom = agy_model_by_enum(c.model_eid)
+            if infom.pool == "3p" { tp_month_micro = tp_month_micro + c.cost_micro }
+            else { gem_month_micro = gem_month_micro + c.cost_micro }
         }
         let tot_in = c.fresh_in + c.cache_read
         if tot_in < 50000 { p_u50 = p_u50 + 1 }
@@ -184,6 +196,22 @@ pub fn build_agy_insights(
 
     let gemini_cap = build_pool_capacity(crows, hrows, "gemini", micro_to_x10000(gem_7d_micro))
     let tp_cap = build_pool_capacity(crows, hrows, "3p", micro_to_x10000(tp_7d_micro))
+    let gem_5h_x = micro_to_x10000(gem_5h_micro)
+    let tp_5h_x = micro_to_x10000(tp_5h_micro)
+    let gem_month_x = micro_to_x10000(gem_month_micro)
+    let tp_month_x = micro_to_x10000(tp_month_micro)
+    let gem_month_cap = (gemini_cap.cap_wk_p50_x10000 * 30 + 3) / 7
+    let tp_month_cap = (tp_cap.cap_wk_p50_x10000 * 30 + 3) / 7
+    gemini_cap.live_5h_x10000 = gem_5h_x
+    gemini_cap.live_5h_pct = if gemini_cap.cap_5h_p50_x10000 > 0 { (gem_5h_x * 100 + gemini_cap.cap_5h_p50_x10000 / 2) / gemini_cap.cap_5h_p50_x10000 } else { 0 }
+    gemini_cap.month_mtd_x10000 = gem_month_x
+    gemini_cap.month_cap_x10000 = gem_month_cap
+    gemini_cap.month_pct = if gem_month_cap > 0 { (gem_month_x * 100 + gem_month_cap / 2) / gem_month_cap } else { 0 }
+    tp_cap.live_5h_x10000 = tp_5h_x
+    tp_cap.live_5h_pct = if tp_cap.cap_5h_p50_x10000 > 0 { (tp_5h_x * 100 + tp_cap.cap_5h_p50_x10000 / 2) / tp_cap.cap_5h_p50_x10000 } else { 0 }
+    tp_cap.month_mtd_x10000 = tp_month_x
+    tp_cap.month_cap_x10000 = tp_month_cap
+    tp_cap.month_pct = if tp_month_cap > 0 { (tp_month_x * 100 + tp_month_cap / 2) / tp_month_cap } else { 0 }
     let ref_gem_wk = if gemini_cap.cap_wk_p50_x10000 > 0 { gemini_cap.cap_wk_p50_x10000 } else { 1200000 }
     let ref_tp_wk = if tp_cap.cap_wk_p50_x10000 > 0 { tp_cap.cap_wk_p50_x10000 } else { 44500 }
 
@@ -359,9 +387,9 @@ pub fn build_agy_insights(
     if recent_7d.calls > 0 && prior_7d.calls > 0 {
         highlights.push("Cache reuse moved from ${fmt_pct_x10(prior_7d.cache_hit_x10)} to ${fmt_pct_x10(recent_7d.cache_hit_x10)}, saving ${fmt_dollars_x10000(recent_7d.cache_saved_x10000)} in the last 7 days.")
     }
-    if top_base_models.len() >= 2 && lifetime.calls > 0 {
-        let m0 = top_base_models[0]
-        let m1 = top_base_models[1]
+    if all_variant_models.len() >= 2 && lifetime.calls > 0 {
+        let m0 = all_variant_models[0]
+        let m1 = all_variant_models[1]
         highlights.push("Top models by calls: ${m0.name} (${fmt_pct_x10(pct_x10_ratio(m0.calls, lifetime.calls))}) and ${m1.name} (${fmt_pct_x10(pct_x10_ratio(m1.calls, lifetime.calls))}).")
     }
     if behavior_rows.len() > 0 {
@@ -374,7 +402,7 @@ pub fn build_agy_insights(
     let data_coverage = build_data_coverage(scan, drows, active_days)
     let sessions = build_session_stats(calls, drows, mixed_tasks, lifetime.tasks)
     let anomaly_days = build_anomaly_days(drows)
-    let new_models = build_new_models(top_base_models.view_of(), r7_start)
+    let new_models = build_new_models(all_variant_models.view_of(), r7_start)
 
     AgyInsightsBundle {
         has_scan: scan.ok && calls.len() > 0,

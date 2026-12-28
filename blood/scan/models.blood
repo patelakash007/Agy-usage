@@ -57,7 +57,7 @@ pub fn agy_model_by_enum(eid: u64) -> AgyModelInfo {
     } else if eid == 1318 {
         AgyModelInfo { label: "Gemini 3.8 Flash (High)", base_model: "Gemini 3.8 Flash", effort: "High", pool: "gemini", rate_fresh_x10000: 5000, rate_cache_x10000: 500, rate_out_x10000: 30000, known_price: true }
     } else if eid == 1198 {
-        AgyModelInfo { label: "Gemini 3.5 Flash Lite", base_model: "Gemini 3.5 Flash Lite", effort: "Default", pool: "gemini", rate_fresh_x10000: 1000, rate_cache_x10000: 100, rate_out_x10000: 4000, known_price: true }
+        AgyModelInfo { label: "Gemini 3.5 Flash Lite (Default)", base_model: "Gemini 3.5 Flash Lite", effort: "Default", pool: "gemini", rate_fresh_x10000: 1000, rate_cache_x10000: 100, rate_out_x10000: 4000, known_price: true }
     } else if eid == 1401 {
         AgyModelInfo { label: "Claude Opus 5.5 (Medium)", base_model: "Claude Opus 5.5", effort: "Medium", pool: "3p", rate_fresh_x10000: 40000, rate_cache_x10000: 2000, rate_out_x10000: 200000, known_price: true }
     } else if eid == 1402 {

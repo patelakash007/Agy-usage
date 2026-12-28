@@ -26,6 +26,10 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
         let r_ttft = Vec.new<u64>()
         let p_out = Vec.new<u64>()
         let r_out = Vec.new<u64>()
+        let p_prompt = Vec.new<u64>()
+        let r_prompt = Vec.new<u64>()
+        let p_wall = Vec.new<u64>()
+        let r_wall = Vec.new<u64>()
         let p_tps = Vec.new<u64>()
         let r_tps = Vec.new<u64>()
         let p_fresh: u64 = 0
@@ -48,6 +52,8 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 if c.day_local < recent_start {
                     p_th.push(c.thinking)
                     p_out.push(c.out)
+                    p_prompt.push(c.fresh_in + c.cache_read)
+                    if c.has_timing && c.wall_ms > 0 { p_wall.push(c.wall_ms) }
                     if c.has_timing && c.ttft_ms > 0 { p_ttft.push(c.ttft_ms); p_s_tt[st].push(c.ttft_ms) }
                     if tps > 0 { p_tps.push(tps) }
                     p_fresh = p_fresh + c.fresh_in
@@ -56,6 +62,8 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 } else {
                     r_th.push(c.thinking)
                     r_out.push(c.out)
+                    r_prompt.push(c.fresh_in + c.cache_read)
+                    if c.has_timing && c.wall_ms > 0 { r_wall.push(c.wall_ms) }
                     if c.has_timing && c.ttft_ms > 0 { r_ttft.push(c.ttft_ms); r_s_tt[st].push(c.ttft_ms) }
                     if tps > 0 { r_tps.push(tps) }
                     r_fresh = r_fresh + c.fresh_in
@@ -148,6 +156,10 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 adj_ttft_neg: adj_tt_neg,
                 raw_out_prior: raw_out_p,
                 raw_out_recent: raw_out_r,
+                prompt_prior: median_u64(p_prompt),
+                prompt_recent: median_u64(r_prompt),
+                wall_prior_ms: median_u64(p_wall),
+                wall_recent_ms: median_u64(r_wall),
                 cache_prior_x10: cache_hit_pct_x10(p_fresh, p_cache),
                 cache_recent_x10: cache_hit_pct_x10(r_fresh, r_cache),
                 tps_prior_x10: median_u64(p_tps),

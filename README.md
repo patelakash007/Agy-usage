@@ -19,14 +19,14 @@ That’s the whole workflow. Under the hood, `agy-publish` does everything for y
 
 1. Scans local Antigravity conversation databases (`~/.gemini/antigravity-cli/conversations/*.db`) read-only for numeric metadata only — exact model & effort, tokens, cache hits, thinking split, time-to-first-token, generation speed, and fixed tool categories *(never reads prompts, replies, or tool arguments)*.
 2. Merges fresh daily totals into `daily_history.csv` *(preserving any older higher counts)* and probes live `agy usage --json` in the background to keep `history.csv` meter reset timestamps up to date *(falls back gracefully if offline)*.
-3. Runs 100% exact integer math (zero floats) for token composition, 5h/weekly/monthly API-equivalent value, unbiased Top 3 & All Models stats, meter-aligned weekly comparisons, workload-adjusted behavior change signals, IST on-peak vs. off-peak speed, 28-day heatmap, and practical subscription capacity.
+3. Runs 100% exact integer math (zero floats) for token composition, 5h/weekly/monthly API-equivalent value, unbiased Top 3 model-variant stats (with reasoning effort), meter-aligned weekly comparisons, workload-adjusted behavior change signals, IST on-peak vs. off-peak speed, 28-day heatmap, and practical subscription capacity.
 4. Updates the top summary of `FINDINGS.md` *(keeps any notes below `<!-- end quick status -->` untouched)*.
-5. Builds the zero-JS **Daybreak Insights** visual mobile dashboard with 5 bottom tabs (**Overview · Pace · Models · Rhythm · Signals**), inline SVG charts, light & dark themes, collapsible details, and **no current remaining-quota balance**:
-   - **Overview** — Real weekly meter hero, plain-English "This Week's Story", Lifetime **Weekly Journey** SVG bar chart (7-day weeks from Day 1), **Cache Superpower** before-vs-after SVG graphic, **Your Model Mix** SVG donut (with This Week / Lifetime toggle), and compact Lifetime Totals
-   - **Pace** — Gemini weekly meter SVG pace gauge (matched hour-for-hour against last week), Claude & GPT pool pace, 5-hour session intensity, and monthly overview
-   - **Models** — Pure-SVG **Speed vs. Cost** bubble map, Top 3 Model personality cards (cost/task, first-word wait, weekly headroom, expandable reasoning efforts), and an expandable list of every observed model variant
-   - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), Last 7 Days pulse chart, and Mon–Sun aligned 28-day heatmap with color legend
-   - **Signals** — Workload-adjusted "Did Any Model Change?" verdict cards, IST on-peak vs. off-peak speed, proportional tool actions bar, and Subscription Headroom gauges
+5. Builds the zero-JS **Pencil / Neobrutalist** visual mobile dashboard with 5 bottom tabs (**Overview · Quota · Models · Rhythm · Signals**), inline SVG charts, light & dark themes, collapsible details, and **no current remaining-quota balance**:
+   - **Overview** — Lifetime-first hero (tokens, API value, tasks, cache), Lifetime Story, Token Breakdown, Top 3 Models (variant names with reasoning effort), Quota Value (5h/weekly/monthly), Behavior Watch, Cache Superpower, Weekly Journey, Monthly Trend, and Lifetime Speed & Tools
+   - **Quota** — 5h/weekly/monthly API-equivalent value and utilization for Gemini and Claude & GPT, model share by calls and API value, Gemini weekly meter, Claude & GPT pool, 5-hour session intensity, last 7 days pulse, plan patterns, and forecast
+   - **Models** — Top 3 Models head-to-head with all stats, Speed vs. Cost map (numbered bubbles + legend), every observed model variant with reasoning effort, and Model Behavior Watch (reasoning, workload, first word, typing speed, task time, cache)
+   - **Rhythm** — 24-hour IST activity wave (*Midnight Builder*, etc.), habits, Mon–Sun aligned 28-day heatmap, response speed (IST), and reliability
+   - **Signals** — Anomalies, tool actions, plan fit & headroom, and data coverage
 6. Strictly sanitizes `examples/` (column allowlists + blocked payment terms) and pushes `index.html` + `examples/` to GitHub Pages.
 
 ---
@@ -45,7 +45,7 @@ blood/
   analyze/                  CSV summaries, windows & plans.csv validator
   insights/                 Models, tasks, meter weeks, behavior, rhythm, capacity & coverage
   store/                    Daily merge, history dedup, FINDINGS quick status & plans
-  dashboard/                Daybreak Insights zero-JS HTML renderer (5 visual tabs, light & dark)
+  dashboard/                Pencil / Neobrutalist zero-JS HTML renderer (5 visual tabs, light & dark)
   app/                      Entry point, scan/IO helpers
 scripts/check.sh            Shell, privacy, CSV, zero-JS HTML & Blood verification suite
 scripts/golden.sh           Local byte-identical comparison helper
