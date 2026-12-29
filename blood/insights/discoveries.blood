@@ -314,7 +314,7 @@ test "task time includes the final reply and per-variant calls exclude mixed tas
         AgyToolSample { ts_sec: 11, task_id: 1, category: "Terminal", duration_ms: 10, has_duration: true, failed: false },
         AgyToolSample { ts_sec: 12, task_id: 2, category: "Read files", duration_ms: 10, has_duration: true, failed: false },
     ]
-    let facts = variant_facts(calls, tools, "Gemini 4 Neon (High)", "2026-12-15", "2026-12-22")
+    let facts = variant_facts(calls, tools, "Gemini 4 Neon (High)", DaySpan { prior: "2026-12-15", recent: "2026-12-22", end: "2026-12-28" })
     assert facts.recent.tasks == 1 && facts.recent.tools == 1 && facts.output_task == 300
     assert facts.recent.duration_ms == 2000 && facts.recent.cost_micro == 10000
     assert facts.tools.len() == 1 && facts.tools[0].category == "Terminal"

@@ -26,8 +26,14 @@ fn picker(models: [ModelStat], slot: u64, mut css: str) -> str {
     "<div class='picker'><div class='row'><span class='badge ${colors[slot]}'>${labels[slot]}</span>⌄</div>${names}<select aria-label='Model ${labels[slot]}'>${options}</select></div>"
 }
 
-fn trend_arrow(a: u64, b: u64, valid: bool) -> str {
-    if !valid { "Est." } else if a == b { "→" } else if b > a { "↑" } else { "↓" }
+priv fn trend_mark(a: u64, b: u64, valid: bool, low_sample: bool) -> str {
+    if valid {
+        if a == b { " →" } else if b > a { " ↑" } else { " ↓" }
+    } else if low_sample {
+        " <span class='subtag'>Est.</span>"
+    } else {
+        " <span class='subtag'>·</span>"
+    }
 }
 
 fn compare_value(m: ModelStat, key: str, ins: AgyInsightsBundle, demand: u64) -> (str, u64) {
@@ -61,22 +67,22 @@ fn compare_value(m: ModelStat, key: str, ins: AgyInsightsBundle, demand: u64) ->
     if key == "share" { return (fmt_pct_x10(m.thinking_share_x10), m.thinking_share_x10) }
     if key == "ttl" { return (reuse_window(f.reuse.view_of()), 0) }
     if key == "cache" {
-        let trend = "Est."
+        let trend = trend_mark(0, 0, false, m.calls < 50)
         let j: u64 = 0
         while j < ins.behavior_rows.len() {
             let r = ins.behavior_rows[j]
             if r.model_name == m.name {
-                trend = trend_arrow(r.cache_prior_x10, r.cache_recent_x10, r.prior_calls >= 8 && r.recent_calls >= 8)
+                trend = trend_mark(r.cache_prior_x10, r.cache_recent_x10, r.prior_calls >= 8 && r.recent_calls >= 8, m.calls < 50)
             }
             j = j + 1
         }
-        return ("${fmt_pct_x10(m.cache_hit_x10)} ${trend}", m.cache_hit_x10)
+        return ("${fmt_pct_x10(m.cache_hit_x10)}${trend}", m.cache_hit_x10)
     }
     if key == "tools" {
         let a = f.prior
         let b = f.recent
-        let trend = trend_arrow(a.tools * b.tasks, b.tools * a.tasks, a.tasks >= 5 && b.tasks >= 5)
-        return (shown("${fmt_x10_plain(m.tools_per_task_x10)} ${trend}", m.tasks > 0), m.tools_per_task_x10)
+        let trend = trend_mark(a.tools * b.tasks, b.tools * a.tasks, a.tasks >= 5 && b.tasks >= 5, m.tasks < 10)
+        return (shown("${fmt_x10_plain(m.tools_per_task_x10)}${trend}", m.tasks > 0), m.tools_per_task_x10)
     }
     let names = ""
     let i: u64 = 0
@@ -91,14 +97,31 @@ fn compare_value(m: ModelStat, key: str, ins: AgyInsightsBundle, demand: u64) ->
 fn compare_metric(ins: AgyInsightsBundle, key: str, label: str, demand: u64) -> str {
     let values = Vec.new<u64>()
     let names = Vec.new<str>()
+    let ref_vals = Vec.new<u64>()
     let peak: u64 = 0
     let i: u64 = 0
     while i < ins.all_variant_models.len() {
-        let (name, value) = compare_value(ins.all_variant_models[i], key, ins, demand)
+        let m = ins.all_variant_models[i]
+        let (name, value) = compare_value(m, key, ins, demand)
         if value > peak { peak = value }
+        if value > 0 && m.calls >= 50 && m.tasks >= 10 { ref_vals.push(value) }
         values.push(value)
         names.push(name)
         i = i + 1
+    }
+    // Scale bars against 100% for percentages or p80 of established models so
+    // one rare outlier does not squash everyday comparisons into tiny dots.
+    let scale = if peak == 0 {
+        0
+    } else if key == "cache" || key == "share" {
+        1000
+    } else if key == "think" {
+        peak
+    } else if ref_vals.len() >= 3 {
+        let p80 = percentile_u64(ref_vals, 80)
+        if p80 > 0 { p80 } else { peak }
+    } else {
+        peak
     }
     let title = if label == "" { "" } else { "<h3>${label}</h3>" }
     let body = "${title}<div class='three'>"
@@ -109,7 +132,7 @@ fn compare_metric(ins: AgyInsightsBundle, key: str, label: str, demand: u64) -> 
         body.push("<div>")
         i = 0
         while i < names.len() {
-            let line = if peak > 0 { track(pct_x10_ratio(values[i], peak), shades[s]) } else { "" }
+            let line = if scale > 0 { track(pct_x10_ratio(values[i], scale), shades[s]) } else { "" }
             body.push("<div class='choice ${slots[s]}${i}'>${names[i]}${line}</div>")
             i = i + 1
         }

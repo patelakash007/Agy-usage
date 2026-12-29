@@ -66,9 +66,14 @@ fn trio(a: str, b: str, c: str) -> str {
     "<div class='three'>${a}${b}${c}</div>"
 }
 
-fn pair(label: str, a: str, b: str, before: u64, after: u64) -> str {
+fn pair_hot(label: str, a: str, b: str, before: u64, after: u64, hot: bool) -> str {
     let arrow = if a == "—" || b == "—" || a == b || before == after { "→" } else if before < after { "↑" } else { "↓" }
-    "<div class='pair'><small>${label}</small><b>${a}<i>${arrow}</i>${b}</b></div>"
+    let cls = if hot { "pair hot" } else { "pair" }
+    "<div class='${cls}'><small>${label}</small><b>${a}<i>${arrow}</i>${b}</b></div>"
+}
+
+fn pair(label: str, a: str, b: str, before: u64, after: u64) -> str {
+    pair_hot(label, a, b, before, after, false)
 }
 
 fn track(pct: u64, color: str) -> str {

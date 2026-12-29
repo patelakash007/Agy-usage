@@ -53,7 +53,13 @@ fn reuse_window(bands: [ReuseBand]) -> str {
     labels[last].clone()
 }
 
-fn variant_facts(calls: [AgyCallSample], tools: [AgyToolSample], name: str, prior: str, recent: str) -> VariantFacts {
+struct DaySpan {
+    prior: str
+    recent: str
+    end: str
+}
+
+fn variant_facts(calls: [AgyCallSample], tools: [AgyToolSample], name: str, span: DaySpan) -> VariantFacts {
     let ids = std.Set.new<u64>()
     let checked = std.Set.new<u64>()
     let tasks = Map.new<u64, CompareTask>()
@@ -91,8 +97,8 @@ fn variant_facts(calls: [AgyCallSample], tools: [AgyToolSample], name: str, prio
         if tasks.get_view(id) is .Some(t) {
             n = n + 1
             total = total + t.output
-            if t.day >= prior {
-                let w: u64 = if t.day < recent { 0 } else { 1 }
+            if t.day >= span.prior && t.day <= span.end {
+                let w: u64 = if t.day < span.recent { 0 } else { 1 }
                 windows[w].tasks = windows[w].tasks + 1
                 windows[w].cost_micro = windows[w].cost_micro + t.cost
                 if t.finish > t.start && t.start > 0 { durations[w].push(t.finish - t.start) }
@@ -106,8 +112,8 @@ fn variant_facts(calls: [AgyCallSample], tools: [AgyToolSample], name: str, prio
         if !other.contains(id) {
             if tasks.get_view(id) is .Some(t) {
                 actions.push(tools[i].clone())
-                if t.day >= prior {
-                    let w: u64 = if t.day < recent { 0 } else { 1 }
+                if t.day >= span.prior && t.day <= span.end {
+                    let w: u64 = if t.day < span.recent { 0 } else { 1 }
                     windows[w].tools = windows[w].tools + 1
                 }
             }

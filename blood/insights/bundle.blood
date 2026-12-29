@@ -241,7 +241,7 @@ pub fn build_agy_insights(
     let vi: u64 = 0
     while vi < all_variant_models.len() {
         let name = all_variant_models[vi].name.clone()
-        all_variant_models[vi].facts = variant_facts(calls, tools, name, p7_start, r7_start)
+        all_variant_models[vi].facts = variant_facts(calls, tools, name, DaySpan { prior: p7_start.clone(), recent: r7_start.clone(), end: cov_day.clone() })
         vi = vi + 1
     }
 

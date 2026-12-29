@@ -21,7 +21,7 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 
 ## Architecture (`v1.0.0`, Native Blood)
 
-`blood/` contains `package.blood` plus **53 source files across 10 batches**:
+`blood/` contains `package.blood` plus **51 source files across 10 batches**:
 
 1. **`core/` (`.Early`, 3 files)** — `format.blood` (adaptive money, compact tokens/counts, percentages, durations, hours, fractions), `math.blood` (exact fixed-point arithmetic & rounding), `time.blood` (local/IST dates, day windows, week boundaries).
 2. **`csv/` (`.Early`, 2 files)** — `reader.blood` (the single RFC-4180 CSV parser and exact scaled-integer parsers), `tables.blood` (typed row structs & parsers for `history.csv`, `daily_history.csv`, `cap_history.csv`).
@@ -29,9 +29,9 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 4. **`scan/` (`.Early`, 5 files)** — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, `models.blood` (read-only SQLite + protobuf metadata scanner, 30 verified model enum IDs / 29 variants with reasoning effort, exact micro-USD token pricing, 512B tool tail slice).
 5. **`live/` (`.Early`, 3 files)** — `probe.blood` (`agy usage --json` + `agy --version` runner), `json.blood` (hand-written JSON extractor), `quota.blood` (`LiveQuota` / `QuotaSnapshot` with 8-decimal `x1e8` fractions).
 6. **`analyze/` (`.Early`, 4 files)** — `types.blood`, `summaries.blood`, `trends.blood`, `chart_windows.blood` (exact integer summaries and rolling period bridges over parsed CSV tables).
-7. **`insights/` (`.Early`, 13 files)** — `types.blood`, `slices.blood`, `models.blood`, `meter.blood`, `behavior.blood`, `rhythm.blood`, `capacity.blood`, `tools.blood`, `weeks.blood`, `tasks.blood`, `coverage.blood`, `discoveries.blood` (same-time today vs. yesterday, exact per-call cache vs. lifetime average, cache-after-breaks, limit-change comparisons, refills, plan-to-plan), and `bundle.blood`.
+7. **`insights/` (`.Early`, 14 files)** — `types.blood`, `slices.blood`, `models.blood`, `meter.blood`, `behavior.blood`, `rhythm.blood`, `capacity.blood`, `comparison.blood` (per-variant task windows, observed cache TTL, and weekly-only Practically Unlimited fit), `tools.blood`, `weeks.blood`, `tasks.blood`, `coverage.blood`, `discoveries.blood` (same-time today vs. yesterday, exact per-call cache vs. lifetime average, cache-after-breaks, limit-change comparisons, refills, plan-to-plan), and `bundle.blood`.
 8. **`store/` (`.Early`, 5 files)** — `daily.blood` (merge scan into `daily_history.csv` preserving older higher counts), `history.blood` (dedup append to `history.csv` with 8-decimal quota fractions, 4-decimal USD, and unpriced counts), `caps.blood` (exact fixed-point `cap_history.csv` builder with off-device, reset, rate-id, partial-scan, and unpriced-count guards), `findings.blood` (`FINDINGS.md` quick-status updater with live median caps and compact tokens, preserving private notes below `<!-- end quick status -->`), and `plans.blood` (`plans.csv` day-window loader).
-9. **`dashboard/` (12 files)** — `html.blood`, `shell.blood`, `page.blood`, `charts/` (`bubble_map.blood`, `trends.blood`), and modular per-tab files in `tabs/`.
+9. **`dashboard/` (9 files)** — `html.blood`, `shell.blood`, `page.blood`, `charts/graphics.blood`, and five modular tab files in `tabs/` (`overview.blood`, `usage.blood`, `behaviour.blood`, `pattern.blood`, `model.blood`).
 10. **`app/` (2 files)** — `io.blood` (file/timestamp helpers) and `main.blood` (single entry point; supports test-only `AGY_NOW` and `AGY_NOW_SEC` clock overrides).
 
 ### Intentionally Excluded
@@ -52,7 +52,8 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 | Fix IST, day-window, or week-boundary logic | `blood/core/time.blood` |
 | Parse a new CSV column or fix CSV parsing | `blood/csv/reader.blood` and `blood/csv/tables.blood` |
 | Change limit-change / `cap_history.csv` calculation | `blood/store/caps.blood` and `blood/insights/discoveries.blood` |
-| Change cache vs. lifetime average, today vs. yesterday, or plan-to-plan | `blood/insights/discoveries.blood` and `blood/dashboard/tabs/discoveries.blood` |
+| Change cache vs. lifetime average, today vs. yesterday, or plan-to-plan | `blood/insights/discoveries.blood` and `blood/dashboard/tabs/overview.blood` |
+| Change per-variant comparison, Cache TTL, or Practically Unlimited verdict | `blood/insights/comparison.blood` and `blood/dashboard/tabs/model.blood` |
 | Change `FINDINGS.md` quick status | `blood/store/findings.blood` |
 | Change one dashboard tab | `blood/dashboard/tabs/<tab>.blood` (follow `DESIGN.md`) |
 | Change an SVG chart | `blood/dashboard/charts/` |

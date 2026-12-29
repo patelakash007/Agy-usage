@@ -26,6 +26,11 @@ fn pattern(ins: AgyInsightsBundle) -> str {
         i = i + 1
     }
     heat.push("</div>")
+    if ins.heatmap_28d.len() > 0 {
+        let first_d = day_label(ins.heatmap_28d[0].day)
+        let last_d = day_label(ins.heatmap_28d[ins.heatmap_28d.len() - 1].day)
+        heat.push("<div class='row' style='margin-top:6px'><small>${first_d}</small><small>${last_d}</small></div>")
+    }
     let split = if curve.len() > 7 { curve.len() - 7 } else { 0 }
     html.push("<div class='band'><div class='row'><h1>${direction}</h1><b>${change}</b></div><span class='kicker'>Tokens · 14 days</span>")
     html.push(plot_bars(curve.view_of(), split, "violet", "teal"))
@@ -99,7 +104,8 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     reliability.push(stat(fmt_money_ui(ins.busiest_day_usd_x10000), "Peak day · ${day_label(ins.busiest_day)}"))
     reliability.push(stat(fmt_money_ui(t.cost_max_x10000), "Top task · ${day_label(t.cost_max_day)}"))
     reliability.push(stat(fmt_count_ui(ins.compactions), "Memory cleanups"))
-    reliability.push(stat(fmt_count_ui(ins.anomaly_days.len()), "Peak outliers · top 3"))
+    let spike_lbl = if ins.anomaly_days.len() > 0 { "Spike days · ${day_label(ins.anomaly_days[0].day)}" } else { "Spike days" }
+    reliability.push(stat(fmt_count_ui(ins.anomaly_days.len()), spike_lbl))
     reliability.push("</div>")
     html.push(card(Card { title: "Reliability", icon: "spark", badge: "All · success" }, reliability))
     html

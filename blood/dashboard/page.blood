@@ -177,9 +177,12 @@ test "Five tabs, live variant defaults and public dashboard boundaries" {
     assert html.contains("id='a0' selected") && html.contains("id='b1' selected") && html.contains("id='c2' selected")
     assert html.contains("Prior 7d") && html.contains("Speed breaker")
     assert html.contains("Memory cleanups") && !html.contains("Compactions")
+    assert html.contains("Spike days") && !html.contains("Peak outliers")
+    assert html.contains("class='pair hot'") && html.contains("Speed · matched") && html.contains("Thinking · matched")
     assert html.contains("id='p4'") && !html.contains("id='p5'")
     assert pair("Cap", "$119", "$119", 1189000, 1191000).contains("<i>→</i>")
     assert pair("Cap", "$119", "$120", 1191000, 1200000).contains("<i>↑</i>")
+    assert pair_hot("Thinking", "120", "170", 120, 170, true).contains("class='pair hot'")
     let css = ""
     assert picker(ins.all_variant_models[0..1], 2, mut css).contains("id='empty-c' selected")
     assert css.contains("#empty-c:checked")

@@ -31,18 +31,27 @@ fn allowance(label: str, tokens: u64, budget: u64, life: PeriodSlice, valid: boo
     bar(label, "${used} / ${available}", if valid { pct_x10_ratio(tokens, estimate) } else { 0 }, shade)
 }
 
+fn short_stamp(s: str) -> str {
+    let parts = s.split(" ")
+    if parts.len() >= 2 { "${parts[0]} ${parts[1]}" } else { s.clone() }
+}
+
 fn history_strip(w: MeterWeekPair, name: str, cap: u64, shade: str) -> str {
     let n = w.completed.len()
     if n == 0 { return "" }
-    let values = Vec.new<u64>()
-    let i = if n > 6 { n - 6 } else { 0 }
-    while i < n {
-        values.push(w.completed[i].cost_x10000)
-        i = i + 1
+    let cap_lbl = shown(fmt_money_ui(cap), cap > 0)
+    let html = "<div class='row space'><h3>${name}</h3><small>${cap_lbl} cap</small></div>"
+    let start = if n > 4 { n - 4 } else { 0 }
+    let i = n
+    while i > start {
+        i = i - 1
+        let c = w.completed[i]
+        let pct = pct_x10_ratio(c.cost_x10000, cap)
+        let pct_s = shown(fmt_pct_x10(pct), cap > 0)
+        let span = "${short_stamp(c.start_label)} – ${short_stamp(c.end_label)}"
+        html.push(bar(span, "${fmt_money_ui(c.cost_x10000)} · ${pct_s}", pct, shade))
     }
-    let latest = w.completed[n - 1]
-    let pct = shown(fmt_pct_x10(pct_x10_ratio(latest.cost_x10000, cap)), cap > 0)
-    "<div class='space'><div class='barlabel'>${name}<b>Last · ${pct}</b></div>${plot_bars(values.view_of(), values.len() - 1, "line", shade)}</div>"
+    html
 }
 
 fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
@@ -74,16 +83,35 @@ fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
     let life = ins.lifetime
     let tokens = allowance("All", life.total_tokens, rounded_mean(wk * period_days(ins), 7), life, true, "violet")
     tokens.push(allowance("Mo", ins.month_mtd.total_tokens, g.month_cap_x10000 + p.month_cap_x10000, life, true, "teal"))
-    tokens.push(allowance("Wk", wg.current.total_tokens + wp.current.total_tokens, wk, life, valid && active_cycle(wg) && active_cycle(wp), "pink"))
+    let g_on = active_cycle(wg)
+    let p_on = active_cycle(wp)
+    let wk_tok = (if g_on { wg.current.total_tokens } else { 0 }) + (if p_on { wp.current.total_tokens } else { 0 })
+    let wk_cap = (if g_on { g.cap_wk_p50_x10000 } else { 0 }) + (if p_on { p.cap_wk_p50_x10000 } else { 0 })
+    tokens.push(allowance("Wk", wk_tok, wk_cap, life, valid && (g_on || p_on), "pink"))
     tokens.push(allowance("5h", ins.live_5h_tokens, g.cap_5h_p50_x10000 + p.cap_5h_p50_x10000, life, valid, "peach"))
     html.push(card(Card { title: "Token budget", icon: "pie", badge: "Used / Est." }, tokens))
 
     if valid {
-        let cycles = history_strip(wg, "Gemini", g.cap_wk_p50_x10000, "violet")
-        cycles.push(history_strip(wp, "Claude &amp; GPT", p.cap_wk_p50_x10000, "teal"))
-        if cycles != "" { html.push(card(Card { title: "Closed cycles", icon: "Pattern", badge: "Wk · API value" }, cycles)) }
+        let g_hist = history_strip(wg, "Gemini", g.cap_wk_p50_x10000, "violet")
+        let p_hist = history_strip(wp, "Claude &amp; GPT", p.cap_wk_p50_x10000, "teal")
+        let cycles = if g_hist != "" && p_hist != "" { "${g_hist}<div class='sep'></div>${p_hist}" } else { "${g_hist}${p_hist}" }
+        if cycles != "" { html.push(card(Card { title: "Closed cycles", icon: "Pattern", badge: "Wk · vs cap" }, cycles)) }
     }
-    let watch = "<div class='two'>"
+    let has_10 = false
+    let shifted = false
+    let li: u64 = 0
+    while li < ins.discoveries.limits.len() {
+        let c = ins.discoveries.limits[li]
+        if c.checks == 10 && c.prior_week > 0 {
+            has_10 = true
+            let diff = if c.recent_week > c.prior_week { c.recent_week - c.prior_week } else { c.prior_week - c.recent_week }
+            if pct_x10_ratio(diff, c.prior_week) >= 100 { shifted = true }
+        }
+        li = li + 1
+    }
+    let cw_tag = if !has_10 { "Est." } else if shifted { "⚡ Shifted" } else { "✓ Steady" }
+    let cw_tone = if !has_10 { "purple" } else if shifted { "orange" } else { "green" }
+    let watch = "<div class='row'><span class='badge ${cw_tone}'>${cw_tag}</span><small>Earlier 5 → Latest 5</small></div><div class='two space'>"
     let i: u64 = 0
     while i < ins.discoveries.limits.len() {
         let c = ins.discoveries.limits[i]
@@ -98,6 +126,6 @@ fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
     watch.push(stat(fmt_count_ui(g.exhaustions + p.exhaustions), "Wk · limit hits"))
     watch.push(stat(fmt_count_ui(refills.gemini_refills + refills.third_party_refills), "Refills · Est."))
     watch.push("</div>")
-    html.push(card(Card { title: "Cap watch", icon: "Behaviour", badge: "Earlier 5 → Latest 5" }, watch))
+    html.push(card(Card { title: "Cap watch", icon: "Behaviour", badge: "Wk · 5h" }, watch))
     html
 }

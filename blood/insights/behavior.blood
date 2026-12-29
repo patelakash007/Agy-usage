@@ -101,6 +101,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let speed_r: u64 = 0
             let matched_p: u64 = 0
             let matched_r: u64 = 0
+            let use_think = p_th.len() > 0 || r_th.len() > 0
             let s: u64 = 0
             while s < 12 {
                 let pn = p_s_th[s].len()
@@ -126,9 +127,9 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                     speed_w = speed_w + w
                     speed_p = speed_p + median_u64(p_s_speed[s].clone()) * w
                     speed_r = speed_r + median_u64(r_s_speed[s].clone()) * w
-                    if tpn >= 3 && trn >= 3 && pn >= 3 && rn >= 3 {
-                        matched_p = matched_p + pn
-                        matched_r = matched_r + rn
+                    if tpn >= 3 && trn >= 3 && (!use_think || (pn >= 3 && rn >= 3)) {
+                        matched_p = matched_p + (if use_think { pn } else { tpn })
+                        matched_r = matched_r + (if use_think { rn } else { trn })
                     }
                 }
                 s = s + 1
@@ -137,7 +138,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let matched_pct = rounded_mean((matched_p + matched_r) * 100, pc + rc)
             let speed_diff = if speed_r > speed_p { speed_r - speed_p } else { speed_p - speed_r }
             let speed_shift = pct_x10_ratio(speed_diff, speed_p) >= 200
-            let think_from_zero = th_p_w == 0 && th_r_w > 0
+            let think_from_zero = use_think && th_p_w == 0 && th_r_w > 0
             let adj_th_neg = th_r_w < th_p_w
             let adj_th_diff = if adj_th_neg { th_p_w - th_r_w } else { th_r_w - th_p_w }
             let adj_th_pct = if th_p_w > 0 { (adj_th_diff * 1000 + th_p_w / 2) / th_p_w } else { 0 }
@@ -149,11 +150,11 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let raw_th_diff = if raw_th_r > raw_th_p { raw_th_r - raw_th_p } else { raw_th_p - raw_th_r }
             let raw_th_pct = if raw_th_p > 0 { (raw_th_diff * 1000 + raw_th_p / 2) / raw_th_p } else { 0 }
 
-            let verdict = if pc < 8 || rc < 8 || w_sum < 6 || tt_w_sum < 6 || speed_w < 6 || matched_pct < 50 {
+            let verdict = if pc < 8 || rc < 8 || (use_think && w_sum < 6) || tt_w_sum < 6 || speed_w < 6 || matched_pct < 50 {
                 "Limited match"
-            } else if speed_shift || adj_th_pct >= 200 || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
+            } else if speed_shift || (use_think && adj_th_pct >= 200) || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
                 "Observed shift"
-            } else if raw_th_pct >= 250 && adj_th_pct < 150 {
+            } else if use_think && raw_th_pct >= 250 && adj_th_pct < 150 {
                 "Workload mix shift"
             } else {
                 "Steady"
@@ -252,6 +253,13 @@ test "insights behavior change separates workload mix shift from observed shift"
         calls[ci].split_known = false
         ci = ci + 1
     }
-    let missing = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
-    assert missing[0].verdict == "Limited match"
+    let no_split = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
+    assert no_split[0].verdict == "Steady" && no_split[0].matched_pct >= 50
+    ci = 0
+    while ci < calls.len() {
+        if calls[ci].day_local >= "2026-12-22" { calls[ci].ttft_ms = 2400 }
+        ci = ci + 1
+    }
+    let shifted = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
+    assert shifted[0].verdict == "Observed shift"
 }
