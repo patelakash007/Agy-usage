@@ -8,12 +8,12 @@ Read this alongside `AGENTS.md` before designing, editing, or rebuilding the `Ag
 
 ## 1. Visual Philosophy & Purpose
 
-- **Feel:** Clear, concise, clean, cool fonts, minimal-looking yet **colourful, joyful, and enjoyable** on mobile (`360px`–`390px`), in both **Light and Dark mode**.
+- **Feel:** Clear, concise, clean, cool fonts, minimal-looking yet **colourful, joyful, and enjoyable** on mobile (`360px`–`390px`), in both **Light and Dark mode**, with **crisp inline SVGs** and **smooth CSS animations**.
 - **The 4-Way Story:** Summarize what **I**, **My Plan / API Value**, **Antigravity CLI**, and **Google** each do and give — at a glance, not as a spreadsheet. *(Keep all private payment/billing details strictly off public output per `AGENTS.md`.)*
-- **Building Blocks:** Built mainly from **pills, cards, donuts / pie charts, graphs, visual bars/gauges, big numbers, and symbols** (`↑ ↓ → ⚡ ✓ ✕ ~`).
+- **Building Blocks:** Built mainly from **pills, cards, SVGs, pie/ring charts, graphs, visual bars/gauges, big numbers, and symbols** (`↑ ↓ → ⚡ ✓ ✕ ~`).
   - Use **cards** for grouped topics.
   - Use **two-number comparison pills** (`Prior → Now`) for shifts and deltas.
-  - Use **charts / donuts / heatmaps / waves** for distributions and trends.
+  - Use **SVGs / charts / heatmaps / waves** for distributions and trends.
 - **Hard Bans (Never Use):**
   - No `<table>` layouts
   - No sentences, paragraphs, or footnotes
@@ -22,8 +22,8 @@ Read this alongside `AGENTS.md` before designing, editing, or rebuilding the `Ag
   - No long lists (keep cards tightly capped and skimmable)
   - No JavaScript (`<script>` is forbidden)
   - No current remaining-quota balance and no `vs 0%` / `Before cache` / vs-zero `"Cache saved"` displays
-- **Modular & Always Live:**
-  - Every tab lives in its own clean, modular Blood file under `blood/dashboard/tabs/`, matching the rest of the repo's modularity so each tab is easy to test, check, verify, and edit independently.
+- **Always Modular & Always Live:**
+  - The dashboard is **always modular** in native Blood: each tab lives in its own file under `blood/dashboard/tabs/`, shared SVG visuals in `blood/dashboard/charts/`, shared theme & smooth animations in `blood/dashboard/shell.blood`, and shared building blocks in `blood/dashboard/html.blood`.
   - Every number and visual refreshes automatically via `agy-publish` — nothing hardcoded or stale.
 
 ---
