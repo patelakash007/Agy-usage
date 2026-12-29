@@ -134,3 +134,22 @@ fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now
         completed,
     }
 }
+
+// Reset timestamps belong to a pool. Only use a live 5h anchor while it is
+// current. Expired/offline readings fall back to a labelled rolling window.
+fn burst_cutoff(reset: str, now: u64) -> (u64, bool) {
+    if (try std.time.parse_rfc3339(reset)).ok() is .Some(ts) {
+        let end = (ts.ns / 1000000000).to_u64()
+        if end > now && end >= 18000 && end - 18000 <= now {
+            return (end - 18000, true)
+        }
+    }
+    (if now > 18000 { now - 18000 } else { 0 }, false)
+}
+
+test "5h meter starts at the account anchor and expires safely" {
+    let (a, live) = burst_cutoff("1970-01-02T05:00:00Z", 90000)
+    let (b, stale) = burst_cutoff("1970-01-02T05:00:00Z", 108000)
+    assert live && a == 86400
+    assert !stale && b == 90000
+}

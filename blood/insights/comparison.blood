@@ -1,0 +1,153 @@
+namespace agy_usage
+
+// One task belongs to a single variant or to none. Attribute complete tasks
+// to their start day so crossing midnight does not split their cost or tools.
+struct CompareTask {
+    day: str
+    output: u64
+    cost: u64
+    start: u64
+    finish: u64
+}
+
+@derive(Copy)
+pub struct TaskWindow {
+    pub tasks: u64
+    pub tools: u64
+    pub cost_micro: u64
+    pub duration_ms: u64
+}
+
+pub struct VariantFacts {
+    pub prior: TaskWindow
+    pub recent: TaskWindow
+    pub output_task: u64
+    pub reuse: Vec<ReuseBand>
+    pub tools: Vec<ToolCatStat>
+}
+
+fn empty_window() -> TaskWindow {
+    TaskWindow { tasks: 0, tools: 0, cost_micro: 0, duration_ms: 0 }
+}
+
+fn empty_facts() -> VariantFacts {
+    VariantFacts { prior: empty_window(), recent: empty_window(), output_task: 0, reuse: [], tools: [] }
+}
+
+// Only adjacent calls in the same chat can provide evidence about cache life.
+// Never infer a server expiry time from a gap with no observations.
+fn reuse_window(bands: [ReuseBand]) -> str {
+    if bands.len() < 4 || bands[0].calls < 5 { return "—" }
+    let base = cache_hit_pct_x10(bands[0].fresh, bands[0].cached)
+    if base == 0 { return "—" }
+    let labels = ["&lt;1m", "1–5m", "5–30m", "30m+"]
+    let last: u64 = 0
+    let i: u64 = 1
+    while i < 4 {
+        if bands[i].calls >= 5 {
+            if cache_hit_pct_x10(bands[i].fresh, bands[i].cached) * 5 < base * 4 { break }
+            last = i
+        }
+        i = i + 1
+    }
+    labels[last].clone()
+}
+
+fn variant_facts(calls: [AgyCallSample], tools: [AgyToolSample], name: str, prior: str, recent: str) -> VariantFacts {
+    let ids = std.Set.new<u64>()
+    let checked = std.Set.new<u64>()
+    let tasks = Map.new<u64, CompareTask>()
+    let other = std.Set.new<u64>()
+    let stats = empty_facts()
+    stats.reuse = cache_after_breaks([])
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        if checked.insert(c.model_eid) && agy_model_by_enum(c.model_eid).label == name { ids.insert(c.model_eid) }
+        if ids.contains(c.model_eid) {
+            if i > 0 && ids.contains(calls[i - 1].model_eid) {
+                add_reuse_sample(calls[i - 1], c, mut stats.reuse)
+            }
+            if c.task_id > 0 {
+                let t = tasks.remove(c.task_id) ?? CompareTask {
+                    day: c.day_local.clone(), output: 0, cost: 0,
+                    start: c.start_ms, finish: 0,
+                }
+                if c.start_ms < t.start { t.start = c.start_ms; t.day = c.day_local.clone() }
+                if c.start_ms + c.wall_ms > t.finish { t.finish = c.start_ms + c.wall_ms }
+                t.cost = t.cost + c.cost_micro
+                t.output = t.output + c.out
+                tasks.insert(c.task_id, t)
+            }
+        } else if c.task_id > 0 { other.insert(c.task_id) }
+        i = i + 1
+    }
+    let windows = [empty_window(), empty_window()]
+    let durations = [Vec.new<u64>(), Vec.new<u64>()]
+    let total: u64 = 0
+    let n: u64 = 0
+    for id in tasks.keys_view() {
+        if other.contains(id) { continue }
+        if tasks.get_view(id) is .Some(t) {
+            n = n + 1
+            total = total + t.output
+            if t.day >= prior {
+                let w: u64 = if t.day < recent { 0 } else { 1 }
+                windows[w].tasks = windows[w].tasks + 1
+                windows[w].cost_micro = windows[w].cost_micro + t.cost
+                if t.finish > t.start && t.start > 0 { durations[w].push(t.finish - t.start) }
+            }
+        }
+    }
+    let actions = Vec.new<AgyToolSample>()
+    i = 0
+    while i < tools.len() {
+        let id = tools[i].task_id
+        if !other.contains(id) {
+            if tasks.get_view(id) is .Some(t) {
+                actions.push(tools[i].clone())
+                if t.day >= prior {
+                    let w: u64 = if t.day < recent { 0 } else { 1 }
+                    windows[w].tools = windows[w].tools + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    let (cats, _errors) = build_tool_categories(actions.view_of())
+    stats.tools = cats
+    stats.output_task = rounded_mean(total, n)
+    windows[0].duration_ms = median_u64(durations[0].clone())
+    windows[1].duration_ms = median_u64(durations[1].clone())
+    stats.prior = windows[0]
+    stats.recent = windows[1]
+    stats
+}
+
+// Compare weekly capacity against twice the observed average task load.
+// Require the weekly fit plus at least four efficiency/response signals.
+fn weekly_fit(m: ModelStat, cap: PoolCapacity, demand: u64) -> str {
+    if m.calls < 50 || m.tasks < 10 || m.unpriced > 0 || cap.intervals < 3
+        || m.mean_cost_task_x10000 == 0 || cap.cap_wk_p50_x10000 == 0 || demand == 0
+        || m.ttft_p50_ms == 0 || m.tok_per_sec_x10 == 0 || m.task_dur_p50_ms == 0 { return "Est." }
+    let budget = cap.cap_wk_p50_x10000
+    if budget < m.mean_cost_task_x10000 * demand * 2 { return "✕ NO" }
+    let score: u64 = 0
+    if m.cache_hit_x10 >= 900 { score = score + 1 }
+    if m.fresh_in <= 50000 * m.calls && m.fresh_in + m.cache_read <= 200000 * m.calls { score = score + 1 }
+    let cost_call = rounded_mean(m.cost_x10000, m.calls)
+    let calls_per_task_x10 = rounded_mean(m.single_task_calls * 10, m.tasks)
+    if cost_call * demand * calls_per_task_x10 * 2 <= budget * 10 { score = score + 1 }
+    if m.thinking_share_x10 <= 500 { score = score + 1 }
+    if m.ttft_p50_ms <= 6500 && m.tok_per_sec_x10 >= 1000 { score = score + 1 }
+    if m.task_dur_p50_ms <= 60000 { score = score + 1 }
+    if score >= 4 { "✓ YES" } else { "✕ NO" }
+}
+
+test "cache window requires observations and stops at a measured fall" {
+    let high = ReuseBand { calls: 8, fresh: 10, cached: 90 }
+    let low = ReuseBand { calls: 8, fresh: 80, cached: 20 }
+    assert reuse_window([]) == "—"
+    assert reuse_window([high, high, low, high]) == "1–5m"
+    assert reuse_window([high, high, high, high]) == "30m+"
+}

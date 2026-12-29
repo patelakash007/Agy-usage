@@ -1,0 +1,155 @@
+namespace agy_usage
+
+// Native Android pickers drive the label and every matching cell via :checked.
+fn picker(models: [ModelStat], slot: u64, mut css: str) -> str {
+    let letters = ["a", "b", "c"]
+    let labels = ["A", "B", "C"]
+    let colors = ["purple", "green", "orange"]
+    let key = letters[slot]
+    let options = ""
+    let names = ""
+    let i: u64 = 0
+    while i < models.len() {
+        let id = "${key}${i}"
+        let name = html_escape(models[i].name)
+        let selected = if slot == i { " selected" } else { "" }
+        options.push("<option id='${id}'${selected}>${name}</option>")
+        names.push("<span class='choice ${id}'>${name}</span>")
+        css.push("#p4:has(#${id}:checked) .${id}{display:block}")
+        i = i + 1
+    }
+    if slot >= models.len() {
+        options.push("<option selected disabled>—</option>")
+    }
+    "<div class='picker'><div class='row'><span class='badge ${colors[slot]}'>${labels[slot]}</span>⌄</div>${names}<select aria-label='Model ${labels[slot]}'>${options}</select></div>"
+}
+
+fn trend_arrow(a: u64, b: u64, valid: bool) -> str {
+    if !valid { "Est." } else if a == b { "→" } else if b > a { "↑" } else { "↓" }
+}
+
+fn compare_value(m: ModelStat, key: str, ins: AgyInsightsBundle, demand: u64) -> (str, u64) {
+    let f = m.facts
+    let cap = if m.pool == "3p" { ins.tp_cap } else { ins.gemini_cap }
+    let priced = m.unpriced == 0
+    if key == "fit" {
+        let verdict = weekly_fit(m, cap, demand)
+        let fit = if m.mean_cost_task_x10000 > 0 && priced && cap.cap_wk_p50_x10000 > 0 {
+            fmt_count_ui(cap.cap_wk_p50_x10000 / m.mean_cost_task_x10000)
+        } else { "—" }
+        let tone = if verdict == "✓ YES" { "green" } else if verdict == "✕ NO" { "orange" } else { "purple" }
+        return ("<div class='badge ${tone}'>${verdict}</div><div class='big space'>${fit}</div><small>tasks / Wk</small>", 0)
+    }
+    if key == "sample" { return ("${fmt_count_ui(m.calls)}<small>${fmt_count_ui(m.tasks)} tasks</small>", 0) }
+    if key == "task" { return (shown(fmt_money_ui(m.mean_cost_task_x10000), priced && m.tasks > 0), m.mean_cost_task_x10000) }
+    if key == "call" {
+        let avg = rounded_mean(m.cost_x10000, m.calls)
+        return (shown(fmt_money_ui(avg), priced), avg)
+    }
+    if key == "million" { return (shown(fmt_money_ui(m.cost_per_1m_x10000), priced), m.cost_per_1m_x10000) }
+    if key == "speed" { return (speed(m.tok_per_sec_x10), m.tok_per_sec_x10) }
+    if key == "wait" { return (fmt_ms_human(m.ttft_p50_ms), m.ttft_p50_ms) }
+    if key == "time" { return (fmt_ms_long(m.task_dur_p50_ms), m.task_dur_p50_ms) }
+    if key == "output" {
+        let avg = rounded_mean(m.out, m.calls)
+        return (fmt_compact_u64(avg), avg)
+    }
+    if key == "taskout" { return (shown(fmt_compact_u64(f.output_task), m.tasks > 0), f.output_task) }
+    if key == "think" { return (fmt_compact_u64(m.thinking), m.thinking) }
+    if key == "share" { return (fmt_pct_x10(m.thinking_share_x10), m.thinking_share_x10) }
+    if key == "ttl" { return (reuse_window(f.reuse.view_of()), 0) }
+    if key == "cache" {
+        let trend = "Est."
+        let j: u64 = 0
+        while j < ins.behavior_rows.len() {
+            let r = ins.behavior_rows[j]
+            if r.model_name == m.name {
+                trend = trend_arrow(r.cache_prior_x10, r.cache_recent_x10, r.prior_calls >= 8 && r.recent_calls >= 8)
+            }
+            j = j + 1
+        }
+        return ("${fmt_pct_x10(m.cache_hit_x10)} ${trend}", m.cache_hit_x10)
+    }
+    if key == "tools" {
+        let a = f.prior
+        let b = f.recent
+        let trend = trend_arrow(a.tools * b.tasks, b.tools * a.tasks, a.tasks >= 5 && b.tasks >= 5)
+        return (shown("${fmt_x10_plain(m.tools_per_task_x10)} ${trend}", m.tasks > 0), m.tools_per_task_x10)
+    }
+    let names = ""
+    let i: u64 = 0
+    while i < f.tools.len() && i < 2 {
+        let t = f.tools[i]
+        names.push("<div>${html_escape(t.category)}<small>${fmt_count_ui(t.count)}</small></div>")
+        i = i + 1
+    }
+    (shown(names, names != ""), 0)
+}
+
+fn compare_metric(ins: AgyInsightsBundle, key: str, label: str, demand: u64) -> str {
+    let values = Vec.new<u64>()
+    let names = Vec.new<str>()
+    let peak: u64 = 0
+    let i: u64 = 0
+    while i < ins.all_variant_models.len() {
+        let (name, value) = compare_value(ins.all_variant_models[i], key, ins, demand)
+        if value > peak { peak = value }
+        values.push(value)
+        names.push(name)
+        i = i + 1
+    }
+    let title = if label == "" { "" } else { "<h3>${label}</h3>" }
+    let body = "${title}<div class='three'>"
+    let slots = ["a", "b", "c"]
+    let shades = ["violet", "teal", "peach"]
+    let s: u64 = 0
+    while s < 3 {
+        body.push("<div>")
+        i = 0
+        while i < names.len() {
+            let line = if peak > 0 { track(pct_x10_ratio(values[i], peak), shades[s]) } else { "" }
+            body.push("<div class='choice ${slots[s]}${i}'>${names[i]}${line}</div>")
+            i = i + 1
+        }
+        body.push("</div>")
+        s = s + 1
+    }
+    body.push("</div>")
+    body
+}
+
+fn model(ins: AgyInsightsBundle, mut css: str) -> str {
+    let html = heading("Model", "All · by effort")
+    if ins.all_variant_models.len() == 0 { return "${html}<div class='band'>No model samples</div>" }
+    html.push("<div class='three pickers'>")
+    let i: u64 = 0
+    while i < 3 {
+        html.push(picker(ins.all_variant_models.view_of(), i, mut css))
+        i = i + 1
+    }
+    html.push("</div><div class='compare'>")
+    let demand = rounded_mean(ins.lifetime.tasks * 7, period_days(ins))
+    let fit = compare_metric(ins, "fit", "", demand)
+    fit.push(compare_metric(ins, "sample", "Calls · single-model tasks", demand))
+    html.push(card(Card { title: "Practically unlimited", icon: "spark", badge: "Wk · Est." }, fit))
+    let costs = compare_metric(ins, "task", "Cost / task", demand)
+    costs.push(compare_metric(ins, "call", "Cost / call", demand))
+    costs.push(compare_metric(ins, "million", "Cost / 1M tokens", demand))
+    html.push(card(Card { title: "API value", icon: "Usage", badge: "All · mean" }, costs))
+    let times = compare_metric(ins, "speed", "Speed · tok/s", demand)
+    times.push(compare_metric(ins, "wait", "First word", demand))
+    times.push(compare_metric(ins, "time", "Time / task", demand))
+    html.push(card(Card { title: "Response", icon: "time", badge: "All · median" }, times))
+    let tokens = compare_metric(ins, "output", "Output / call", demand)
+    tokens.push(compare_metric(ins, "taskout", "Output / task", demand))
+    tokens.push(compare_metric(ins, "think", "Thinking tokens", demand))
+    tokens.push(compare_metric(ins, "share", "Thinking share", demand))
+    html.push(card(Card { title: "Output", icon: "pie", badge: "All" }, tokens))
+    let cache = compare_metric(ins, "cache", "Hit rate · All", demand)
+    cache.push(compare_metric(ins, "ttl", "Cache TTL · observed reuse · Est.", demand))
+    cache.push(compare_metric(ins, "tools", "Tools / task · All", demand))
+    cache.push(compare_metric(ins, "names", "Top tools · All", demand))
+    html.push(card(Card { title: "Cache &amp; tools", icon: "Model", badge: "↕ Prior → Now 7d" }, cache))
+    html.push("</div>")
+    html
+}

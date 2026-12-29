@@ -1,5 +1,9 @@
 namespace agy_usage
 
+fn traffic_band(h: u64) -> u64 {
+    if h >= 18 || h < 4 { 0 } else if h >= 9 { 1 } else { 2 }
+}
+
 fn build_peak_bands(calls: [AgyCallSample]) -> Vec<PeakBandStat> {
     let ttfts = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
     let tps_v = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
@@ -10,7 +14,7 @@ fn build_peak_bands(calls: [AgyCallSample]) -> Vec<PeakBandStat> {
     while i < calls.len() {
         let c = calls[i]
         let h = c.hour_local
-        let b: u64 = if h >= 18 || h < 4 { 0 } else if h >= 9 && h < 18 { 1 } else { 2 }
+        let b = traffic_band(h)
         counts[b] = counts[b] + 1
         thinks[b].push(c.thinking)
         if c.has_timing {

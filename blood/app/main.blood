@@ -168,8 +168,6 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let _cs = summarize_cap_rows(crows)
     let ins_basic = compute_daily_insights_from_rows(drows)
     let bridge = compute_weekly_bridge_from_rows(drows)
-    let win = compute_chart_windows(drows)
-    let chart_html = render_daily_bar_chart_from_rows(drows, 14)
     let (p_line, plan_days) = load_plan_days(root)
     let bundle = build_agy_insights(scan, drows.view_of(), hrows.view_of(), crows.view_of(), now_sec, today_str)
 
@@ -209,8 +207,8 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         return
     }
 
-    // 6. Build Daybreak Insights visual mobile dashboard (5 tabs + All, zero JS, no remaining quota)
-    let page = render_insights_dashboard(hs, ds, bridge, win, chart_html, bundle)
+    // 6. Render five mobile tabs without scripts or quota balances
+    let page = render_insights_dashboard(hs, ds, bundle)
 
     // 7. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>
     let h_out_str = std.bytes.to_str(hdata_final.view_of()) ?? ""

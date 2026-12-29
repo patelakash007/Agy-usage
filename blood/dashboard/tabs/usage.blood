@@ -1,0 +1,103 @@
+namespace agy_usage
+
+fn metered(label: str, spent: u64, cap: u64, color: str, valid: bool) -> str {
+    let pct = pct_x10_ratio(spent, cap)
+    let share = shown(fmt_pct_x10(pct), cap > 0 && valid)
+    let amount = shown(fmt_money_ui(spent), valid)
+    let limit = shown(fmt_money_ui(cap), cap > 0)
+    let fill = if valid { track(pct, color) } else { track(0, color) }
+    "<div class='space'><div class='row'><h3>${label}</h3><b class='big'>${share}</b></div>${fill}<div class='barlabel' style='margin-top:5px'><span>${amount} used</span><span>${limit} cap</span></div></div>"
+}
+
+fn active_cycle(pairing: MeterWeekPair) -> bool {
+    pairing.current.start_label != "" && !pairing.current.complete
+}
+
+fn cycle_tile(w: MeterWeekPair, cap: PoolCapacity, label: str, shade: str, valid: bool) -> str {
+    let ok = valid && active_cycle(w)
+    let cost = w.current.cost_x10000
+    let body = metered(label, cost, cap.cap_wk_p50_x10000, shade, ok)
+    if ok {
+        let prev = shown(fmt_money_ui(w.prior_matched.cost_x10000), w.completed.len() > 0)
+        body.push("<div class='row space'><span class='chip'>${fmt_hours_human(w.matched_hours)} in</span><small>Prior · same time <b>${prev}</b></small></div>")
+    }
+    body
+}
+
+fn allowance(label: str, tokens: u64, budget: u64, life: PeriodSlice, valid: bool, shade: str) -> str {
+    let estimate = rounded_mean(budget * life.total_tokens, life.cost_x10000)
+    let used = shown(fmt_compact_u64(tokens), valid)
+    let available = shown(fmt_compact_u64(estimate), estimate > 0)
+    bar(label, "${used} / ${available}", if valid { pct_x10_ratio(tokens, estimate) } else { 0 }, shade)
+}
+
+fn history_strip(w: MeterWeekPair, name: str, cap: u64, shade: str) -> str {
+    let n = w.completed.len()
+    if n == 0 { return "" }
+    let values = Vec.new<u64>()
+    let i = if n > 6 { n - 6 } else { 0 }
+    while i < n {
+        values.push(w.completed[i].cost_x10000)
+        i = i + 1
+    }
+    let latest = w.completed[n - 1]
+    let pct = shown(fmt_pct_x10(pct_x10_ratio(latest.cost_x10000, cap)), cap > 0)
+    "<div class='space'><div class='barlabel'>${name}<b>Last · ${pct}</b></div>${plot_bars(values.view_of(), values.len() - 1, "line", shade)}</div>"
+}
+
+fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
+    let g = ins.gemini_cap
+    let p = ins.tp_cap
+    let wg = ins.gemini_weeks
+    let wp = ins.tp_weeks
+    let valid = ins.has_scan
+    let html = heading("Usage", "API value · Est.")
+    let weekly = cycle_tile(wg, g, "Gemini", "violet", valid)
+    weekly.push("<div class='sep'></div>")
+    weekly.push(cycle_tile(wp, p, "Claude &amp; GPT", "teal", valid))
+    html.push(card(Card { title: "Weekly limit", icon: "Usage", badge: "Wk · meter" }, weekly))
+
+    let g_label = if g.anchored { "Gemini" } else { "Gemini · rolling" }
+    let p_label = if p.anchored { "Claude &amp; GPT" } else { "Claude &amp; GPT · rolling" }
+    let burst = metered(g_label, g.live_5h_x10000, g.cap_5h_p50_x10000, "violet", valid)
+    burst.push(metered(p_label, p.live_5h_x10000, p.cap_5h_p50_x10000, "teal", valid))
+    burst.push("<div class='two space'>${stat(fmt_money_ui(history.usd_5h_p50_x10000), "Typical · last 5h")}${stat(fmt_money_ui(history.usd_5h_peak_x10000), "Peak · last 5h")}</div>")
+    html.push(card(Card { title: "Speed breaker", icon: "bolt", badge: "5h" }, burst))
+
+    let month = metered("Gemini", g.month_mtd_x10000, g.month_cap_x10000, "violet", true)
+    month.push(metered("Claude &amp; GPT", p.month_mtd_x10000, p.month_cap_x10000, "teal", true))
+    let pace = rounded_mean(ins.month_mtd.cost_x10000 * days_in_month(ins.coverage_day), ins.month_mtd.days)
+    month.push("<div class='row space'><span class='chip'>Mo · pace</span><b>${fmt_money_ui(pace)} Est.</b></div>")
+    html.push(card(Card { title: "Month to date", icon: "time", badge: "Mo · Est." }, month))
+
+    let wk = g.cap_wk_p50_x10000 + p.cap_wk_p50_x10000
+    let life = ins.lifetime
+    let tokens = allowance("All", life.total_tokens, rounded_mean(wk * period_days(ins), 7), life, true, "violet")
+    tokens.push(allowance("Mo", ins.month_mtd.total_tokens, g.month_cap_x10000 + p.month_cap_x10000, life, true, "teal"))
+    tokens.push(allowance("Wk", wg.current.total_tokens + wp.current.total_tokens, wk, life, valid && active_cycle(wg) && active_cycle(wp), "pink"))
+    tokens.push(allowance("5h", ins.live_5h_tokens, g.cap_5h_p50_x10000 + p.cap_5h_p50_x10000, life, valid, "peach"))
+    html.push(card(Card { title: "Token budget", icon: "pie", badge: "Used / Est." }, tokens))
+
+    if valid {
+        let cycles = history_strip(wg, "Gemini", g.cap_wk_p50_x10000, "violet")
+        cycles.push(history_strip(wp, "Claude &amp; GPT", p.cap_wk_p50_x10000, "teal"))
+        if cycles != "" { html.push(card(Card { title: "Closed cycles", icon: "Pattern", badge: "Wk · API value" }, cycles)) }
+    }
+    let watch = "<div class='two'>"
+    let i: u64 = 0
+    while i < ins.discoveries.limits.len() {
+        let c = ins.discoveries.limits[i]
+        let label = if c.pool == "3p" { "Claude &amp; GPT" } else { "Gemini" }
+        if c.checks == 10 {
+            watch.push(pair("${label} · Wk", fmt_money_ui(c.prior_week), fmt_money_ui(c.recent_week), c.prior_week, c.recent_week))
+            watch.push(pair("${label} · 5h", fmt_money_ui(c.prior_short), fmt_money_ui(c.recent_short), c.prior_short, c.recent_short))
+        } else { watch.push("<div style='grid-column:1/-1'>${stat("Est.", "${label} · ${c.checks}/10 checks")}</div>") }
+        i = i + 1
+    }
+    let refills = ins.discoveries.refills
+    watch.push(stat(fmt_count_ui(g.exhaustions + p.exhaustions), "Wk · limit hits"))
+    watch.push(stat(fmt_count_ui(refills.gemini_refills + refills.third_party_refills), "Refills · Est."))
+    watch.push("</div>")
+    html.push(card(Card { title: "Cap watch", icon: "Behaviour", badge: "Earlier 5 → Latest 5" }, watch))
+    html
+}

@@ -68,7 +68,7 @@ pub fn build_agy_insights(
 
     // Determine latest covered date
     let cov_day = today_str.clone()
-    if drows.len() > 0 && drows[drows.len() - 1].day.len() == 10 {
+    if cov_day.len() != 10 && drows.len() > 0 && drows[drows.len() - 1].day.len() == 10 {
         cov_day = drows[drows.len() - 1].day.clone()
     }
     let .Some(cov_date) = (try std.time.parse_date(cov_day)).ok() else {
@@ -137,7 +137,10 @@ pub fn build_agy_insights(
     let live_5h_calls: u64 = 0
     let live_5h_tokens: u64 = 0
     let live_5h_micro: u64 = 0
-    let win5h_cut = if now_sec > 18000 { now_sec - 18000 } else { 0 }
+    let gr = if hrows.len() > 0 { hrows[hrows.len() - 1].gemini_5h_reset } else { "" }
+    let pr = if hrows.len() > 0 { hrows[hrows.len() - 1].third_party_5h_reset } else { "" }
+    let (gem_cut, gem_anchor) = burst_cutoff(gr, now_sec)
+    let (tp_cut, tp_anchor) = burst_cutoff(pr, now_sec)
     let gem_7d_micro: u64 = 0
     let tp_7d_micro: u64 = 0
     let gem_5h_micro: u64 = 0
@@ -159,11 +162,12 @@ pub fn build_agy_insights(
     let ci: u64 = 0
     while ci < calls.len() {
         let c = calls[ci]
+        let info5 = agy_model_by_enum(c.model_eid)
+        let win5h_cut = if info5.pool == "3p" { tp_cut } else { gem_cut }
         if c.ts_sec >= win5h_cut && c.ts_sec <= now_sec {
             live_5h_calls = live_5h_calls + 1
             live_5h_tokens = live_5h_tokens + c.total
             live_5h_micro = live_5h_micro + c.cost_micro
-            let info5 = agy_model_by_enum(c.model_eid)
             if info5.pool == "3p" { tp_5h_micro = tp_5h_micro + c.cost_micro }
             else { gem_5h_micro = gem_5h_micro + c.cost_micro }
         }
@@ -201,8 +205,23 @@ pub fn build_agy_insights(
     let tp_5h_x = micro_to_x10000(tp_5h_micro)
     let gem_month_x = micro_to_x10000(gem_month_micro)
     let tp_month_x = micro_to_x10000(tp_month_micro)
-    let gem_month_cap = (gemini_cap.cap_wk_p50_x10000 * 30 + 3) / 7
-    let tp_month_cap = (tp_cap.cap_wk_p50_x10000 * 30 + 3) / 7
+    gemini_cap.anchored = gem_anchor
+    tp_cap.anchored = tp_anchor
+    // Retain the monthly split even when old databases have been pruned.
+    let g_saved: u64 = 0
+    let t_saved: u64 = 0
+    let mi: u64 = 0
+    while mi < drows.len() {
+        if drows[mi].day >= mtd_start && drows[mi].day <= cov_day {
+            g_saved = g_saved + drows[mi].gemini_cost_x10000
+            t_saved = t_saved + drows[mi].third_party_cost_x10000
+        }
+        mi = mi + 1
+    }
+    if g_saved > gem_month_x { gem_month_x = g_saved }
+    if t_saved > tp_month_x { tp_month_x = t_saved }
+    let gem_month_cap = (gemini_cap.cap_wk_p50_x10000 * days_in_month(cov_day) + 3) / 7
+    let tp_month_cap = (tp_cap.cap_wk_p50_x10000 * days_in_month(cov_day) + 3) / 7
     gemini_cap.live_5h_x10000 = gem_5h_x
     gemini_cap.live_5h_pct = if gemini_cap.cap_5h_p50_x10000 > 0 { (gem_5h_x * 100 + gemini_cap.cap_5h_p50_x10000 / 2) / gemini_cap.cap_5h_p50_x10000 } else { 0 }
     gemini_cap.month_mtd_x10000 = gem_month_x
@@ -218,6 +237,13 @@ pub fn build_agy_insights(
 
     let (top_base_models, mixed_tasks) = build_model_stats(calls, tools, true, r7_start, ref_gem_wk, ref_tp_wk)
     let (all_variant_models, _m2) = build_model_stats(calls, tools, false, r7_start, ref_gem_wk, ref_tp_wk)
+
+    let vi: u64 = 0
+    while vi < all_variant_models.len() {
+        let name = all_variant_models[vi].name.clone()
+        all_variant_models[vi].facts = variant_facts(calls, tools, name, p7_start, r7_start)
+        vi = vi + 1
+    }
 
     let gemini_weeks = build_meter_weeks(hrows, calls, "gemini", now_sec)
     let tp_weeks = build_meter_weeks(hrows, calls, "3p", now_sec)

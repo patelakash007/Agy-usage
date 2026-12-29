@@ -7,6 +7,10 @@ namespace agy_usage
 // Percentages, medians, percentiles
 // ---------------------------------------------------------------------------
 
+fn rounded_mean(total: u64, count: u64) -> u64 {
+    if count == 0 { 0 } else { (total + count / 2) / count }
+}
+
 // Returns cache hit percentage scaled by 10 (e.g. 907 -> 90.7%).
 pub fn cache_hit_pct_x10(fresh_in: u64, cache_read: u64) -> u64 {
     let total = fresh_in + cache_read

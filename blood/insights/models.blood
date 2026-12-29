@@ -205,7 +205,7 @@ fn build_model_stats(
             let tasks = task_counts.lookup(mk) ?? 0
             let tc_vec = task_costs.lookup(mk) ?? Vec.new<u64>()
             let med_task_cost = median_u64(tc_vec)
-            let mean_task_cost = if tasks > 0 { micro_to_x10000((task_cost_sums.lookup(mk) ?? 0) / tasks) } else { 0 }
+            let mean_task_cost = if tasks > 0 { rounded_mean(task_cost_sums.lookup(mk) ?? 0, tasks * 100) } else { 0 }
             let avg_tok_task = if tasks > 0 { (task_tok_sums.lookup(mk) ?? 0) / tasks } else { 0 }
             let durs = task_durs.lookup(mk) ?? Vec.new<u64>()
             let avg_th_task = if tasks > 0 { (task_think_sums.lookup(mk) ?? 0) / tasks } else { 0 }
@@ -223,6 +223,7 @@ fn build_model_stats(
             let cap_lbl = capacity_verdict_model(est_tasks_wk, rec7_usd, pool_cap, tasks)
 
             raw_list.push(ModelStat {
+                facts: empty_facts(),
                 name: a.name.clone(),
                 base_model: a.base_model.clone(),
                 effort: a.effort.clone(),

@@ -38,14 +38,19 @@ Each run invokes the native Blood binary (`blood/agy_usage`) end-to-end:
 
 Built for mobile screens (`360px`–`390px`), zero JavaScript, light & dark modes, and **no current remaining-quota balance** on public pages.
 
-- **Overview:** Lifetime tokens (`1.22B`), API value, tasks, calls, cache hit rate (always compared against your own lifetime average—never `vs 0%`), today vs. yesterday at the exact same time in IST, top 3 models, token & reply breakdown, task patterns, weekly/monthly trends, speed, and tool actions.
-- **Quota:** Pool usage across 5h, 7d, and month for Gemini and Claude & GPT; meter-aligned weekly cycles with `days + hours` elapsed (`4d 17h`), cycle history, 5-hour burst intensity, model share, pace forecast, and plan-to-plan comparisons.
-- **Models:** Leaders for first word, speed, and cost/task; side-by-side 3-model comparison; 2D Speed vs. Cost bubble map; active model timeline; and same-size-adjusted **Model Behavior Watch** (last 7d vs. prior 7d).
-- **Rhythm:** 24-hour IST rhythm wave, 28-day heatmap & streaks, cache-after-a-break decay curve (`<1m` to `30m+` and variant switches), call/tool/task reliability rings, slowest tools, least reliable models, session habits, IST peak vs. off-peak latency, weekday vs. weekend, prompt sizes, and 5-week trends.
-- **Signals:** **Did limits change?** (earlier 5 vs. latest 5 comparable cap checks), possible refills, top tool actions, unusual days/tasks/new models, plan headroom, and **Data Coverage** (`100% Clean` health check + `Memory cleanups`).
-- **Unlimited:** **Practically Unlimited** verdicts (`YES` / `NO` / `Est.`), pure-CSS 3-model picker across all observed variants, **What could fit?** weekly capacity trials, and **Cache What-If** (`95%`–`99%`, showing `Already there` when a model already exceeds the target).
+- **Overview** shows lifetime tokens, API value, tasks and calls, token mix, the top three model variants by calls, and today's cache performance against the lifetime average.
+- **Usage** separates each pool's weekly meter (**Wk**) from its five-hour speed breaker (**5h**). It includes month-to-date use (**Mo**), estimated token budgets, closed cycles and cap changes.
+- **Behaviour** compares the current seven IST dates with the previous seven (**7d**). Choose an active model and reasoning effort. Speed, first-word wait and thinking use comparable input sizes and time bands when available. Small or unmatched samples carry **Est.**
+- **Pattern** shows workload direction, daily means, activity by date and time, effort and input mix, cache reuse after breaks, sessions and reliability.
+- **Model** opens with the three most-used variants by calls. Tap A, B or C to change one column. The comparisons cover cost, speed, output, thinking, cache, tools and estimated tasks per weekly cycle.
 
-> Looking ahead: see **[DESIGN.md](DESIGN.md)** for the target 5-tab mobile redesign blueprint.
+### Reading the estimates
+
+Usage compares locally observed API value with median measured caps. It can go above 100% when observed costs exceed the estimate. A missing active five-hour reset switches that pool to a labelled rolling window. Monthly and lifetime budgets prorate the measured weekly caps over calendar days. Estimated token budgets use the lifetime blended API value per token.
+
+The **Practically unlimited** estimate checks whether a pool's weekly cap can cover twice the lifetime average task pace using the variant's mean cost per task. It also requires at least four of six checks covering cache, input size, cost per call, thinking share, responsiveness and task time. Only the weekly cap affects the verdict. Mixed-model tasks are excluded from per-variant task costs and tool attribution.
+
+**Cache TTL** is an observed reuse estimate. It shows the longest sampled break band retaining at least 80% of the under-one-minute hit rate, stopping at the first measured drop below that threshold. Each sampled band needs at least five observations. It cannot establish the server's actual expiry time. Cache and tool arrows compare the two seven-day periods.
 
 ---
 
@@ -69,12 +74,12 @@ Built for mobile screens (`360px`–`390px`), zero JavaScript, light & dark mode
 
 ## Repository Layout
 
-Native Blood (`v1.0.0`): **10 batches**, **53 source files**, compiled into one `android-arm64` binary.
+Native Blood (`v1.0.0`): **10 batches**, **51 source files**, compiled into one `android-arm64` binary.
 
 ```text
 agy-publish                  Single publish command (stages & pushes only public files)
 AGENTS.md                    Repo engineering rules & verification gate
-DESIGN.md                    Target 5-tab dashboard redesign blueprint
+DESIGN.md                    Five-tab dashboard design guide
 blood/
   package.blood              Blood manifest (v1.0.0, 10 batches)
   core/        (3 files)     Exact integer math, adaptive formatters & IST time helpers
@@ -83,9 +88,9 @@ blood/
   scan/        (5 files)     Read-only SQLite + protobuf metadata scanner & model catalog
   live/        (3 files)     `agy usage --json` probe, JSON extractor & quota snapshots
   analyze/     (4 files)     CSV summaries, rolling bridges & chart windows
-  insights/   (13 files)     Models, tasks, meter weeks, behavior, rhythm, tools & discoveries
+  insights/   (14 files)     Models, tasks, meter weeks, behavior, rhythm, tools & discoveries
   store/       (5 files)     Daily merge, history dedup, cap builder, FINDINGS & plans
-  dashboard/  (12 files)     Zero-JS HTML/CSS/SVG renderer & modular tab modules
+  dashboard/   (9 files)     Zero-JS HTML/CSS/SVG renderer & modular tab modules
   app/         (2 files)     I/O helpers & single entry point (`main.blood`)
 scripts/
   check.sh                   Full check suite (shell, privacy, CSVs, zero-JS HTML, Blood)

@@ -1,0 +1,58 @@
+namespace agy_usage
+
+// Decorative orbital mark. Keep the data charts separate from the illustration.
+fn planet() -> str {
+    let svg = "<svg class='orbit' viewBox='0 0 170 150' aria-hidden='true'>"
+    svg.push("<defs><linearGradient id='glow' x2='30%' y2='100%'><stop stop-color='#fff8a4'/><stop offset='.6' stop-color='#ffbc6f'/><stop offset='1' stop-color='#ff7a93'/></linearGradient></defs>")
+    svg.push("<path fill='#f7eaff' d='M36 17Q37 27 47 28Q37 29 36 39Q35 29 25 28Q35 27 36 17M135 97Q136 106 145 107Q136 108 135 117Q134 108 125 107Q134 106 135 97M142 16V28M136 22H148'/>")
+    svg.push("<circle cx='52' cy='124' r='6' fill='#72efdc'/><circle cx='22' cy='67' r='3' fill='#ffd18e'/><circle cx='119' cy='19' r='3' fill='#e6d9ff'/><circle cx='103' cy='132' r='2' fill='#fff'/>")
+    svg.push("<g transform='rotate(-24 84 75)'><ellipse cx='84' cy='75' rx='81' ry='29' fill='none' stroke='#dacfff' stroke-opacity='.48' stroke-dasharray='3 5'/>")
+    svg.push("<ellipse cx='84' cy='75' rx='74' ry='17' fill='none' stroke='#c2a7ff' stroke-width='7'/><circle cx='84' cy='75' r='45' fill='url(#glow)'/>")
+    svg.push("<path fill='#fff1a5' d='M42 58Q85 67 126 58L129 70Q85 81 39 70Z'/><path fill='#fb8d80' d='M44 95Q82 105 124 95Q111 119 84 120Q58 120 44 95'/>")
+    svg.push("<path d='M10 75C10 97 158 97 158 75' stroke='#fff9eb' stroke-width='7' fill='none' stroke-linecap='round'/><path d='M62 43Q70 38 80 38' fill='none' stroke='white' stroke-linecap='round' stroke-width='5'/></g>")
+    svg.push("<path d='M143 21V35M136 28H150M19 111V121M14 116H24' stroke='white' stroke-width='3' stroke-linecap='round'/></svg>")
+    svg
+}
+
+fn token_donut(life: PeriodSlice) -> str {
+    let parts = [life.cache_read, life.fresh_in, life.visible, life.thinking]
+    let colors = ["violet", "teal", "peach", "pink"]
+    let names = ["Cached", "Fresh input", "Visible", "Thinking"]
+    let arcs = "<svg viewBox='0 0 120 120' aria-hidden='true'><circle cx='60' cy='60' r='49' fill='none' stroke='var(--soft)' stroke-width='16'/>"
+    let legend = ""
+    let offset: u64 = 0
+    let i: u64 = 0
+    while i < parts.len() {
+        let pct = pct_x10_ratio(parts[i], life.total_tokens)
+        let shade = colors[i]
+        // 2π × 49 = 307.9 SVG units. Use cumulative endpoints so rounding
+        // leaves neither gaps nor overlapping slices on mobile renderers.
+        let start = rounded_mean(offset * 3079, life.total_tokens)
+        let finish = rounded_mean((offset + parts[i]) * 3079, life.total_tokens)
+        arcs.push("<circle cx='60' cy='60' r='49' fill='none' stroke='var(--${shade})' stroke-width='16' stroke-dasharray='${fmt_x10_plain(finish - start)} 310' stroke-dashoffset='-${fmt_x10_plain(start)}' transform='rotate(-90 60 60)'/>")
+        offset = offset + parts[i]
+        let share = if parts[i] > 0 && pct == 0 { "&lt;0.1%" } else { fmt_pct_x10(pct) }
+        legend.push("<div class='row'><span><i class='dot' style='background:var(--${shade})'></i>${names[i]}</span><b>${share}</b></div>")
+        i = i + 1
+    }
+    "<div class='row'><div class='ring'>${arcs}</svg><div><b>${fmt_pct_x10(life.cache_hit_x10)}</b><small>Cache hit</small></div></div><div class='legend'>${legend}</div></div>"
+}
+
+fn plot_bars(values: [u64], split: u64, a: str, b: str) -> str {
+    let peak: u64 = 0
+    let i: u64 = 0
+    while i < values.len() {
+        if peak < values[i] { peak = values[i] }
+        i = i + 1
+    }
+    let html = "<div class='bars'>"
+    i = 0
+    while i < values.len() {
+        let height = fmt_x10_plain(pct_x10_ratio(values[i], peak))
+        let color = if i < split { a } else { b }
+        html.push("<span style='height:${height}%;background:var(--${color})'></span>")
+        i = i + 1
+    }
+    html.push("</div>")
+    html
+}

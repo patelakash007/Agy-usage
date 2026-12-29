@@ -5,13 +5,14 @@ namespace agy_usage
 // ---------------------------------------------------------------------------
 
 fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start: str, end_day: str) -> Vec<BehaviorChangeRow> {
-    let model_keys = Vec.new<u64>()
-    let seen = std.Set.new<u64>()
+    let model_keys = Vec.new<str>()
+    let seen = std.Set.new<str>()
     let i: u64 = 0
     while i < calls.len() {
         let c = calls[i]
         if c.day_local >= prior_start && c.day_local <= end_day {
-            if seen.insert(c.model_eid) { model_keys.push(c.model_eid) }
+            let label = agy_model_by_enum(c.model_eid).label
+            if seen.insert(label.clone()) { model_keys.push(label) }
         }
         i = i + 1
     }
@@ -19,7 +20,9 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
     let rows = Vec.new<BehaviorChangeRow>()
     let mi: u64 = 0
     while mi < model_keys.len() {
-        let eid = model_keys[mi]
+        let label = model_keys[mi].clone()
+        let p_cost: u64 = 0
+        let r_cost: u64 = 0
         let p_th = Vec.new<u64>()
         let r_th = Vec.new<u64>()
         let p_ttft = Vec.new<u64>()
@@ -37,34 +40,38 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
         let r_fresh: u64 = 0
         let r_cache: u64 = 0
 
-        // 4 prompt-size strata (0..3) for workload adjustment
-        let p_s_th = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
-        let r_s_th = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
-        let p_s_tt = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
-        let r_s_tt = [Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>(), Vec.new<u64>()]
+        // Four size bands × three IST bands. Match within the same traffic period.
+        let p_s_th = Vec.filled<Vec<u64>>(12, Vec.new<u64>())
+        let r_s_th = Vec.filled<Vec<u64>>(12, Vec.new<u64>())
+        let p_s_tt = Vec.filled<Vec<u64>>(12, Vec.new<u64>())
+        let r_s_tt = Vec.filled<Vec<u64>>(12, Vec.new<u64>())
 
+        let p_s_speed = Vec.filled<Vec<u64>>(12, Vec.new<u64>())
+        let r_s_speed = Vec.filled<Vec<u64>>(12, Vec.new<u64>())
         let ci: u64 = 0
         while ci < calls.len() {
             let c = calls[ci]
-            if c.model_eid == eid && c.day_local >= prior_start && c.day_local <= end_day {
-                let st = prompt_stratum(c.fresh_in + c.cache_read)
+            if c.day_local >= prior_start && c.day_local <= end_day && agy_model_by_enum(c.model_eid).label == label {
+                let st = prompt_stratum(c.fresh_in + c.cache_read) + 4 * traffic_band(c.hour_local)
                 let tps = if c.has_timing { call_tps_x10(c.out, c.gen_ms) } else { 0 }
                 if c.day_local < recent_start {
                     if c.split_known { p_th.push(c.thinking); p_s_th[st].push(c.thinking) }
                     p_out.push(c.out)
+                    p_cost = p_cost + c.cost_micro
                     p_prompt.push(c.fresh_in + c.cache_read)
                     if c.has_timing && c.wall_ms > 0 { p_wall.push(c.wall_ms) }
                     if c.has_timing && c.ttft_ms > 0 { p_ttft.push(c.ttft_ms); p_s_tt[st].push(c.ttft_ms) }
-                    if tps > 0 { p_tps.push(tps) }
+                    if tps > 0 { p_tps.push(tps); p_s_speed[st].push(tps) }
                     p_fresh = p_fresh + c.fresh_in
                     p_cache = p_cache + c.cache_read
                 } else {
                     if c.split_known { r_th.push(c.thinking); r_s_th[st].push(c.thinking) }
                     r_out.push(c.out)
+                    r_cost = r_cost + c.cost_micro
                     r_prompt.push(c.fresh_in + c.cache_read)
                     if c.has_timing && c.wall_ms > 0 { r_wall.push(c.wall_ms) }
                     if c.has_timing && c.ttft_ms > 0 { r_ttft.push(c.ttft_ms); r_s_tt[st].push(c.ttft_ms) }
-                    if tps > 0 { r_tps.push(tps) }
+                    if tps > 0 { r_tps.push(tps); r_s_speed[st].push(tps) }
                     r_fresh = r_fresh + c.fresh_in
                     r_cache = r_cache + c.cache_read
                 }
@@ -74,7 +81,7 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
 
         let pc = p_prompt.len()
         let rc = r_prompt.len()
-        if pc >= 8 && rc >= 8 {
+        if pc + rc > 0 {
             let raw_th_p = median_u64(p_th)
             let raw_th_r = median_u64(r_th)
             let raw_tt_p = median_u64(p_ttft)
@@ -89,10 +96,13 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let tt_w_sum: u64 = 0
             let tt_p_w: u64 = 0
             let tt_r_w: u64 = 0
+            let speed_w: u64 = 0
+            let speed_p: u64 = 0
+            let speed_r: u64 = 0
             let matched_p: u64 = 0
             let matched_r: u64 = 0
             let s: u64 = 0
-            while s < 4 {
+            while s < 12 {
                 let pn = p_s_th[s].len()
                 let rn = r_s_th[s].len()
                 if pn >= 3 && rn >= 3 {
@@ -100,8 +110,6 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                     w_sum = w_sum + w
                     th_p_w = th_p_w + median_u64(p_s_th[s].clone()) * w
                     th_r_w = th_r_w + median_u64(r_s_th[s].clone()) * w
-                    matched_p = matched_p + pn
-                    matched_r = matched_r + rn
                 }
                 let tpn = p_s_tt[s].len()
                 let trn = r_s_tt[s].len()
@@ -111,10 +119,24 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                     tt_p_w = tt_p_w + median_u64(p_s_tt[s].clone()) * tw
                     tt_r_w = tt_r_w + median_u64(r_s_tt[s].clone()) * tw
                 }
+                let sp = p_s_speed[s].len()
+                let sr = r_s_speed[s].len()
+                if sp >= 3 && sr >= 3 {
+                    let w = if sp < sr { sp } else { sr }
+                    speed_w = speed_w + w
+                    speed_p = speed_p + median_u64(p_s_speed[s].clone()) * w
+                    speed_r = speed_r + median_u64(r_s_speed[s].clone()) * w
+                    if tpn >= 3 && trn >= 3 && pn >= 3 && rn >= 3 {
+                        matched_p = matched_p + pn
+                        matched_r = matched_r + rn
+                    }
+                }
                 s = s + 1
             }
 
-            let matched_pct = if pc + rc > 0 { ((matched_p + matched_r) * 100) / (pc + rc) } else { 0 }
+            let matched_pct = rounded_mean((matched_p + matched_r) * 100, pc + rc)
+            let speed_diff = if speed_r > speed_p { speed_r - speed_p } else { speed_p - speed_r }
+            let speed_shift = pct_x10_ratio(speed_diff, speed_p) >= 200
             let think_from_zero = th_p_w == 0 && th_r_w > 0
             let adj_th_neg = th_r_w < th_p_w
             let adj_th_diff = if adj_th_neg { th_p_w - th_r_w } else { th_r_w - th_p_w }
@@ -127,9 +149,9 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let raw_th_diff = if raw_th_r > raw_th_p { raw_th_r - raw_th_p } else { raw_th_p - raw_th_r }
             let raw_th_pct = if raw_th_p > 0 { (raw_th_diff * 1000 + raw_th_p / 2) / raw_th_p } else { 0 }
 
-            let verdict = if w_sum < 6 || tt_w_sum < 6 || matched_pct < 50 {
+            let verdict = if pc < 8 || rc < 8 || w_sum < 6 || tt_w_sum < 6 || speed_w < 6 || matched_pct < 50 {
                 "Limited match"
-            } else if adj_th_pct >= 200 || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
+            } else if speed_shift || adj_th_pct >= 200 || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
                 "Observed shift"
             } else if raw_th_pct >= 250 && adj_th_pct < 150 {
                 "Workload mix shift"
@@ -137,19 +159,19 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 "Steady"
             }
 
-            let info = agy_model_by_enum(eid)
             rows.push(BehaviorChangeRow {
-                model_name: info.label,
+                model_name: label,
+                prior_cost: micro_to_x10000(p_cost), recent_cost: micro_to_x10000(r_cost),
                 prior_calls: pc,
                 recent_calls: rc,
                 matched_pct,
-                raw_think_prior: raw_th_p,
-                raw_think_recent: raw_th_r,
+                think_prior: if w_sum > 0 { rounded_mean(th_p_w, w_sum) } else { raw_th_p },
+                think_recent: if w_sum > 0 { rounded_mean(th_r_w, w_sum) } else { raw_th_r },
                 adj_think_delta_x10: adj_th_pct,
                 adj_think_neg: adj_th_neg,
                 think_from_zero,
-                raw_ttft_prior: raw_tt_p,
-                raw_ttft_recent: raw_tt_r,
+                ttft_prior: if tt_w_sum > 0 { rounded_mean(tt_p_w, tt_w_sum) } else { raw_tt_p },
+                ttft_recent: if tt_w_sum > 0 { rounded_mean(tt_r_w, tt_w_sum) } else { raw_tt_r },
                 adj_ttft_delta_x10: adj_tt_pct,
                 adj_ttft_neg: adj_tt_neg,
                 raw_out_prior: raw_out_p,
@@ -160,8 +182,8 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 wall_recent_ms: median_u64(r_wall),
                 cache_prior_x10: cache_hit_pct_x10(p_fresh, p_cache),
                 cache_recent_x10: cache_hit_pct_x10(r_fresh, r_cache),
-                tps_prior_x10: median_u64(p_tps),
-                tps_recent_x10: median_u64(r_tps),
+                tps_prior_x10: if speed_w > 0 { rounded_mean(speed_p, speed_w) } else { median_u64(p_tps) },
+                tps_recent_x10: if speed_w > 0 { rounded_mean(speed_r, speed_w) } else { median_u64(r_tps) },
                 verdict,
             })
         }
@@ -219,6 +241,14 @@ test "insights behavior change separates workload mix shift from observed shift"
     assert rows[0].verdict == "Workload mix shift"
     let ci: u64 = 0
     while ci < calls.len() {
+        calls[ci].hour_local = if calls[ci].day_local < "2026-12-22" { 6 } else { 20 }
+        ci = ci + 1
+    }
+    let peak = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
+    assert peak[0].verdict == "Limited match" && peak[0].matched_pct == 0
+    ci = 0
+    while ci < calls.len() {
+        calls[ci].hour_local = 14
         calls[ci].split_known = false
         ci = ci + 1
     }

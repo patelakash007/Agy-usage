@@ -2,7 +2,7 @@
 
 Read this alongside `AGENTS.md` before designing, editing, or rebuilding the `Agy-usage` dashboard (`index.html` and `blood/dashboard/`).
 
-> **Status:** The live `v1.0.0` dashboard currently uses the original 6-tab layout. This file defines the **permanent target design contract** for the dashboard redesign and all future UI work.
+> **Status:** The Blood renderer implements five tabs. This file defines the dashboard design contract for future UI work.
 
 ---
 

@@ -1,0 +1,106 @@
+namespace agy_usage
+
+fn success_rate(n: u64, failed: u64) -> str {
+    if n == 0 || failed > n { "—" } else { fmt_pct_x10(pct_x10_ratio(n - failed, n)) }
+}
+
+fn pattern(ins: AgyInsightsBundle) -> str {
+    let html = heading("Pattern", "All · workload")
+    let p = ins.prior_7d
+    let r = ins.recent_7d
+    let a = p.total_tokens
+    let b = r.total_tokens
+    let direction = if a == 0 && b > 0 { "↑ Active" } else if a == b { "→ Steady" } else if b > a { "↑ Growing" } else { "↓ Lighter" }
+    let change = delta_text(b, a)
+    let life = ins.lifetime
+    let s = ins.sessions
+    let days = period_days(ins)
+    let curve = Vec.new<u64>()
+    let heat = "<div class='heat'>"
+    let i: u64 = 0
+    while i < ins.heatmap_28d.len() {
+        let item = ins.heatmap_28d[i]
+        if i + 14 >= ins.heatmap_28d.len() { curve.push(item.tokens) }
+        let op = ["0.06", "0.2", "0.42", "0.7", "1"]
+        heat.push("<span aria-label='${day_label(item.day)} · ${fmt_compact_u64(item.tokens)}' style='opacity:${op[item.level]}'></span>")
+        i = i + 1
+    }
+    heat.push("</div>")
+    let split = if curve.len() > 7 { curve.len() - 7 } else { 0 }
+    html.push("<div class='band'><div class='row'><h1>${direction}</h1><b>${change}</b></div><span class='kicker'>Tokens · 14 days</span>")
+    html.push(plot_bars(curve.view_of(), split, "violet", "teal"))
+    html.push("<div class='row'><b>Prior 7d · ${fmt_compact_u64(a)}</b><b>Now 7d · ${fmt_compact_u64(b)}</b></div></div>")
+    let work = trio(stat(fmt_compact_u64(rounded_mean(life.total_tokens, days)), "Tokens / day"), stat(shown(fmt_x10_plain(rounded_mean(life.tasks * 10, days)), ins.has_scan), "Tasks / day"), stat(fmt_count_ui(rounded_mean(life.calls, days)), "Calls / day"))
+    work.push("<div class='two space'>")
+    if ins.has_scan {
+        work.push(pair("Tasks · 7d", fmt_count_ui(p.tasks), fmt_count_ui(r.tasks), p.tasks, r.tasks))
+        work.push(pair("Tokens / task · 7d", fmt_compact_u64(p.avg_tokens_task), fmt_compact_u64(r.avg_tokens_task), p.avg_tokens_task, r.avg_tokens_task))
+    }
+    work.push(stat(fmt_compact_u64(ins.prev_month.total_tokens), "Prior Mo"))
+    work.push(stat(fmt_compact_u64(ins.month_mtd.total_tokens), "Mo to date"))
+    work.push("</div>")
+    html.push(card(Card { title: "Workload", icon: "trend", badge: "All · daily mean" }, work))
+
+    let arc = Vec.new<u64>()
+    i = if ins.anchor_weeks.len() > 6 { ins.anchor_weeks.len() - 6 } else { 0 }
+    while i < ins.anchor_weeks.len() {
+        arc.push(ins.anchor_weeks[i].total_tokens)
+        i = i + 1
+    }
+    heat.push("<div class='row space'><small>${s.current_streak}d streak</small><b>${ins.longest_streak}d best</b></div><div class='sep'></div><h3>Tokens · 7d blocks</h3>")
+    heat.push(plot_bars(arc.view_of(), if arc.len() > 0 { arc.len() - 1 } else { 0 }, "violet", "peach"))
+    heat.push("<div class='row'><small>Earlier</small><small>Latest · to date</small></div>")
+    html.push(card(Card { title: "Activity", icon: "Pattern", badge: "28d · tokens" }, heat))
+    if !ins.has_scan { return html }
+    let clock = "<div class='row'><b>${ins.night_share_pct}% night</b><small>20–04 IST</small></div>"
+    clock.push(plot_bars(ins.hour_12_calls.view_of(), 9, "teal", "violet"))
+    clock.push("<div class='row muted'><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>")
+    clock.push("<div class='two space'>${stat(fmt_money_ui(ins.weekday_avg_usd_x10000), "Weekday / day")}${stat(fmt_money_ui(ins.weekend_avg_usd_x10000), "Weekend / day")}</div>")
+    html.push(card(Card { title: "Daily rhythm", icon: "time", badge: "All · calls" }, clock))
+
+    let sizes = [ins.prompt_under_50k, ins.prompt_50k_100k, ins.prompt_100k_200k, ins.prompt_over_200k]
+    let effort = [s.effort_low_x10, s.effort_medium_x10, s.effort_high_x10, s.effort_xhigh_x10, s.effort_other_x10]
+    let labels = ["&lt;50K", "50–100K", "100–200K", "200K+"]
+    let names = ["Low", "Med", "High", "XHigh", "Other"]
+    let dna = "<h3>Input size</h3><div class='four space center'>"
+    i = 0
+    while i < 4 {
+        let pct = pct_x10_ratio(sizes[i], ins.data_coverage.calls)
+        dna.push("<div><small>${labels[i]}</small><div><b>${fmt_pct_x10(pct)}</b></div>${track(pct, "violet")}</div>")
+        i = i + 1
+    }
+    dna.push("</div><div class='sep'></div><h3>Reasoning effort</h3><div class='five space center'>")
+    i = 0
+    while i < 5 {
+        dna.push("<div><small>${names[i]}</small><div><b>${fmt_pct_x10(effort[i])}</b></div>${track(effort[i], "teal")}</div>")
+        i = i + 1
+    }
+    dna.push("</div>")
+    html.push(card(Card { title: "Work mix", icon: "pie", badge: "All · calls" }, dna))
+    let gaps = ["&lt;1m", "1–5m", "5–30m", "30m+", "Switch"]
+    let reuse = "<div class='five center'>"
+    let rates = Vec.new<u64>()
+    i = 0
+    while i < ins.discoveries.reuse.len() && i < 5 {
+        let band = ins.discoveries.reuse[i]
+        let rate = cache_hit_pct_x10(band.fresh, band.cached)
+        rates.push(rate)
+        let label = if band.calls < 5 { "Est." } else { fmt_pct_x10(rate) }
+        reuse.push("<div><b>${label}</b><div><small>${gaps[i]}</small></div></div>")
+        i = i + 1
+    }
+    reuse.push("</div>")
+    html.push(card(Card { title: "Cache after breaks", icon: "bolt", badge: "All · hit rate" }, "${plot_bars(rates.view_of(), 4, "teal", "peach")}${reuse}"))
+    let t = ins.task_insights
+    let reliability = trio(stat(success_rate(ins.data_coverage.calls, ins.failed_calls), "Calls"), stat(success_rate(t.tasks, t.failed_tasks), "Tasks"), stat(success_rate(ins.total_tools, ins.total_tool_failures), "Tools"))
+    reliability.push("<div class='two space'>")
+    reliability.push(stat(fmt_count_ui(s.sessions), "Sessions"))
+    reliability.push(stat(fmt_ms_long(s.median_session_sec * 1000), "Typical session"))
+    reliability.push(stat(fmt_money_ui(ins.busiest_day_usd_x10000), "Peak day · ${day_label(ins.busiest_day)}"))
+    reliability.push(stat(fmt_money_ui(t.cost_max_x10000), "Top task · ${day_label(t.cost_max_day)}"))
+    reliability.push(stat(fmt_count_ui(ins.compactions), "Memory cleanups"))
+    reliability.push(stat(fmt_count_ui(ins.anomaly_days.len()), "Peak outliers · top 3"))
+    reliability.push("</div>")
+    html.push(card(Card { title: "Reliability", icon: "spark", badge: "All · success" }, reliability))
+    html
+}

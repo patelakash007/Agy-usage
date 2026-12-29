@@ -1,35 +1,4 @@
 namespace agy_usage
-
-// Zero-JS Pencil Dashboard helpers.
-// Every card is: title + plain-English takeaway + one visual + numbers.
-// Model names always carry their reasoning effort (variant labels).
-
-pub struct CardArgs {
-    pub title: str
-    pub contents: str
-    pub badge: str
-    pub tone: str
-}
-
-pub struct FigPair {
-    pub value: str
-    pub label: str
-}
-
-pub struct StackSeg {
-    pub label: str
-    pub value: str
-    pub pct_x10: u64
-    pub color: str
-}
-
-pub struct RingSpec {
-    pub value: str
-    pub label: str
-    pub pct: u64
-    pub color: str
-}
-
 pub fn html_escape(text: str) -> str {
     let out = ""
     let n = text.len()
@@ -53,488 +22,73 @@ pub fn html_escape(text: str) -> str {
     out
 }
 
-pub fn view_note(text: str) -> str {
-    "<p class=\"kpi-sub\">${html_escape(text)}</p>"
+fn glyph(key: str) -> str {
+    let d = if key == "Overview" { "M3 10 12 3 21 10V21H15V14H9V21H3Z" }
+        else if key == "Usage" { "M3 18A10 10 0 1 1 21 18M12 14 17 9M10 15A2 2 0 1 0 14 15A2 2 0 1 0 10 15" }
+        else if key == "Behaviour" { "M2 12H7L10 4 14 20 17 12H22" }
+        else if key == "Pattern" { "M4 20V13M10 20V5M16 20V9M22 20V2" }
+        else if key == "Model" { "M12 2 22 7 12 12 2 7ZM2 12 12 17 22 12M2 17 12 22 22 17" }
+        else if key == "pie" { "M10 3A9 9 0 1 0 21 14H10ZM14 2V10H22A9 9 0 0 0 14 2" }
+        else if key == "time" { "M3 12A9 9 0 1 0 21 12A9 9 0 1 0 3 12M12 7V12L16 14" }
+        else if key == "moon" { "M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z" }
+        else if key == "sun" { "M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5" }
+        else if key == "spark" { "M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4ZM19 2V8M16 5H22" }
+        else if key == "bolt" { "M14 2 4 14H11L10 22 20 10H13Z" }
+        else { "M3 16 10 9 14 13 21 6M15 6H21V12" }
+    "<svg aria-hidden='true' width='20' height='20' viewBox='0 0 24 24'><path fill='none' stroke='currentColor' stroke-width='2' stroke-linejoin='round' stroke-linecap='round' d='${d}'/></svg>"
 }
 
-fn view_lead(text: str) -> str {
-    "<p class=\"lead\">${html_escape(text)}</p>"
+struct Card {
+    title: str
+    icon: str
+    badge: str
 }
 
-pub fn view_figure(fig: FigPair) -> str {
-    "<div class=\"figure\"><b>${html_escape(fig.value)}</b><span>${html_escape(fig.label)}</span></div>"
+fn card(spec: Card, body: str) -> str {
+    let key = spec.icon
+    let tag = spec.badge
+    let title = spec.title
+    let tone = if key == "bolt" || key == "Usage" || key == "time" { "orange" }
+        else if key == "Model" || key == "trend" || key == "spark" { "green" } else { "purple" }
+    let badge = if tag == "" { "" } else { "<span class='badge'>${tag}</span>" }
+    "<article><div class='head'><div class='icon ${tone}'>${glyph(key)}</div><h2>${title}</h2>${badge}</div>${body}</article>"
 }
 
-pub fn view_figures3(f1: FigPair, f2: FigPair, f3: FigPair) -> str {
-    "<div class=\"figures\">${view_figure(f1)}${view_figure(f2)}${view_figure(f3)}</div>"
+fn heading(title: str, tag: str) -> str {
+    "<div class='lead'><h1>${title}</h1><span class='chip'>${tag}</span></div>"
 }
 
-pub fn view_figures2(f1: FigPair, f2: FigPair) -> str {
-    "<div class=\"figures figures-2\">${view_figure(f1)}${view_figure(f2)}</div>"
+fn stat(value: str, label: str) -> str {
+    "<div class='stat'><b>${value}</b><small>${label}</small></div>"
 }
 
-pub fn view_line(label: str, value: str) -> str {
-    "<div class=\"reading\"><span>${html_escape(label)}</span><b>${html_escape(value)}</b></div>"
+fn trio(a: str, b: str, c: str) -> str {
+    "<div class='three'>${a}${b}${c}</div>"
 }
 
-pub fn view_chips(items: [FigPair]) -> str {
-    let out = "<div class=\"stat-grid\">"
-    let i: u64 = 0
-    while i < items.len() {
-        out.push("<div class=\"stat-chip\"><b>${html_escape(items[i].value)}</b><span>${html_escape(items[i].label)}</span></div>")
-        i = i + 1
-    }
-    out.push("</div>")
-    out
+fn pair(label: str, a: str, b: str, before: u64, after: u64) -> str {
+    let arrow = if a == "—" || b == "—" || before == after { "→" } else if before < after { "↑" } else { "↓" }
+    "<div class='pair'><small>${label}</small><b>${a}<i>${arrow}</i>${b}</b></div>"
 }
 
-pub fn view_ring(spec: RingSpec) -> str {
-    let p = if spec.pct > 100 { 100 } else { spec.pct }
-    let dash = (p * 201 + 50) / 100
-    "<div class=\"ring-wrap\"><svg viewBox=\"0 0 80 80\" class=\"ring\" aria-hidden=\"true\"><circle cx=\"40\" cy=\"40\" r=\"32\" fill=\"none\" stroke=\"var(--soft)\" stroke-width=\"10\"/><circle cx=\"40\" cy=\"40\" r=\"32\" fill=\"none\" stroke=\"${html_escape(spec.color)}\" stroke-width=\"10\" stroke-linecap=\"round\" stroke-dasharray=\"${dash} 201\" transform=\"rotate(-90 40 40)\"/><text x=\"40\" y=\"46\" text-anchor=\"middle\" class=\"ring-val\">${html_escape(spec.value)}</text></svg><span class=\"ring-label\">${html_escape(spec.label)}</span></div>"
+fn track(pct: u64, color: str) -> str {
+    let width = if pct > 1000 { 1000 } else { pct }
+    "<div class='track'><span style='width:${fmt_x10_plain(width)}%;background:var(--${color})'></span></div>"
 }
 
-pub fn view_rings3(r1: RingSpec, r2: RingSpec, r3: RingSpec) -> str {
-    "<div class=\"rings\">${view_ring(r1)}${view_ring(r2)}${view_ring(r3)}</div>"
+fn bar(label: str, amount: str, pct: u64, color: str) -> str {
+    "<div class='space'><div class='barlabel'><span>${label}</span><b>${amount}</b></div>${track(pct, color)}</div>"
 }
 
-pub fn view_anomaly_card(title: str, badge: str, chips: [FigPair]) -> str {
-    "<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(title)}</div><span class=\"pill pill-amber\">${html_escape(badge)}</span></div>${view_chips(chips)}</div>"
+fn shown(value: str, valid: bool) -> str {
+    if valid { value.clone() } else { "—" }
 }
 
-pub fn view_bar(label: str, value_text: str, pct: u64, color: str) -> str {
-    let w = if pct > 100 { 100 } else { pct }
-    "<div class=\"bar-row\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>${html_escape(value_text)}</b></div><div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:${w}%;background:${html_escape(color)}\"></div></div></div>"
+fn speed(value: u64) -> str {
+    fmt_tps_x10(value).replace(" tok/s", "")
 }
 
-pub fn view_zero_bar(label: str) -> str {
-    "<div class=\"bar-row bar-zero\"><div class=\"bar-head\"><span>${html_escape(label)}</span><b>$0.00</b></div></div>"
-}
-
-pub fn view_card(args: CardArgs) -> str {
-    let tag = if args.badge.len() > 0 {
-        "<span class=\"pill pill-${html_escape(args.tone)}\">${html_escape(args.badge)}</span>"
-    } else { "" }
-    "<div class=\"card insight\"><div class=\"row-between\"><h3>${html_escape(args.title)}</h3>${tag}</div>${args.contents}</div>"
-}
-
-fn fold_card(args: CardArgs) -> str {
-    "<details class=\"card fold\" style=\"--accent:var(--${if args.tone == "blue" { "cyan" } else if args.tone == "green" { "lime" } else if args.tone == "amber" { "orange" } else { "pink" }})\"><summary><h3>${html_escape(args.title)}</h3><small>${html_escape(args.badge)}</small></summary><div>${args.contents}</div></details>"
-}
-
-fn tag_card(card_html: str, tab: str) -> str {
-    card_html.replace("<div class=\"card insight\">", "<div class=\"card insight\" data-tab=\"${tab}\">")
-}
-
-fn view_details(label: str, hint: str, body: str) -> str {
-    "<details><summary><span>${html_escape(label)}</span><span class=\"pill\">${html_escape(hint)}</span></summary><div class=\"det-body\">${body}</div></details>"
-}
-
-fn view_stack(segs: [StackSeg]) -> str {
-    let bar = "<div class=\"stack-bar\">"
-    let leg = "<div class=\"stat-grid\">"
-    let i: u64 = 0
-    while i < segs.len() {
-        let s = segs[i]
-        let w = (s.pct_x10 + 5) / 10
-        if s.pct_x10 > 0 {
-            let ww = if w == 0 { 1 } else if w > 100 { 100 } else { w }
-            bar.push("<i style=\"width:${ww}%;background:${html_escape(s.color)}\"></i>")
-        }
-        let card_val = if s.value.len() > 0 { "${s.value} · ${fmt_pct_x10(s.pct_x10)}" } else { fmt_pct_x10(s.pct_x10) }
-        leg.push("<div class=\"stat-chip\"><b>${html_escape(card_val)}</b><span>${html_escape(s.label)}</span></div>")
-        i = i + 1
-    }
-    bar.push("</div>")
-    leg.push("</div>")
-    "${bar}${leg}"
-}
-
-fn period_range(s: PeriodSlice) -> str {
-    if s.start_day.len() == 10 && s.end_day.len() == 10 {
-        "${day_label(s.start_day)} – ${day_label(s.end_day)}"
-    } else {
-        s.label.clone()
-    }
-}
-
-fn short_model_name(name: str) -> str {
-    if name.starts_with("Gemini 4 ") { return name[9..name.len()].clone() }
-    if name.starts_with("Gemini ") { return name[7..name.len()].clone() }
-    if name.starts_with("Claude ") { return name[7..name.len()].clone() }
-    name.clone()
-}
-
-fn top_tool_cats_by_median(ins: AgyInsightsBundle, limit: u64) -> Vec<ToolCatStat> {
-    let raw = ins.tool_cats
-    let out = Vec.new<ToolCatStat>()
-    let used = Vec.filled<bool>(raw.len(), false)
-    let k: u64 = 0
-    while k < raw.len() && k < limit {
-        let best: u64 = std.u64.MAX
-        let j: u64 = 0
-        while j < raw.len() {
-            if !used[j] && (best == std.u64.MAX || raw[j].median_ms > raw[best].median_ms) {
-                best = j
-            }
-            j = j + 1
-        }
-        if best != std.u64.MAX {
-            used[best] = true
-            out.push(raw[best].clone())
-        }
-        k = k + 1
-    }
-    out
-}
-
-fn top_models_by_tool_fail(ins: AgyInsightsBundle, limit: u64) -> Vec<ModelStat> {
-    let raw = ins.all_variant_models
-    let out = Vec.new<ModelStat>()
-    let used = Vec.filled<bool>(raw.len(), false)
-    let k: u64 = 0
-    while k < raw.len() && k < limit {
-        let best: u64 = std.u64.MAX
-        let j: u64 = 0
-        while j < raw.len() {
-            if !used[j] && (best == std.u64.MAX || raw[j].tool_fail_x10 > raw[best].tool_fail_x10) {
-                best = j
-            }
-            j = j + 1
-        }
-        if best != std.u64.MAX {
-            used[best] = true
-            out.push(raw[best].clone())
-        }
-        k = k + 1
-    }
-    out
-}
-
-fn top_models_by_cost(models: [ModelStat], limit: u64) -> Vec<ModelStat> {
-    let out = Vec.new<ModelStat>()
-    let used = Vec.filled<bool>(models.len(), false)
-    let k: u64 = 0
-    while k < models.len() && k < limit {
-        let best: u64 = std.u64.MAX
-        let j: u64 = 0
-        while j < models.len() {
-            if !used[j] && (best == std.u64.MAX || models[j].cost_x10000 > models[best].cost_x10000) {
-                best = j
-            }
-            j = j + 1
-        }
-        if best != std.u64.MAX {
-            used[best] = true
-            out.push(models[best].clone())
-        }
-        k = k + 1
-    }
-    out
-}
-
-fn tool_smooth_x10(ins: AgyInsightsBundle) -> u64 {
-    if ins.total_tools == 0 { return 0 }
-    let ok_cnt = if ins.total_tools > ins.total_tool_failures { ins.total_tools - ins.total_tool_failures } else { 0 }
-    pct_x10_ratio(ok_cnt, ins.total_tools)
-}
-
-fn tool_stack_segments(ins: AgyInsightsBundle) -> Vec<StackSeg> {
-    let t_segs = Vec.new<StackSeg>()
-    let t_cols = ["var(--yellow)", "var(--cyan)", "var(--pink)", "var(--lime)", "var(--orange)"]
-    let t_shown: u64 = 0
-    let tlim = if ins.tool_cats.len() < 5 { ins.tool_cats.len() } else { 5 }
-    let ti: u64 = 0
-    while ti < tlim {
-        let tc = ins.tool_cats[ti]
-        t_shown = t_shown + tc.count
-        t_segs.push(StackSeg {
-            label: tc.category.clone(),
-            value: fmt_commas(tc.count),
-            pct_x10: pct_x10_ratio(tc.count, ins.total_tools),
-            color: t_cols[ti].clone(),
-        })
-        ti = ti + 1
-    }
-    if ins.total_tools > t_shown {
-        let rem = ins.total_tools - t_shown
-        t_segs.push(StackSeg { label: "Other actions", value: fmt_commas(rem), pct_x10: pct_x10_ratio(rem, ins.total_tools), color: "var(--muted)" })
-    }
-    t_segs
-}
-
-fn capacity_verdict_rank(v: str) -> u64 {
-    if v == "Frequently constrained" { 3 }
-    else if v == "Occasionally constrained" { 2 }
-    else if v == "Need more cap checks" { 1 }
-    else { 0 }
-}
-
-fn worse_capacity_verdict(a: str, b: str) -> str {
-    if capacity_verdict_rank(a) >= capacity_verdict_rank(b) { a.clone() } else { b.clone() }
-}
-
-fn money_or_dash(v: u64) -> str {
-    if v > 0 { fmt_money_ui(v) } else { "—" }
-}
-
-fn quota_color(pct: u64) -> str {
-    if pct >= 85 { "var(--red)" } else if pct >= 60 { "var(--orange)" } else { "var(--lime)" }
-}
-
-fn delta_pct_text(prior: u64, recent: u64) -> str {
-    if prior == 0 && recent == 0 { return "—" }
-    if prior == 0 { return "new" }
-    let up = recent >= prior
-    let diff = if up { recent - prior } else { prior - recent }
-    let pct = pct_x10_ratio(diff, prior)
-    let sign = if up { "+" } else { "−" }
-    "${sign}${fmt_pct_x10(pct)}"
-}
-
-fn behavior_plain(b: BehaviorChangeRow) -> str {
-    if b.verdict == "Limited match" { return "Too few comparable calls with timing and reasoning data." }
-    let think_txt = if b.verdict == "Limited match" { "—" } else if b.think_from_zero { "new" } else {
-        let sign = if b.adj_think_neg { "−" } else { "+" }
-        "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
-    }
-    let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
-    let ttft_txt = if b.verdict == "Limited match" { "—" } else { "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}" }
-    if b.verdict == "Steady" {
-        "Steady on same-size prompts."
-    } else if b.verdict == "Observed shift" {
-        "Same-size prompts moved: reasoning ${think_txt}, first word ${ttft_txt}."
-    } else if b.verdict == "Workload mix shift" {
-        "Prompts changed size; same-size calls steady."
-    } else {
-        "Only ${b.matched_pct}% same-size match."
-    }
-}
-
-fn view_quota_pool(cap: PoolCapacity, label: str) -> str {
-    let b5 = quota_usage("5h", cap.live_5h_x10000, cap.cap_5h_p50_x10000, cap.live_5h_pct)
-    let bw = quota_usage("7 days", cap.weekly_demand_x10000, cap.cap_wk_p50_x10000, cap.demand_pct)
-    let bm = quota_usage("Month", cap.month_mtd_x10000, cap.month_cap_x10000, cap.month_pct)
-    "<div class=\"quota-pool\"><h4>${html_escape(label)}</h4>${b5}${bw}${bm}</div>"
-}
-
-fn quota_usage(label: str, used: u64, cap: u64, pct: u64) -> str {
-    if cap == 0 { return view_note("${label} · ${fmt_money_ui(used)} used · no estimate") }
-    view_bar(label, "${fmt_money_ui(used)} / ${fmt_money_ui(cap)} · ${pct}%", pct, quota_color(pct))
-}
-
-fn view_quota_summary(ins: AgyInsightsBundle) -> str {
-    let gem = ins.gemini_cap
-    let tp = ins.tp_cap
-    "${quota_usage("Gemini", gem.weekly_demand_x10000, gem.cap_wk_p50_x10000, gem.demand_pct)}${quota_usage("Claude & GPT", tp.weekly_demand_x10000, tp.cap_wk_p50_x10000, tp.demand_pct)}"
-}
-
-fn view_behavior_row(b: BehaviorChangeRow) -> str {
-    let think_txt = if b.verdict == "Limited match" { "—" } else if b.think_from_zero { "new" } else {
-        let sign = if b.adj_think_neg { "−" } else { "+" }
-        "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
-    }
-    let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
-    let ttft_txt = if b.verdict == "Limited match" { "—" } else { "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}" }
-    let work_txt = delta_pct_text(b.prompt_prior, b.prompt_recent)
-    let tps_txt = "${b.tps_prior_x10 / 10}.${b.tps_prior_x10 % 10}→${b.tps_recent_x10 / 10}.${b.tps_recent_x10 % 10}"
-    let wall_txt = "${fmt_ms_human(b.wall_prior_ms)}→${fmt_ms_human(b.wall_recent_ms)}"
-    let cache_txt = "${b.cache_prior_x10 / 10}→${b.cache_recent_x10 / 10}%"
-    let pill_t = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else if b.verdict == "Workload mix shift" { "blue" } else { "purple" }
-    let plain = behavior_plain(b)
-    let det = view_chips([FigPair { value: "${fmt_commas(b.raw_think_prior)} → ${fmt_commas(b.raw_think_recent)}", label: "Thinking median" }, FigPair { value: "${fmt_compact_u64(b.prompt_prior)} → ${fmt_compact_u64(b.prompt_recent)}", label: "Prompt median" }, FigPair { value: "${fmt_ms_human(b.raw_ttft_prior)} → ${fmt_ms_human(b.raw_ttft_recent)}", label: "First word" }, FigPair { value: "${fmt_ms_human(b.wall_prior_ms)} → ${fmt_ms_human(b.wall_recent_ms)}", label: "Call time" }, FigPair { value: "${fmt_tps_x10(b.tps_prior_x10)} → ${fmt_tps_x10(b.tps_recent_x10)}", label: "Typing speed" }, FigPair { value: "${fmt_pct_x10(b.cache_prior_x10)} → ${fmt_pct_x10(b.cache_recent_x10)}", label: "Cache hit" }, FigPair { value: "${fmt_commas(b.raw_out_prior)} → ${fmt_commas(b.raw_out_recent)}", label: "Reply length" }, FigPair { value: "${fmt_commas(b.prior_calls)} → ${fmt_commas(b.recent_calls)}", label: "Calls" }, FigPair { value: "${b.matched_pct}%", label: "Same-size match" }])
-    "<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><p class=\"kpi-sub\">${html_escape(plain)}</p><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div><div class=\"bstat\"><b>${html_escape(tps_txt)}</b><span>typing speed</span></div><div class=\"bstat\"><b>${html_escape(wall_txt)}</b><span>call time</span></div><div class=\"bstat\"><b>${html_escape(cache_txt)}</b><span>cache</span></div></div>${view_details("See the raw before/after", "${b.prior_calls} → ${b.recent_calls} calls", det)}</div>"
-}
-
-fn view_behavior_summary(ins: AgyInsightsBundle) -> str {
-    if ins.behavior_rows.len() == 0 {
-        return view_note("Needs at least 8 calls in both the prior and recent 7 days for the same model+effort.")
-    }
-    let out = ""
-    let i: u64 = 0
-    while i < ins.behavior_rows.len() {
-        let b = ins.behavior_rows[i]
-        let pill_t = if b.verdict == "Observed shift" { "amber" } else if b.verdict == "Steady" { "green" } else if b.verdict == "Workload mix shift" { "blue" } else { "purple" }
-        let think_txt = if b.verdict == "Limited match" { "—" } else if b.think_from_zero { "new" } else {
-            let sign = if b.adj_think_neg { "−" } else { "+" }
-            "${sign}${fmt_pct_x10(b.adj_think_delta_x10)}"
-        }
-        let ttft_sign = if b.adj_ttft_neg { "−" } else { "+" }
-        let ttft_txt = if b.verdict == "Limited match" { "—" } else { "${ttft_sign}${fmt_pct_x10(b.adj_ttft_delta_x10)}" }
-        let work_txt = delta_pct_text(b.prompt_prior, b.prompt_recent)
-        out.push("<div class=\"behav\"><div class=\"behav-top\"><div class=\"behav-name\">${html_escape(b.model_name)}</div><span class=\"pill pill-${pill_t}\">${html_escape(b.verdict)}</span></div><div class=\"behav-grid\"><div class=\"bstat\"><b>${html_escape(think_txt)}</b><span>reasoning</span></div><div class=\"bstat\"><b>${html_escape(work_txt)}</b><span>workload</span></div><div class=\"bstat\"><b>${html_escape(ttft_txt)}</b><span>first word</span></div></div></div>")
-        i = i + 1
-    }
-    out
-}
-
-fn view_top3_cards(ins: AgyInsightsBundle) -> str {
-    let models = ins.all_variant_models
-    if models.len() == 0 { return view_note("No per-model data available yet.") }
-    let total_calls = if ins.lifetime.calls > 0 { ins.lifetime.calls } else { 1 }
-    let lim = if models.len() < 3 { models.len() } else { 3 }
-    let out = ""
-    let i: u64 = 0
-    while i < lim {
-        let m = models[i]
-        let pool_cap = if m.pool == "3p" { ins.tp_cap.cap_wk_p50_x10000 } else { ins.gemini_cap.cap_wk_p50_x10000 }
-        let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
-        let verdict = unlimited_verdict(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
-        let vcolor = verdict_color(verdict)
-        let needs = unlimited_needs(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
-        let share = pct_x10_ratio(m.calls, total_calls)
-        let share_pct = (share + 5) / 10
-        let color = if i == 0 { "var(--yellow)" } else if i == 1 { "var(--cyan)" } else { "var(--pink)" }
-        let chips = ""
-        chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.calls)}</b><span>Calls</span></div>")
-        chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cost_x10000)}</b><span>API value</span></div>")
-        chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.cache_hit_x10)}</b><span>Cache hit</span></div>")
-        chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.ttft_p50_ms)}</b><span>First word</span></div>")
-        chips.push("<div class=\"stat-chip\"><b>${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Typing speed</span></div>")
-        chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.mean_cost_task_x10000)}</b><span>Cost/task</span></div>")
-        let status = if verdict == "Practically unlimited" { "Yes" } else if verdict == "Not yet" { "No" } else { "?" }
-        let bar = "<div class=\"bar-track\"><div class=\"bar-fill\" style=\"width:${share_pct}%\"></div></div>"
-        let title = "<div class=\"rank-title\"><span>${html_escape(short_model_name(m.name))}</span><b>${fmt_pct_x10(share)}</b></div>"
-        out.push("<details class=\"rank\" style=\"--paint:${color}\"><summary><span class=\"medal\">${i + 1}</span><div class=\"rank-info\">${title}${bar}</div><span class=\"pill pill-${vcolor}\" aria-label=\"Practically unlimited? ${html_escape(verdict)}\">${status}</span></summary><p class=\"verdict-needs\">${html_escape(needs)}</p><div class=\"stat-grid\">${chips}</div></details>")
-        i = i + 1
-    }
-    out
-}
-
-fn view_model_share(models: [ModelStat], total_calls: u64, limit: u64) -> str {
-    if models.len() == 0 { return view_note("No per-model data available yet.") }
-    let total = if total_calls > 0 { total_calls } else { 1 }
-    let colors = ["var(--yellow)", "var(--cyan)", "var(--pink)", "var(--lime)", "var(--orange)", "var(--purple)"]
-    let lim = if models.len() < limit { models.len() } else { limit }
-    let call_segs = Vec.new<StackSeg>()
-    let shown: u64 = 0
-    let i: u64 = 0
-    while i < lim {
-        let m = models[i]
-        shown = shown + m.calls
-        call_segs.push(StackSeg { label: short_model_name(m.name), value: "${fmt_commas(m.calls)} calls", pct_x10: pct_x10_ratio(m.calls, total), color: colors[i % colors.len()].clone() })
-        i = i + 1
-    }
-    if total > shown {
-        call_segs.push(StackSeg { label: "Other variants", value: "${fmt_commas(total - shown)} calls", pct_x10: pct_x10_ratio(total - shown, total), color: "var(--muted)" })
-    }
-    let cost_models = top_models_by_cost(models, limit)
-    let total_cost: u64 = 0
-    let ci: u64 = 0
-    while ci < models.len() {
-        total_cost = total_cost + models[ci].cost_x10000
-        ci = ci + 1
-    }
-    let total_cost_safe = if total_cost > 0 { total_cost } else { 1 }
-    let cost_segs = Vec.new<StackSeg>()
-    let cost_shown: u64 = 0
-    let cj: u64 = 0
-    while cj < cost_models.len() {
-        let m = cost_models[cj]
-        cost_shown = cost_shown + m.cost_x10000
-        cost_segs.push(StackSeg { label: short_model_name(m.name), value: fmt_money_ui(m.cost_x10000), pct_x10: pct_x10_ratio(m.cost_x10000, total_cost_safe), color: colors[cj % colors.len()].clone() })
-        cj = cj + 1
-    }
-    if total_cost > cost_shown {
-        cost_segs.push(StackSeg { label: "Other variants", value: fmt_money_ui(total_cost - cost_shown), pct_x10: pct_x10_ratio(total_cost - cost_shown, total_cost_safe), color: "var(--muted)" })
-    }
-    let cost_html = if total_cost > 0 { "<div class=\"kpi-sub\">By API value</div>${view_stack(cost_segs.view_of())}" } else { "" }
-    "<div class=\"kpi-sub\">By calls</div>${view_stack(call_segs.view_of())}${cost_html}"
-}
-
-fn view_spark_row(label: str, values: [u64], color: str, latest: str) -> str {
-    if values.len() == 0 { return "" }
-    let max_v: u64 = 1
-    let i: u64 = 0
-    while i < values.len() {
-        if values[i] > max_v { max_v = values[i] }
-        i = i + 1
-    }
-    let bars = ""
-    i = 0
-    while i < values.len() {
-        let h = (values[i] * 100 + max_v / 2) / max_v
-        let hh = if values[i] > 0 && h < 6 { 6 } else { h }
-        bars.push("<i class=\"spark-bar\" style=\"height:${hh}%;background:${html_escape(color)}\"></i>")
-        i = i + 1
-    }
-    "<div class=\"spark-row\"><span class=\"spark-label\">${html_escape(label)}</span><span class=\"spark-bars\">${bars}</span><span class=\"spark-val\">${html_escape(latest)}</span></div>"
-}
-
-fn view_weekly_trends(ins: AgyInsightsBundle) -> str {
-    if ins.week_trends.len() == 0 { return view_note("No weekly trends yet.") }
-    let start = if ins.week_trends.len() > 5 { ins.week_trends.len() - 5 } else { 0 }
-    let cache = Vec.new<u64>()
-    let ttft = Vec.new<u64>()
-    let tps = Vec.new<u64>()
-    let fail = Vec.new<u64>()
-    let i = start
-    while i < ins.week_trends.len() {
-        let w = ins.week_trends[i]
-        cache.push(w.cache_hit_x10)
-        ttft.push(w.ttft_p50_ms)
-        tps.push(w.tps_p50_x10)
-        fail.push(w.failure_x10)
-        i = i + 1
-    }
-    let last = ins.week_trends[ins.week_trends.len() - 1]
-    "${view_spark_row("Cache", cache.view_of(), "var(--cyan)", fmt_pct_x10(last.cache_hit_x10))}${view_spark_row("First word", ttft.view_of(), "var(--orange)", fmt_ms_human(last.ttft_p50_ms))}${view_spark_row("Speed", tps.view_of(), "var(--lime)", fmt_tps_x10(last.tps_p50_x10))}${view_spark_row("Fail", fail.view_of(), "var(--pink)", fmt_pct_x10(last.failure_x10))}"
-}
-
-fn view_prompt_size(ins: AgyInsightsBundle) -> str {
-    let total = ins.prompt_under_50k + ins.prompt_50k_100k + ins.prompt_100k_200k + ins.prompt_over_200k
-    if total == 0 { return view_note("No prompt sizes recorded yet.") }
-    let segs = [
-        StackSeg { label: "Under 50K", value: fmt_commas(ins.prompt_under_50k), pct_x10: pct_x10_ratio(ins.prompt_under_50k, total), color: "var(--yellow)" },
-        StackSeg { label: "50–100K", value: fmt_commas(ins.prompt_50k_100k), pct_x10: pct_x10_ratio(ins.prompt_50k_100k, total), color: "var(--cyan)" },
-        StackSeg { label: "100–200K", value: fmt_commas(ins.prompt_100k_200k), pct_x10: pct_x10_ratio(ins.prompt_100k_200k, total), color: "var(--pink)" },
-        StackSeg { label: "200K+", value: fmt_commas(ins.prompt_over_200k), pct_x10: pct_x10_ratio(ins.prompt_over_200k, total), color: "var(--purple)" },
-    ]
-    view_stack(segs)
-}
-
-fn view_weekday_weekend(ins: AgyInsightsBundle) -> str {
-    let wd = ins.weekday_avg_usd_x10000
-    let we = ins.weekend_avg_usd_x10000
-    let peak = if wd > we { wd } else { we }
-    let peak_safe = if peak > 0 { peak } else { 1 }
-    "${view_bar("Weekday avg", fmt_money_ui(wd), (wd * 100 + peak_safe / 2) / peak_safe, "var(--cyan)")}${view_bar("Weekend avg", fmt_money_ui(we), (we * 100 + peak_safe / 2) / peak_safe, "var(--pink)")}"
-}
-
-fn view_task_patterns(ins: AgyInsightsBundle) -> str {
-    let ti = ins.task_insights
-    let peak = if ti.cost_max_x10000 > 0 { ti.cost_max_x10000 } else { 1 }
-    let p50 = (ti.cost_p50_x10000 * 100 + peak / 2) / peak
-    let p90 = (ti.cost_p90_x10000 * 100 + peak / 2) / peak
-    let p95 = (ti.cost_p95_x10000 * 100 + peak / 2) / peak
-    let figs = view_figures3(FigPair { value: fmt_money_ui(ti.cost_p50_x10000), label: "Typical task" }, FigPair { value: fmt_money_ui(ti.cost_max_x10000), label: "Most expensive" }, FigPair { value: fmt_commas(ti.tasks), label: "Tasks" })
-    let bars = "${view_bar("Typical (p50)", fmt_money_ui(ti.cost_p50_x10000), p50, "var(--yellow)")}${view_bar("90th percentile", fmt_money_ui(ti.cost_p90_x10000), p90, "var(--cyan)")}${view_bar("95th percentile", fmt_money_ui(ti.cost_p95_x10000), p95, "var(--pink)")}${view_bar("Most expensive", fmt_money_ui(ti.cost_max_x10000), 100, "var(--orange)")}"
-    let lines = view_chips([FigPair { value: "${ti.tasks_per_active_day_x10 / 10}.${ti.tasks_per_active_day_x10 % 10}", label: "Tasks/active day" }, FigPair { value: fmt_pct_x10(ti.mixed_pct_x10), label: "Mixed-model tasks" }, FigPair { value: "${fmt_commas(ti.failed_tasks)} (${fmt_pct_x10(ti.failed_pct_x10)})", label: "Failed tasks" }, FigPair { value: fmt_ms_long(ti.duration_max_ms), label: "Longest task" }, FigPair { value: "${ti.most_tools} on ${day_label(ti.most_tools_day)}", label: "Most tools in a task" }])
-    let det = view_chips([FigPair { value: "${fmt_commas(ti.calls_p50)} / ${fmt_compact_u64(ti.tokens_p50)} / ${fmt_commas(ti.tools_p50)}", label: "Median calls / tokens / tools" }, FigPair { value: fmt_ms_human(ti.duration_p50_ms), label: "Median task duration" }, FigPair { value: "${fmt_money_ui(ti.cost_max_x10000)} · ${fmt_compact_u64(ti.cost_max_tokens)}", label: "Top task on ${day_label(ti.cost_max_day)}" }])
-    "${figs}${view_details("Cost and timing", "per task", "${bars}${lines}${det}")}"
-}
-
-fn view_model_timeline(ins: AgyInsightsBundle) -> str {
-    if ins.all_variant_models.len() == 0 { return view_note("No model history yet.") }
-    let first_day = ins.data_coverage.first_day
-    let last_day = ins.data_coverage.last_day
-    if first_day.len() != 10 || last_day.len() != 10 { return view_note("No model history yet.") }
-    let total_days = days_between(first_day, last_day) + 1
-    let total_safe = if total_days > 0 { total_days } else { 1 }
-    let colors = ["var(--yellow)", "var(--cyan)", "var(--pink)", "var(--lime)", "var(--orange)"]
-    let lim = if ins.all_variant_models.len() < 5 { ins.all_variant_models.len() } else { 5 }
-    let out = ""
-    let i: u64 = 0
-    while i < lim {
-        let m = ins.all_variant_models[i]
-        let start_off = days_between(first_day, m.first_day)
-        let end_off = days_between(first_day, m.last_day)
-        let left = (start_off * 100 + total_safe / 2) / total_safe
-        let span = if end_off >= start_off { end_off - start_off + 1 } else { 1 }
-        let width = (span * 100 + total_safe / 2) / total_safe
-        let w = if width < 3 { 3 } else if width > 100 { 100 } else { width }
-        out.push("<div class=\"timeline-row\"><span class=\"timeline-name\">${html_escape(short_model_name(m.name))}</span><span class=\"timeline-track\"><i style=\"left:${left}%;width:${w}%;background:${colors[i % colors.len()]}\"></i></span><span class=\"timeline-dates\">${html_escape(day_label(m.first_day))} – ${html_escape(day_label(m.last_day))}</span></div>")
-        i = i + 1
-    }
-    out
+fn period_days(ins: AgyInsightsBundle) -> u64 {
+    if ins.anchor_weeks.len() == 0 { return ins.lifetime.days }
+    days_between(ins.anchor_weeks[0].start_day, ins.coverage_day) + 1
 }
