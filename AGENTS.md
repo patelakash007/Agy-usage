@@ -77,6 +77,11 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 8. **Blood ownership & lint hygiene:** Mark small value-only structs `@derive(Copy)` (≤ 64 bytes). Keep `blood lint` at **`ok: 0 lint findings`**.
 9. **Privacy & git safety:** Never read or publish prompts, replies, tool arguments, raw chat IDs, payment amounts (`plans.csv`), or `FINDINGS.md` lines below `<!-- end quick status -->`. Never commit `blood/agy_usage`, `*.o`, `.blood/`, or local CSV/private files.
 10. **Termux & release hygiene:** Use `command -v clang` (not `which clang`). Never overwrite `~/.local/bin/agy`. Whenever moving a release tag (`git tag -f v1.0.0 && git push -f origin v1.0.0`), also update the GitHub Release target with `gh release edit v1.0.0 --target "$(git rev-parse HEAD)"`.
+11. **Real bugs only — no over-engineering:** Focus reviews and fixes on actual working behavior, fixed-point math, calculation accuracy, live data logic, and privacy/data-loss safety. Ignore 1-in-a-million theoretical edge cases and cosmetic churn. If nothing real is broken, say **"No real bugs found"** plainly—never invent issues just to look thorough. Keep code minimal, simple, and direct.
+12. **Never lose CSVs (safe recovery):** Never wipe, truncate, or drop rows from `history.csv`, `daily_history.csv`, `cap_history.csv`, `plans.csv`, or private `FINDINGS.md` notes; always back up before any manual repair. If local data is missing or corrupted, reconstruct it safely from GitHub `examples/*.csv` plus read-only SQL/Python scanning of `~/.gemini/antigravity-cli/conversations/*.db` (metadata only—never prompts/replies), preserving higher historical totals. *(Note: `plans.csv` and private `FINDINGS.md` notes are local-only and cannot be recovered from GitHub.)*
+13. **Verify against live data & real screens:** Unit tests alone are not enough for analytics or UI changes—cross-check key output numbers against live local data and inspect mobile screenshots (`390px`, light & dark) after UI edits.
+14. **Read-only reviews stay read-only:** When asked to review or audit, do not modify repo files or expose private local files (`plans.csv`, private `FINDINGS.md` notes, or chat text).
+15. **Keep docs in sync:** Whenever tabs, file layout, pricing/rate IDs, or rules change, update `AGENTS.md`, `DESIGN.md`, and `README.md` in the same commit.
 
 ---
 

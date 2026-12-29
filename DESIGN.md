@@ -2,7 +2,7 @@
 
 Read this alongside `AGENTS.md` before designing, editing, or rebuilding the `Agy-usage` dashboard (`index.html` and `blood/dashboard/`).
 
-> **Status:** The Blood renderer implements five tabs. This file defines the dashboard design contract for future UI work.
+> **Status:** Fully implemented and live in the 5-tab Blood renderer (`blood/dashboard/`). Treat this file as the permanent UI contract for all future dashboard edits.
 
 ---
 
