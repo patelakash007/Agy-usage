@@ -50,8 +50,10 @@ fn stream_sqlite_scan(sql: str, mut data: AgyScanData, mut tasks: Map<str, u64>)
     if pending.len() > 0 {
         parse_step_line(pending, mut data, mut tasks)
     }
-    child.abort()
-    true
+    match (try child.close_exit()) {
+        .Ok(st) => exit_code_u64(st) == 0,
+        .Err(_) => false,
+    }
 }
 
 pub fn scan_agy_conversations() -> AgyScanData needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -84,7 +86,7 @@ pub fn scan_agy_conversations() -> AgyScanData needs { std.sys.Clock, std.sys.En
     let tasks = Map.new<str, u64>()
     let batch_size: u64 = 50
     let idx: u64 = 0
-    let any_ok = false
+    let all_ok = true
     while idx < db_paths.len() {
         let sql = ".mode list\n.separator |\n"
         let end = if idx + batch_size < db_paths.len() { idx + batch_size } else { db_paths.len() }
@@ -96,11 +98,11 @@ pub fn scan_agy_conversations() -> AgyScanData needs { std.sys.Clock, std.sys.En
             sql.push("DETACH DATABASE d;\n")
             j = j + 1
         }
-        if stream_sqlite_scan(sql, mut data, mut tasks) {
-            any_ok = true
+        if !stream_sqlite_scan(sql, mut data, mut tasks) {
+            all_ok = false
         }
         idx = end
     }
-    data.ok = any_ok
+    data.ok = all_ok
     data
 }

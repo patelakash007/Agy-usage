@@ -21,7 +21,12 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         std.time.format_date(dt.date)
     }
 
-    // 1. Read local CSVs (single source of truth via csv.blood)
+    // 1. Read local CSVs and pre-validate FINDINGS.md privacy marker before writing anything
+    let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
+    if existing_findings.len() > 0 && !existing_findings.contains("<!-- end quick status -->") {
+        fail_with("FINDINGS.md is missing '<!-- end quick status -->'; refusing to overwrite to protect private notes.\n")?
+        return
+    }
     let hdata = read_required_file(FileSpec { path: "${root}/history.csv", label: "history.csv" })?
     let ddata = read_required_file(FileSpec { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
     let cdata = read_required_file(FileSpec { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
@@ -50,7 +55,22 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     // Compute live 5h/7d/30d token & USD totals from scan + merged daily history
     let live_calls = if ds_mid.calls_sum > hs_initial.latest_calls { ds_mid.calls_sum } else { hs_initial.latest_calls }
     let live_tokens = if ds_mid.total_tokens > hs_initial.latest_life_tokens { ds_mid.total_tokens } else { hs_initial.latest_life_tokens }
-    let live_usd = if ds_mid.cost_x10000 > hs_initial.latest_life_usd_x10000 { ds_mid.cost_x10000 } else { hs_initial.latest_life_usd_x10000 }
+    let prev_gem_usd: u64 = if hrows_initial.len() > 0 && hrows_initial[hrows_initial.len() - 1].has_lifetime_gemini_usd {
+        hrows_initial[hrows_initial.len() - 1].lifetime_gemini_usd_x10000
+    } else { 0 }
+    let prev_tp_usd: u64 = if hrows_initial.len() > 0 && hrows_initial[hrows_initial.len() - 1].has_lifetime_3p_usd {
+        hrows_initial[hrows_initial.len() - 1].lifetime_3p_usd_x10000
+    } else { 0 }
+    let live_gem_usd = if ds_mid.gemini_cost_x10000 > prev_gem_usd { ds_mid.gemini_cost_x10000 } else { prev_gem_usd }
+    let live_tp_usd = if ds_mid.third_party_cost_x10000 > prev_tp_usd { ds_mid.third_party_cost_x10000 } else { prev_tp_usd }
+    let pool_sum_usd = live_gem_usd + live_tp_usd
+    let live_usd = if pool_sum_usd > ds_mid.cost_x10000 && pool_sum_usd > hs_initial.latest_life_usd_x10000 {
+        pool_sum_usd
+    } else if ds_mid.cost_x10000 > hs_initial.latest_life_usd_x10000 {
+        ds_mid.cost_x10000
+    } else {
+        hs_initial.latest_life_usd_x10000
+    }
     let scan_fresh: u64 = 0
     let scan_cache: u64 = 0
     let scan_out: u64 = 0
@@ -124,8 +144,8 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             latest_life_out: life_out,
             latest_life_thinking: life_think,
             latest_life_usd_x10000: live_usd,
-            latest_life_gem_usd_x10000: ds_mid.gemini_cost_x10000,
-            latest_life_tp_usd_x10000: ds_mid.third_party_cost_x10000,
+            latest_life_gem_usd_x10000: live_gem_usd,
+            latest_life_tp_usd_x10000: live_tp_usd,
             last_5h_tokens: live_5h_tok,
             last_5h_usd_x10000: live_5h_usd,
             last_7d_tokens: win_mid.tokens_7d,
@@ -135,6 +155,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             lifetime_unpriced: scan_unpriced,
             lifetime_gemini_unpriced: scan_gem_unpriced,
             lifetime_3p_unpriced: scan_tp_unpriced,
+            scan_ok: scan.ok,
             force_append: totals_grew,
         })
         if app.appended {
@@ -174,7 +195,6 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     bundle.discoveries.plans = compare_plan_days(plan_days.view_of(), drows.view_of(), today_str)
 
     // 5. Update private FINDINGS.md quick status (preserves notes below marker)
-    let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
     let today_cache_note = fmt_cache_vs_avg_short(bundle.discoveries.today_cache)
     let f_res = regenerate_findings_md(FindingsInput {
         existing: existing_findings,

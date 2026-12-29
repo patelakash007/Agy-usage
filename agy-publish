@@ -20,7 +20,7 @@ bin="$root/blood/agy_usage"
 
 if [ ! -x "$bin" ]; then
   echo "Missing compiled app at $bin." >&2
-  echo "Build with: cd \"$root/blood\" && blood-android-arm64 build --release --target android-arm64 -o agy_usage" >&2
+  echo "Build with: BLOOD_CC=\"\$(command -v clang)\" && cd \"$root/blood\" && blood build --release --target android-arm64 -o agy_usage" >&2
   exit 1
 fi
 

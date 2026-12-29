@@ -25,6 +25,10 @@ fn empty_day_agg() -> DayAgg {
     }
 }
 
+fn current_rate_id() -> str {
+    "20b71ec4dd3abad5"
+}
+
 pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData, stamp: str, today_str: str) -> str {
     let by_day = Map.new<str, DayAgg>()
     let i: u64 = 0
@@ -56,22 +60,28 @@ pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData
 
     let old_map = Map.new<str, DailyRow>()
     let first_day = today_str.clone()
+    let last_day = today_str.clone()
     i = 0
     while i < existing_rows.len() {
         let r = existing_rows[i]
         if r.day.len() == 10 {
             if r.day < first_day { first_day = r.day.clone() }
+            if r.day > last_day { last_day = r.day.clone() }
             old_map.insert(r.day.clone(), r.clone())
         }
         i = i + 1
     }
     for k in by_day.keys_view() {
-        if k.len() == 10 && k < first_day { first_day = k.clone() }
+        if k.len() == 10 {
+            if k < first_day { first_day = k.clone() }
+            if k > last_day { last_day = k.clone() }
+        }
     }
 
+    let rate = current_rate_id()
     let out = "day,recorded,rate_id,calls,fresh_in,cache_read,out,thinking,visible,total,cache_hit_pct,cost,gemini_cost,3p_cost,cache_saved\n"
     let .Some(start_d) = (try std.time.parse_date(first_day)).ok() else { return out }
-    let .Some(end_d) = (try std.time.parse_date(today_str)).ok() else { return out }
+    let .Some(end_d) = (try std.time.parse_date(last_day)).ok() else { return out }
     let start_num = std.time.days_from_civil(start_d)
     let end_num = std.time.days_from_civil(end_d)
     let cur = start_num
@@ -96,18 +106,46 @@ pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData
                     else if ov.total_tokens >= ov.fresh_in + ov.cache_read { ov.total_tokens - ov.fresh_in - ov.cache_read }
                     else { 0 }
                 let th_tok = ov.thinking
-                let vis_tok = if ov.visible > 0 { ov.visible }
+                // Recover live thinking split when an older retained row missed it.
+                if th_tok == 0 {
+                    if by_day.get_view(d_str) is .Some(sv) {
+                        if sv.thinking > 0 && sv.thinking <= out_tok {
+                            th_tok = sv.thinking
+                        }
+                    }
+                }
+                let vis_tok = if th_tok > ov.thinking && out_tok >= th_tok { out_tok - th_tok }
+                    else if ov.visible > 0 { ov.visible }
                     else if out_tok >= th_tok { out_tok - th_tok }
                     else { 0 }
-                out.push("${d_str},${stamp},20b71ec4dd3abad5,${ov.calls},${ov.fresh_in},${ov.cache_read},${out_tok},${th_tok},${vis_tok},${ov.total_tokens},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(ov.cost_x10000)},${fmt_x10000_plain(ov.gemini_cost_x10000)},${fmt_x10000_plain(ov.third_party_cost_x10000)},${fmt_x10000_plain(ov.cache_saved_x10000)}\n")
+                out.push("${d_str},${stamp},${rate},${ov.calls},${ov.fresh_in},${ov.cache_read},${out_tok},${th_tok},${vis_tok},${ov.total_tokens},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(ov.cost_x10000)},${fmt_x10000_plain(ov.gemini_cost_x10000)},${fmt_x10000_plain(ov.third_party_cost_x10000)},${fmt_x10000_plain(ov.cache_saved_x10000)}\n")
             }
         } else if by_day.get_view(d_str) is .Some(sv) {
             let hit = cache_hit_pct_x10(sv.fresh_in, sv.cache_read)
-            out.push("${d_str},${stamp},20b71ec4dd3abad5,${sv.calls},${sv.fresh_in},${sv.cache_read},${sv.out},${sv.thinking},${sv.visible},${sv.total},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(micro_to_x10000(sv.cost_micro))},${fmt_x10000_plain(micro_to_x10000(sv.gem_micro))},${fmt_x10000_plain(micro_to_x10000(sv.tp_micro))},${fmt_x10000_plain(micro_to_x10000(sv.saved_micro))}\n")
+            out.push("${d_str},${stamp},${rate},${sv.calls},${sv.fresh_in},${sv.cache_read},${sv.out},${sv.thinking},${sv.visible},${sv.total},${fmt_pct_x10_plain(hit)},${fmt_x10000_plain(micro_to_x10000(sv.cost_micro))},${fmt_x10000_plain(micro_to_x10000(sv.gem_micro))},${fmt_x10000_plain(micro_to_x10000(sv.tp_micro))},${fmt_x10000_plain(micro_to_x10000(sv.saved_micro))}\n")
         } else {
-            out.push("${d_str},${stamp},20b71ec4dd3abad5,0,0,0,0,0,0,0,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000\n")
+            out.push("${d_str},${stamp},${rate},0,0,0,0,0,0,0,0.00000000,0.00000000,0.00000000,0.00000000,0.00000000\n")
         }
         cur = cur + 1
     }
     out
+}
+
+test "merge_scan_into_daily_csv keeps newer dates and recovers missing thinking split" {
+    let old: Vec<DailyRow> = [
+        DailyRow { day: "2026-12-19", calls: 10, fresh_in: 1000, cache_read: 9000, out: 500, thinking: 0, visible: 500, total_tokens: 10500, cost_x10000: 1000, gemini_cost_x10000: 1000, third_party_cost_x10000: 0, cache_saved_x10000: 500 },
+        DailyRow { day: "2026-12-29", calls: 5, fresh_in: 500, cache_read: 4500, out: 200, thinking: 80, visible: 120, total_tokens: 5200, cost_x10000: 500, gemini_cost_x10000: 500, third_party_cost_x10000: 0, cache_saved_x10000: 250 },
+    ]
+    let scan = empty_agy_scan()
+    scan.ok = true
+    scan.calls.push(AgyCallSample {
+        chat_index: 0, start_ms: 1000, ts_sec: 1797650000, day_local: "2026-12-19", hour_local: 12, weekday_local: 5, task_id: 1,
+        model_eid: 1532, fresh_in: 800, cache_read: 7200, out: 400, thinking: 180, visible: 220, total: 8400,
+        split_known: true, known_price: true, cost_micro: 80000, uncached_micro: 120000, ttft_ms: 500, gen_ms: 1000, wall_ms: 1500, has_timing: true, failed: false,
+    })
+    let merged = merge_scan_into_daily_csv(old, scan, "2026-12-28 12:00:00", "2026-12-28")
+    let rows = parse_daily_table(std.bytes.of_str(merged).view_of())
+    assert rows.len() == 11
+    assert rows[0].day == "2026-12-19" && rows[0].calls == 10 && rows[0].thinking == 180 && rows[0].visible == 320
+    assert rows[10].day == "2026-12-29" && rows[10].calls == 5
 }

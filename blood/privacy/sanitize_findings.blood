@@ -4,6 +4,18 @@ namespace agy_usage
 // Public FINDINGS.md sanitizer (strict, fail closed)
 // ---------------------------------------------------------------------------
 
+priv fn has_quota_left_ci(ln: str) -> bool {
+    let n = ln.len()
+    let i: u64 = 0
+    while i + 11 <= n {
+        if fold_ascii_byte(ln.byte(i)) == 113 && match_ci_at(ln, i, n, "quota left:") {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
 pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
     if text.len() == 0 {
         return export_err("empty_input", "FINDINGS.md input is empty.")
@@ -19,14 +31,17 @@ pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
     let head = text[0..end_pos].clone()
     let clean = head.replace("(README.md)", "(../README.md)").replace("(report.html)", "(../index.html)")
     let lines = clean.split("\n")
+    let limit = lines.len()
+    while limit > 0 && lines[limit - 1].trim().len() == 0 {
+        limit = limit - 1
+    }
     let out = ""
     let dropped_rows: u64 = 0
     let has_non_blank = false
     let i: u64 = 0
-    while i < lines.len() {
+    while i < limit {
         let ln = lines[i]
-        let trimmed = ln.trim()
-        if is_blocked_public_line(ln) || trimmed.starts_with("- **Quota left:**") {
+        if is_blocked_public_line(ln) || has_quota_left_ci(ln) {
             dropped_rows = dropped_rows + 1
         } else {
             if ln.trim().len() > 0 {
@@ -55,13 +70,15 @@ test "sanitize_public_findings_strict validates marker and returns structured er
     assert !empty_head.ok
     assert empty_head.error_code == "empty_quick_status"
 
-    let valid_md = "See (README.md) and (report.html)\nPaid ₹1999\nCalls: 42\n<!-- end quick status -->\nPrivate notes"
+    let valid_md = "See (README.md) and (report.html)\nPaid ₹1999\nQuota Left: 90%\nCalls: 42\n\n<!-- end quick status -->\nPrivate notes"
     let ok_res = sanitize_public_findings_strict(valid_md)
     assert ok_res.ok
-    assert ok_res.dropped_rows == 1
+    assert ok_res.dropped_rows == 2
     assert ok_res.content.contains("(../README.md)")
     assert ok_res.content.contains("(../index.html)")
     assert ok_res.content.contains("Calls: 42")
     assert !ok_res.content.contains("₹")
+    assert !ok_res.content.contains("Quota")
+    assert !ok_res.content.ends_with("\n\n")
     assert !ok_res.content.contains("Private notes")
 }

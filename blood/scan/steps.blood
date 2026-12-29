@@ -15,7 +15,7 @@ fn tool_category(name: str) -> str {
     else if name == "schedule" { "Scheduling" }
     else if name == "run_workflow" { "Workflows" }
     else if name == "list_plugin_accounts" || name == "search_marketplace" { "Plugins" }
-    else if name == "call_mcp_tool" || name == "list_resources" || name == "read_resource" { "MCP tools" }
+    else if name == "call_mcp_tool" || name == "list_resources" || name == "read_resource" || name.starts_with("mcp_") { "MCP tools" }
     else { "Other" }
 }
 
@@ -137,7 +137,8 @@ fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) n
                 if ln.ok {
                     let sub_end = if ln.next + ln.val <= hn { ln.next + ln.val } else { hn }
                     tname = pb_extract_tool_name(hview, ln.next, sub_end)
-                    break
+                    if t1_ms > 0 || ln.next + ln.val > hn { break }
+                    i = ln.next + ln.val
                 } else { break }
             } else {
                 i = pb_skip_field(hview, wt, k.next, hn)

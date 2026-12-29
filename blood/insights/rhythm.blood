@@ -16,7 +16,7 @@ fn build_peak_bands(calls: [AgyCallSample]) -> Vec<PeakBandStat> {
         let h = c.hour_local
         let b = traffic_band(h)
         counts[b] = counts[b] + 1
-        thinks[b].push(c.thinking)
+        if c.split_known { thinks[b].push(c.thinking) }
         if c.has_timing {
             if c.ttft_ms > 0 { ttfts[b].push(c.ttft_ms) }
             let t = call_tps_x10(c.out, c.gen_ms)

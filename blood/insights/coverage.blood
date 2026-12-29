@@ -57,7 +57,7 @@ fn build_session_stats(calls: [AgyCallSample], drows: [DailyRow], mixed_tasks: u
             cur_start = t
             cur_end = t
             has_prev = true
-        } else if t > prev_ts && t - prev_ts <= 1800 {
+        } else if t >= prev_ts && t - prev_ts <= 1800 {
             cur_end = t
         } else {
             session_lens.push(if cur_end > cur_start { cur_end - cur_start } else { 0 })
@@ -132,4 +132,24 @@ fn empty_session_stats() -> SessionStats {
         longest_session_min: 0, current_streak: 0, mixed_task_pct_x10: 0,
         effort_high_x10: 0, effort_medium_x10: 0, effort_low_x10: 0, effort_xhigh_x10: 0, effort_other_x10: 0,
     }
+}
+
+test "build_session_stats keeps same-second parallel calls in one session" {
+    let stamps: Vec<u64> = [1000, 1000, 1600, 4000]
+    let calls = Vec.new<AgyCallSample>()
+    let i: u64 = 0
+    while i < stamps.len() {
+        let ts = stamps[i]
+        calls.push(AgyCallSample {
+            chat_index: 0, start_ms: ts * 1000, ts_sec: ts, day_local: "2026-12-29",
+            hour_local: 12, weekday_local: 1, task_id: 1, model_eid: 1532,
+            fresh_in: 100, cache_read: 900, out: 50, thinking: 20, visible: 30, total: 1050,
+            split_known: true, known_price: true, cost_micro: 1000, uncached_micro: 2000,
+            ttft_ms: 500, gen_ms: 500, wall_ms: 1000, has_timing: true, failed: false,
+        })
+        i = i + 1
+    }
+    let st = build_session_stats(calls.view_of(), [], 0, 1)
+    assert st.sessions == 2
+    assert st.longest_session_min == 10
 }

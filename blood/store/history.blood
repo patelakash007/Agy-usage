@@ -24,6 +24,7 @@ struct HistoryRowInput {
     lifetime_unpriced: u64
     lifetime_gemini_unpriced: u64
     lifetime_3p_unpriced: u64
+    scan_ok: bool
     force_append: bool
 }
 
@@ -53,7 +54,8 @@ fn append_dedup_history_row(inp: HistoryRowInput) -> HistoryAppendResult {
     let th_x10 = pct_x10_ratio(inp.latest_life_thinking, inp.latest_life_out)
     let hit_s = "${hit_x10 / 10}.${hit_x10 % 10}"
     let th_s = "${th_x10 / 10}.${th_x10 % 10}"
-    let row = "${inp.timestamp},${inp.quota.cli_version},${g5},${gw},${inp.quota.gemini_5h_reset},${inp.quota.gemini_weekly_reset},${t5},${tw},${inp.quota.third_party_5h_reset},${inp.quota.third_party_weekly_reset},${inp.latest_calls},${inp.latest_life_tokens},${inp.latest_life_fresh},${inp.latest_life_cache},${hit_s},${inp.latest_life_out},${inp.latest_life_thinking},${th_s},${life_usd},${gem_usd},${tp_usd},${inp.last_5h_tokens},${usd_5h},${inp.last_7d_tokens},${usd_7d},,${inp.last_30d_tokens},${usd_30d},,,20b71ec4dd3abad5,complete,manual,,,,,,,${inp.lifetime_unpriced},${inp.lifetime_gemini_unpriced},${inp.lifetime_3p_unpriced}\n"
+    let quality = if inp.scan_ok { "complete" } else { "partial" }
+    let row = "${inp.timestamp},${inp.quota.cli_version},${g5},${gw},${inp.quota.gemini_5h_reset},${inp.quota.gemini_weekly_reset},${t5},${tw},${inp.quota.third_party_5h_reset},${inp.quota.third_party_weekly_reset},${inp.latest_calls},${inp.latest_life_tokens},${inp.latest_life_fresh},${inp.latest_life_cache},${hit_s},${inp.latest_life_out},${inp.latest_life_thinking},${th_s},${life_usd},${gem_usd},${tp_usd},${inp.last_5h_tokens},${usd_5h},${inp.last_7d_tokens},${usd_7d},,${inp.last_30d_tokens},${usd_30d},,,${current_rate_id()},${quality},manual,,,,,,,${inp.lifetime_unpriced},${inp.lifetime_gemini_unpriced},${inp.lifetime_3p_unpriced}\n"
     let out = inp.existing_csv.clone()
     if out.len() > 0 && !out.ends_with("\n") {
         out.push("\n")
@@ -83,9 +85,9 @@ test "append_dedup_history_row skips duplicates and appends new readings" {
         last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1000, last_7d_usd_x10000: 25000,
         last_30d_tokens: 1000, last_30d_usd_x10000: 25000,
         lifetime_unpriced: 0, lifetime_gemini_unpriced: 0, lifetime_3p_unpriced: 0,
-        force_append: false,
+        scan_ok: true, force_append: false,
     })
-    assert first.appended
+    assert first.appended && first.text.contains(",complete,manual")
     let second = append_dedup_history_row(HistoryRowInput {
         existing_csv: first.text.clone(), prev_quota: clone_quota_snapshot(q), existing_rows: 1,
         timestamp: "2026-12-27 10:05:00", quota: clone_quota_snapshot(q),
@@ -95,7 +97,19 @@ test "append_dedup_history_row skips duplicates and appends new readings" {
         last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1000, last_7d_usd_x10000: 25000,
         last_30d_tokens: 1000, last_30d_usd_x10000: 25000,
         lifetime_unpriced: 0, lifetime_gemini_unpriced: 0, lifetime_3p_unpriced: 0,
-        force_append: false,
+        scan_ok: false, force_append: false,
     })
     assert !second.appended
+    let partial = append_dedup_history_row(HistoryRowInput {
+        existing_csv: first.text.clone(), prev_quota: clone_quota_snapshot(q), existing_rows: 1,
+        timestamp: "2026-12-27 10:10:00", quota: clone_quota_snapshot(q),
+        latest_calls: 11, latest_life_tokens: 1100, latest_life_fresh: 100, latest_life_cache: 900,
+        latest_life_out: 100, latest_life_thinking: 40, latest_life_usd_x10000: 26000,
+        latest_life_gem_usd_x10000: 26000, latest_life_tp_usd_x10000: 0,
+        last_5h_tokens: 500, last_5h_usd_x10000: 10000, last_7d_tokens: 1100, last_7d_usd_x10000: 26000,
+        last_30d_tokens: 1100, last_30d_usd_x10000: 26000,
+        lifetime_unpriced: 0, lifetime_gemini_unpriced: 0, lifetime_3p_unpriced: 0,
+        scan_ok: false, force_append: true,
+    })
+    assert partial.appended && partial.text.contains(",partial,manual")
 }

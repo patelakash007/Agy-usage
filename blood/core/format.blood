@@ -136,6 +136,7 @@ pub fn fmt_money_ui(v_x10000: u64) -> str {
     if v_x10000 > 0 && v_x10000 < 500 {
         let mills = (v_x10000 + 5) / 10
         if mills == 0 { return "<${sym}0.001" }
+        if mills >= 50 { return "${sym}0.05" }
         let pad = if mills < 10 { "00" } else if mills < 100 { "0" } else { "" }
         return "${sym}0.${pad}${mills}"
     }
@@ -157,28 +158,6 @@ pub fn fmt_money_ui(v_x10000: u64) -> str {
 // Compact counts for dashboard UI: exact commas under 10,000, compact K/M above (13.3K, 16.2K)
 pub fn fmt_count_ui(v: u64) -> str {
     if v >= 10000 { fmt_compact_u64(v) } else { fmt_commas(v) }
-}
-
-// Compact dollars for tight SVG bar labels ($90, $1.2K, $0.65, $0)
-fn fmt_money_short(v_x10000: u64) -> str {
-    if v_x10000 == 0 { return "$0" }
-    let sym = "$"
-    if v_x10000 < 10000 {
-        let cents = (v_x10000 + 50) / 100
-        if cents >= 100 { return "${sym}1" }
-        let pad = if cents < 10 { "0" } else { "" }
-        return "${sym}0.${pad}${cents}"
-    }
-    let dollars = (v_x10000 + 5000) / 10000
-    if dollars >= 1000 {
-        let tenths = (dollars + 50) / 100
-        return "${sym}${tenths / 10}.${tenths % 10}K"
-    }
-    "${sym}${dollars}"
-}
-
-fn plural_word(n: u64, sing: str, plur: str) -> str {
-    if n == 1 { sing.clone() } else { plur.clone() }
 }
 
 fn fmt_ms_human(ms: u64) -> str {
@@ -227,7 +206,7 @@ fn fmt_minutes(min: u64) -> str {
 
 fn fmt_ms_long(ms: u64) -> str {
     if ms == 0 { return "—" }
-    if ms < 60000 { return fmt_ms_human(ms) }
+    if ms < 59950 { return fmt_ms_human(ms) }
     if ms < 600000 {
         let total_sec = (ms + 500) / 1000
         let mins = total_sec / 60
@@ -265,6 +244,7 @@ test "fmt_compact_u64 and fmt_money_ui format cleanly with half-up rounding" {
     assert fmt_money_ui(0) == "$0.00"
     assert fmt_money_ui(4) == "<$0.001"
     assert fmt_money_ui(74) == "$0.007"
+    assert fmt_money_ui(499) == "$0.05"
     assert fmt_money_ui(556) == "$0.06"
     assert fmt_money_ui(900800) == "$90.08"
     assert fmt_money_ui(1139600) == "$114"
@@ -274,6 +254,7 @@ test "fmt_compact_u64 and fmt_money_ui format cleanly with half-up rounding" {
     assert fmt_pct_x10(944) == "94.4%"
     assert fmt_pct_x10(1000) == "100%"
     assert fmt_pct_x10(1735) == "174%"
+    assert fmt_ms_long(59960) == "1m"
     assert fmt_ms_long(112000) == "1m 52s"
     assert fmt_ms_long(120000) == "2m"
     assert fmt_ms_long(1860000) == "31m"

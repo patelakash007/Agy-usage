@@ -178,6 +178,9 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
 
     while i <= n {
         let at_end = i == n
+        if at_end && in_quote {
+            return export_err("invalid_row", "CSV data row has an unclosed quote.")
+        }
         let b: u8 = if at_end { 10 } else { text.byte(i) }
         if !at_end && in_quote {
             if b == 34 {
@@ -269,6 +272,10 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
         }
     }
 
+    if in_quote {
+        return export_err("invalid_row", "CSV data row has an unclosed quote.")
+    }
+
     export_ok(out, dropped_columns, dropped_rows)
 }
 
@@ -334,4 +341,8 @@ test "sanitize_public_csv_strict returns structured error codes on invalid input
     let quote_res = sanitize_public_csv_strict("daily", "\"day,calls\n2026-12-27,10\n")
     assert !quote_res.ok
     assert quote_res.error_code == "invalid_header"
+
+    let row_quote = sanitize_public_csv_strict("daily", "day,calls\n2026-12-27,\"10\n")
+    assert !row_quote.ok
+    assert row_quote.error_code == "invalid_row"
 }

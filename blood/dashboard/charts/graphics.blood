@@ -59,3 +59,23 @@ fn plot_bars(values: [u64], split: u64, a: str, b: str) -> str {
     html.push("</div>")
     html
 }
+
+// 12 two-hour IST buckets (00..24): night = 20-04 IST (indices 0,1,10,11).
+fn plot_rhythm_bars(values: [u64]) -> str {
+    let peak: u64 = 0
+    let i: u64 = 0
+    while i < values.len() {
+        if peak < values[i] { peak = values[i] }
+        i = i + 1
+    }
+    let html = "<div class='bars'>"
+    i = 0
+    while i < values.len() {
+        let height = fmt_x10_plain(pct_x10_ratio(values[i], peak))
+        let color = if i < 2 || i >= 10 { "violet" } else { "teal" }
+        html.push("<span style='height:${height}%;background:var(--${color});--lag:${i * 16}ms'></span>")
+        i = i + 1
+    }
+    html.push("</div>")
+    html
+}

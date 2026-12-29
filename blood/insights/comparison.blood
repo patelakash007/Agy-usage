@@ -77,10 +77,12 @@ fn variant_facts(calls: [AgyCallSample], tools: [AgyToolSample], name: str, span
             if c.task_id > 0 {
                 let t = tasks.remove(c.task_id) ?? CompareTask {
                     day: c.day_local.clone(), output: 0, cost: 0,
-                    start: c.start_ms, finish: 0,
+                    start: if c.ts_sec > 0 { c.start_ms } else { 0 }, finish: 0,
                 }
-                if c.start_ms < t.start { t.start = c.start_ms; t.day = c.day_local.clone() }
-                if c.start_ms + c.wall_ms > t.finish { t.finish = c.start_ms + c.wall_ms }
+                if c.ts_sec > 0 && c.start_ms > 0 {
+                    if t.start == 0 || c.start_ms < t.start { t.start = c.start_ms; t.day = c.day_local.clone() }
+                    if c.start_ms + c.wall_ms > t.finish { t.finish = c.start_ms + c.wall_ms }
+                }
                 t.cost = t.cost + c.cost_micro
                 t.output = t.output + c.out
                 tasks.insert(c.task_id, t)

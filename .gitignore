@@ -15,3 +15,4 @@ codex-thread-*
 .codex-attachments/
 
 /plans.csv
+.publish-staging.*

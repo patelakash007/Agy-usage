@@ -49,6 +49,11 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/agy-golden.XXXXXX")"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT INT TERM
 
+# Snapshot live conversations once so active chats cannot race between runs.
+cp -a "$conv_dir" "$tmp/conversations_snap"
+snap_now="$(date '+%Y-%m-%d %H:%M:%S')"
+snap_sec="$(date '+%s')"
+
 run_one() {
   run_bin="$1"
   run_label="$2"
@@ -63,15 +68,15 @@ run_one() {
     cp "$root/plans.csv" "$run_dir/repo/plans.csv"
   fi
 
-  cp -a "$conv_dir" "$run_dir/home/.gemini/antigravity-cli/conversations"
+  cp -a "$tmp/conversations_snap" "$run_dir/home/.gemini/antigravity-cli/conversations"
   ln -s "$sqlite3_bin" "$run_dir/bin/sqlite3"
 
   env HOME="$run_dir/home" \
       PATH="$run_dir/bin" \
       TZ=Asia/Kolkata \
       LC_ALL=C \
-      AGY_NOW="2026-12-28 12:00:00" \
-      AGY_NOW_SEC=1798439400 \
+      AGY_NOW="$snap_now" \
+      AGY_NOW_SEC="$snap_sec" \
       "$run_bin" "$run_dir/repo" "$run_dir/stage"
 }
 
@@ -83,7 +88,7 @@ compare_runs() {
   if ! diff -r "$tmp/$cmp_a/stage" "$tmp/$cmp_b/stage"; then
     cmp_ok=0
   fi
-  for cmp_f in history.csv daily_history.csv FINDINGS.md; do
+  for cmp_f in history.csv daily_history.csv cap_history.csv FINDINGS.md; do
     if ! cmp "$tmp/$cmp_a/repo/$cmp_f" "$tmp/$cmp_b/repo/$cmp_f"; then
       echo "Different: $cmp_f" >&2
       cmp_ok=0

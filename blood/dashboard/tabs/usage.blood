@@ -25,7 +25,7 @@ fn cycle_tile(w: MeterWeekPair, cap: PoolCapacity, label: str, shade: str, valid
 }
 
 fn allowance(label: str, tokens: u64, budget: u64, life: PeriodSlice, valid: bool, shade: str) -> str {
-    let estimate = rounded_mean(budget * life.total_tokens, life.cost_x10000)
+    let estimate = mul_div_u64(budget, life.total_tokens, life.cost_x10000)
     let used = shown(fmt_compact_u64(tokens), valid)
     let available = shown(fmt_compact_u64(estimate), estimate > 0)
     bar(label, "${used} / ${available}", if valid { pct_x10_ratio(tokens, estimate) } else { 0 }, shade)
@@ -104,8 +104,9 @@ fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
         let c = ins.discoveries.limits[li]
         if c.checks == 10 && c.prior_week > 0 {
             has_10 = true
-            let diff = if c.recent_week > c.prior_week { c.recent_week - c.prior_week } else { c.prior_week - c.recent_week }
-            if pct_x10_ratio(diff, c.prior_week) >= 100 { shifted = true }
+            let diff_w = if c.recent_week > c.prior_week { c.recent_week - c.prior_week } else { c.prior_week - c.recent_week }
+            let diff_s = if c.recent_short > c.prior_short { c.recent_short - c.prior_short } else { c.prior_short - c.recent_short }
+            if pct_x10_ratio(diff_w, c.prior_week) >= 100 || (c.prior_short > 0 && pct_x10_ratio(diff_s, c.prior_short) >= 100) { shifted = true }
         }
         li = li + 1
     }

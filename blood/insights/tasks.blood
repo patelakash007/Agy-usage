@@ -9,7 +9,7 @@ struct TaskAccum {
     first_ms: u64
     end_ms: u64
     day: str
-    first_model: u64
+    first_label: str
     mixed: bool
 }
 
@@ -30,10 +30,11 @@ fn build_task_insights(calls: [AgyCallSample], tools: [AgyToolSample], active_da
     while ci < calls.len() {
         let c = calls[ci]
         if c.task_id > 0 {
+            let lbl = agy_model_by_enum(c.model_eid).label
             let acc = tasks.remove(c.task_id) ?? TaskAccum {
                 calls: 0, cost_micro: 0, tokens: 0, tools: tool_counts.lookup(c.task_id) ?? 0,
                 failed: false, first_ms: c.start_ms, end_ms: 0, day: c.day_local.clone(),
-                first_model: c.model_eid, mixed: false,
+                first_label: lbl.clone(), mixed: false,
             }
             acc.calls = acc.calls + 1
             acc.cost_micro = acc.cost_micro + c.cost_micro
@@ -44,7 +45,7 @@ fn build_task_insights(calls: [AgyCallSample], tools: [AgyToolSample], active_da
                 let finish = c.start_ms + c.wall_ms
                 if finish > acc.end_ms { acc.end_ms = finish }
             }
-            if c.model_eid != acc.first_model { acc.mixed = true }
+            if lbl != acc.first_label { acc.mixed = true }
             tasks.insert(c.task_id, acc)
         }
         ci = ci + 1

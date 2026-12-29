@@ -46,7 +46,7 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 
 | Task | File(s) |
 |---|---|
-| Add a new Agy model enum ID or update API prices | `blood/scan/models.blood` (and update `rate_id` in `blood/store/history.blood` if pricing schedule changes) |
+| Add a new Agy model enum ID or update API prices | `blood/scan/models.blood` (and update `current_rate_id()` in `blood/store/daily.blood` if pricing schedule changes) |
 | Map a new CLI tool name or adjust step tail scanning | `blood/scan/steps.blood` and `blood/scan/sqlite.blood` |
 | Change number, dollar, percentage, or duration formatting | `blood/core/format.blood` |
 | Fix IST, day-window, or week-boundary logic | `blood/core/time.blood` |

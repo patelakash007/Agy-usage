@@ -53,7 +53,7 @@ fn empty_meter_cycle(pool: str) -> MeterCycle {
 }
 
 fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now_sec: u64) -> MeterWeekPair needs { std.sys.Clock } {
-    // Collect distinct weekly reset timestamps (deduplicated within 1800s jitter).
+    // Collect distinct weekly reset timestamps (deduplicated within 3600s jitter).
     let resets = Vec.new<u64>()
     let i: u64 = 0
     while i < hrows.len() {

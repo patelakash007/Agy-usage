@@ -58,7 +58,7 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     html.push(card(Card { title: "Activity", icon: "Pattern", badge: "28d · tokens" }, heat))
     if !ins.has_scan { return html }
     let clock = "<div class='row'><b>${ins.night_share_pct}% night</b><small>20–04 IST</small></div>"
-    clock.push(plot_bars(ins.hour_12_calls.view_of(), 9, "teal", "violet"))
+    clock.push(plot_rhythm_bars(ins.hour_12_calls.view_of()))
     clock.push("<div class='row muted'><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>")
     clock.push("<div class='two space'>${stat(fmt_money_ui(ins.weekday_avg_usd_x10000), "Weekday / day")}${stat(fmt_money_ui(ins.weekend_avg_usd_x10000), "Weekend / day")}</div>")
     html.push(card(Card { title: "Daily rhythm", icon: "time", badge: "All · calls" }, clock))
@@ -89,7 +89,7 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     while i < ins.discoveries.reuse.len() && i < 5 {
         let band = ins.discoveries.reuse[i]
         let rate = cache_hit_pct_x10(band.fresh, band.cached)
-        rates.push(rate)
+        rates.push(if band.calls < 5 { 0 } else { rate })
         let label = if band.calls < 5 { "Est." } else { fmt_pct_x10(rate) }
         reuse.push("<div><b>${label}</b><div><small>${gaps[i]}</small></div></div>")
         i = i + 1
