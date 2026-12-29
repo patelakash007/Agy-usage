@@ -8,7 +8,8 @@ Read this first before making any change to `Agy-usage`.
 - Keep replies **plain, short, and human** — avoid unnecessary jargon.
 
 ## Architecture (`v1.0.0`, Native Blood)
-- **`agy-publish`** — the only user-facing command (symlinked to `~/.local/bin/agy-publish`). Runs `blood/agy_usage <root> <stage_dir>`, atomically moves the 5 allowlisted public files (`index.html`, `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`), commits on `main`, and pushes to GitHub Pages.
+- **`agy-publish`** — the only user-facing publish command (symlinked to `~/.local/bin/agy-publish`). Runs `blood/agy_usage <root> <stage_dir>`, atomically moves the 5 allowlisted public files (`index.html`, `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`), commits on `main`, and pushes to GitHub Pages.
+- **`agy-launch.sh`** — optional shell wrapper sourced by `~/.bashrc` that shows a private terminal startup card (and runs an atomic local-only snapshot via `AGY_MODE=snap` when `history.csv` is older than 5 minutes) whenever launching interactive `agy`, `agy --hub`, `agy --remote-control`, or `agy --hub --remote-control`. Never modifies `~/.local/bin/agy` or pushes to GitHub.
 - **`blood/`** — 10 folders + `package.blood`:
   1. `core/` (`.Early`) — shared formatters (`format.blood`), exact integer math (`math.blood`), and local time/day helpers (`time.blood`).
   2. `csv/` (`.Early`) — `reader.blood` (single RFC-4180 CSV scanner, exact integer/USD parsers) and `tables.blood` (typed table parsers).

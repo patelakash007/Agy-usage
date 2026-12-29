@@ -93,7 +93,7 @@ check_shell_scripts() {
     has_shellcheck=1
   fi
 
-  for rel in agy-publish scripts/check.sh .githooks/pre-commit; do
+  for rel in agy-publish agy-launch.sh scripts/check.sh .githooks/pre-commit; do
     if ! materialize_path "$rel" 1; then
       fail "Shell script missing: $rel"
       sh_ok=0

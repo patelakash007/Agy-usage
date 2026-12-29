@@ -7,6 +7,13 @@ pub struct ReuseBand {
     pub cached: u64
 }
 
+@derive(Copy)
+pub struct OffPhoneSummary {
+    pub cloud_blocks: u64
+    pub off_phone_intervals: u64
+    pub est_usd_x10000: u64
+}
+
 pub struct CapComparison {
     pub pool: str
     pub through: str
@@ -15,6 +22,8 @@ pub struct CapComparison {
     pub recent_short: u64
     pub prior_week: u64
     pub recent_week: u64
+    pub status: str
+    pub skipped_blocks: u64
 }
 
 pub struct Discoveries {
@@ -25,7 +34,12 @@ pub struct Discoveries {
     pub reuse: Vec<ReuseBand>
     pub limits: Vec<CapComparison>
     pub refills: ResetSummary
+    pub off_phone: OffPhoneSummary
     pub plans: Vec<PeriodSlice>
+}
+
+fn empty_off_phone() -> OffPhoneSummary {
+    OffPhoneSummary { cloud_blocks: 0, off_phone_intervals: 0, est_usd_x10000: 0 }
 }
 
 fn empty_discoveries() -> Discoveries {
@@ -33,6 +47,7 @@ fn empty_discoveries() -> Discoveries {
         clock: "", today: empty_period_slice("Today"), yesterday: empty_period_slice("Yesterday"),
         comparable: false, reuse: [], limits: [], plans: [],
         refills: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
+        off_phone: empty_off_phone(),
     }
 }
 
@@ -61,12 +76,98 @@ fn cache_after_breaks(calls: [AgyCallSample]) -> Vec<ReuseBand> {
     bands
 }
 
+fn cap_ratio_clean(pool: str, ratio_x10000: u64) -> bool {
+    if ratio_x10000 == 0 { return true }
+    if pool == "3p" {
+        ratio_x10000 >= 17500 && ratio_x10000 <= 22500
+    } else {
+        ratio_x10000 >= 37500 && ratio_x10000 <= 42500
+    }
+}
+
+fn classify_cap_shift(prior_s: u64, recent_s: u64, prior_w: u64, recent_w: u64) -> str {
+    if prior_s == 0 || prior_w == 0 { return "Waiting" }
+    let low_5 = recent_s * 100 <= prior_s * 92
+    let high_5 = recent_s * 100 >= prior_s * 108
+    let low_w = recent_w * 100 <= prior_w * 92
+    let high_w = recent_w * 100 >= prior_w * 108
+    if (low_5 && high_w) || (high_5 && low_w) { "Ratio shifted" }
+    else if low_5 || low_w { "Possible nerf" }
+    else if high_5 || high_w { "Possible buff" }
+    else { "Steady" }
+}
+
+// Estimate off-phone (Cloud Remote Agent 1% upfront blocks + Laptop CMD) Gemini spend
+// in the current weekly reset cycle from Google's live meter minus local phone spend.
+pub fn summarize_off_phone_usage(history: [HistoryRow]) -> OffPhoneSummary {
+    let n = history.len()
+    if n < 2 { return empty_off_phone() }
+    let latest_reset = ""
+    let ri = n
+    while ri > 0 {
+        ri = ri - 1
+        if history[ri].gemini_weekly_reset.len() > 0 {
+            latest_reset = history[ri].gemini_weekly_reset.clone()
+            break
+        }
+    }
+    if latest_reset == "" { return empty_off_phone() }
+
+    let cloud_blocks: u64 = 0
+    let off_intervals: u64 = 0
+    let est_usd: u64 = 0
+    let i: u64 = 1
+    while i < n {
+        let a = history[i - 1]
+        let b = history[i]
+        if a.gemini_weekly_reset == latest_reset && b.gemini_weekly_reset == latest_reset
+            && a.rate_id == b.rate_id && a.rate_id.len() > 0
+            && a.quality != "partial" && b.quality != "partial"
+            && a.has_gemini_weekly_rem && b.has_gemini_weekly_rem
+            && a.has_lifetime_gemini_usd && b.has_lifetime_gemini_usd
+            && b.gemini_weekly_rem_x1e8 < a.gemini_weekly_rem_x1e8
+            && b.lifetime_gemini_usd_x10000 >= a.lifetime_gemini_usd_x10000 {
+            let wk_drop = a.gemini_weekly_rem_x1e8 - b.gemini_weekly_rem_x1e8
+            let phone_delta = b.lifetime_gemini_usd_x10000 - a.lifetime_gemini_usd_x10000
+            // Expected USD at $120/week reference cap
+            let expected_usd = (wk_drop * 1200000 + 50000000) / 100000000
+            // Cloud Remote Agent signature: whole 1.00% weekly block or skewed 5h/weekly ratio
+            let rem_1pct = wk_drop % 1000000
+            let near_whole_1pct = wk_drop >= 950000 && (rem_1pct <= 50000 || rem_1pct >= 950000)
+            let ratio_skewed = if a.has_gemini_5h_rem && b.has_gemini_5h_rem
+                && a.gemini_5h_reset.len() > 0 && a.gemini_5h_reset == b.gemini_5h_reset
+                && b.gemini_5h_rem_x1e8 < a.gemini_5h_rem_x1e8 && wk_drop > 20000 {
+                let s_drop = a.gemini_5h_rem_x1e8 - b.gemini_5h_rem_x1e8
+                let r_x10000 = (s_drop * 10000 + wk_drop / 2) / wk_drop
+                r_x10000 < 37500 || r_x10000 > 42500
+            } else {
+                false
+            }
+            if expected_usd > phone_delta + 2500 {
+                let gap = expected_usd - phone_delta
+                off_intervals = off_intervals + 1
+                est_usd = est_usd + gap
+                if (near_whole_1pct || ratio_skewed) && phone_delta * 2 < expected_usd {
+                    cloud_blocks = cloud_blocks + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    OffPhoneSummary {
+        cloud_blocks,
+        off_phone_intervals: off_intervals,
+        est_usd_x10000: est_usd,
+    }
+}
+
 // Compare consecutive groups of five paired measurements without crossing
-// pricing revisions. Unordered or duplicate checkpoints cannot add evidence.
-fn cap_comparison(rows: [CapRow], pool: str) -> CapComparison {
+// pricing revisions or Cloud Remote Agent 1%-block ratio skews.
+pub fn cap_comparison(rows: [CapRow], pool: str) -> CapComparison {
     let result = CapComparison {
         pool: pool.clone(), through: "", checks: 0,
         prior_short: 0, recent_short: 0, prior_week: 0, recent_week: 0,
+        status: "Waiting", skipped_blocks: 0,
     }
     let recent_s = Vec.new<u64>()
     let recent_w = Vec.new<u64>()
@@ -82,6 +183,10 @@ fn cap_comparison(rows: [CapRow], pool: str) -> CapComparison {
         if r.rate == "" || (rate != "" && r.rate != rate) { break }
         rate = r.rate.clone()
         if r.cap_5h_x10000 == 0 || r.cap_weekly_x10000 == 0 || r.stamp.len() < 10 { continue }
+        if !cap_ratio_clean(pool, r.ratio_x10000) {
+            result.skipped_blocks = result.skipped_blocks + 1
+            continue
+        }
         if last != "" && r.stamp >= last { continue }
         let .Some(date) = (try std.time.parse_date(r.stamp[0..10])).ok() else { continue }
         if result.checks == 0 { result.through = std.time.format_date(date) }
@@ -100,6 +205,7 @@ fn cap_comparison(rows: [CapRow], pool: str) -> CapComparison {
         result.recent_short = median_u64(recent_s)
         result.prior_week = median_u64(prior_w)
         result.recent_week = median_u64(recent_w)
+        result.status = classify_cap_shift(result.prior_short, result.recent_short, result.prior_week, result.recent_week)
     }
     result
 }
@@ -123,6 +229,7 @@ fn build_discoveries(calls: [AgyCallSample], days: [DailyRow], history: [History
     d.limits.push(cap_comparison(caps, "gemini"))
     d.limits.push(cap_comparison(caps, "3p"))
     d.refills = detect_bonus_resets_from_rows(history, caps)
+    d.off_phone = summarize_off_phone_usage(history)
     if now < 172800 || calls.len() == 0 { return d }
     // India has no daylight saving changes. Both cutoffs include this second.
     let start = ist_day_start(now)
@@ -205,9 +312,16 @@ test "capacity comparisons match prices, isolate pools and use medians" {
     let cap = cap_comparison(first.view_of(), "gemini")
     assert cap.checks == 10 && cap.prior_short == 300000 && cap.recent_short == 400000
     assert cap.prior_week == cap.recent_week
+    assert cap.status == "Possible buff"
     csv.push(",2026-12-21,gemini,different,1,4,40,160\n")
     let changed = parse_cap_table(std.bytes.of_str(csv).view_of())
     assert cap_comparison(changed.view_of(), "gemini").checks == 1
+
+    // Cloud 1%-block skewed ratio (e.g. 2.94 on Gemini) is filtered out of cap_comparison
+    let cloud_csv = "header\n,2026-12-25,gemini,same,1,2.94,17,50\n,2026-12-26,gemini,same,1,4.0,30,120\n"
+    let cloud_rows = parse_cap_table(std.bytes.of_str(cloud_csv).view_of())
+    let cloud_cap = cap_comparison(cloud_rows.view_of(), "gemini")
+    assert cloud_cap.checks == 1 && cloud_cap.skipped_blocks == 1
 }
 
 test "meter corrections are candidates only with an unchanged reset and a meaningful rise" {

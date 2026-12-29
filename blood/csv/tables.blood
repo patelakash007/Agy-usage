@@ -56,6 +56,7 @@ pub struct CapRow {
     pub stamp: str
     pub pool: str
     pub spend_usd_x10000: u64
+    pub ratio_x10000: u64
     pub cap_5h_x10000: u64
     pub cap_weekly_x10000: u64
 }
@@ -280,6 +281,7 @@ pub fn parse_cap_table(data: [u8]) -> Vec<CapRow> {
         let stamp = ""
         let rate = ""
         let r_spend: u64 = 0
+        let r_ratio: u64 = 0
         let r_5h: u64 = 0
         let r_wk: u64 = 0
         let row_done = false
@@ -291,6 +293,7 @@ pub fn parse_cap_table(data: [u8]) -> Vec<CapRow> {
                 else if col == 3 { rate = csv_field_str(data, f.start, f.end) }
                 else if col == 2 { r_pool = csv_field_str(data, f.start, f.end) }
                 else if col == 4 { r_spend = csv_parse_usd_x10000(data, f.start, f.end) }
+                else if col == 5 { r_ratio = csv_parse_usd_x10000(data, f.start, f.end) }
                 else if col == 6 { r_5h = csv_parse_usd_x10000(data, f.start, f.end) }
                 else if col == 7 { r_wk = csv_parse_usd_x10000(data, f.start, f.end) }
             }
@@ -306,6 +309,7 @@ pub fn parse_cap_table(data: [u8]) -> Vec<CapRow> {
             rate, stamp,
             pool: r_pool,
             spend_usd_x10000: r_spend,
+            ratio_x10000: r_ratio,
             cap_5h_x10000: r_5h,
             cap_weekly_x10000: r_wk,
         })

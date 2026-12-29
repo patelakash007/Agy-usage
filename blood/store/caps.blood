@@ -30,7 +30,7 @@ pub struct CapBuildResult {
     pub text: str
 }
 
-fn parse_local_ts_sec(ts: str) -> Option<u64> {
+pub fn parse_local_ts_sec(ts: str) -> Option<u64> {
     if ts.len() < 19 { return .None }
     let .Some(d) = (try std.time.parse_date(ts[0..10])).ok() else { return .None }
     let days = std.time.days_from_civil(d)

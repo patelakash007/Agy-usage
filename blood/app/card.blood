@@ -1,0 +1,137 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Private terminal-only Termux startup card (never written to index.html)
+// ---------------------------------------------------------------------------
+
+fn fmt_reset_countdown(iso: str, now_sec: u64) -> str {
+    if iso.len() < 19 { return "ready" }
+    let .Some(ts) = (try std.time.parse_rfc3339(iso)).ok() else { return "—" }
+    let target = (ts.ns / 1000000000).to_u64()
+    if target <= now_sec { return "resetting" }
+    let rem = target - now_sec
+    if rem >= 86400 {
+        let d = rem / 86400
+        let h = (rem % 86400) / 3600
+        "${d}d ${h}h"
+    } else if rem >= 3600 {
+        let h = rem / 3600
+        let m = (rem % 3600) / 60
+        "${h}h ${m}m"
+    } else {
+        let m = (rem + 30) / 60
+        if m == 0 { "<1m" } else { "${m}m" }
+    }
+}
+
+fn fmt_age_since(last_ts: str, now_ts: str) -> str {
+    let .Some(a) = parse_local_ts_sec(last_ts) else { return "saved" }
+    let .Some(b) = parse_local_ts_sec(now_ts) else { return "saved" }
+    if b <= a { return "just now" }
+    let diff = b - a
+    if diff < 60 { "just now" }
+    else if diff < 3600 { "${diff / 60}m ago" }
+    else if diff < 86400 { "${diff / 3600}h ago" }
+    else { "${diff / 86400}d ago" }
+}
+
+priv fn fmt_pool_meter(has_5h: bool, rem_5h_x10000: u64, rst_5h: str, has_wk: bool, rem_wk_x10000: u64, rst_wk: str, now_sec: u64) -> str {
+    let s5 = if has_5h {
+        let pct = fmt_quota_pct_x10000(rem_5h_x10000)
+        if rst_5h.len() > 0 { "${pct} 5h (${fmt_reset_countdown(rst_5h, now_sec)})" } else { "${pct} 5h" }
+    } else { "— 5h" }
+    let sw = if has_wk {
+        let pct = fmt_quota_pct_x10000(rem_wk_x10000)
+        if rst_wk.len() > 0 { "${pct} wk (${fmt_reset_countdown(rst_wk, now_sec)})" } else { "${pct} wk" }
+    } else { "— wk" }
+    "${s5} · ${sw}"
+}
+
+fn fmt_limit_part(name: str, c: CapComparison) -> str {
+    if c.checks == 10 {
+        "${name} ${c.status} (${fmt_money_ui(c.recent_short)}/${fmt_money_ui(c.recent_week)})"
+    } else {
+        "${name} ${c.checks}/10"
+    }
+}
+
+struct StartupCardInput {
+    fresh_tag: str
+    launch_cmd: str
+    quota: QuotaSnapshot
+    today_calls: u64
+    today_usd_x10000: u64
+    recent_7d_usd_x10000: u64
+    off_phone: OffPhoneSummary
+    gem_limit: CapComparison
+    tp_limit: CapComparison
+    unknown_models: u64
+    now_sec: u64
+}
+
+fn render_startup_card(inp: StartupCardInput) -> str {
+    let head_cmd = if inp.launch_cmd.len() > 0 { " · ${inp.launch_cmd}" } else { "" }
+    let out = "━━━ Agy Status (${inp.fresh_tag}${head_cmd}) ━━━\n"
+    let q = inp.quota
+    let gem_line = fmt_pool_meter(
+        q.has_gemini_5h, q.gemini_5h_x10000, q.gemini_5h_reset,
+        q.has_gemini_weekly, q.gemini_weekly_x10000, q.gemini_weekly_reset,
+        inp.now_sec,
+    )
+    let tp_line = fmt_pool_meter(
+        q.has_3p_5h, q.third_party_5h_x10000, q.third_party_5h_reset,
+        q.has_3p_weekly, q.third_party_weekly_x10000, q.third_party_weekly_reset,
+        inp.now_sec,
+    )
+    out.push("  Gemini  : ${gem_line}\n")
+    out.push("  3P Pool : ${tp_line}\n")
+    out.push("  Phone   : today ${fmt_commas(inp.today_calls)} calls (${fmt_money_ui(inp.today_usd_x10000)}) | 7d ${fmt_money_ui(inp.recent_7d_usd_x10000)}\n")
+    if inp.off_phone.est_usd_x10000 > 0 || inp.off_phone.cloud_blocks > 0 {
+        let cb = if inp.off_phone.cloud_blocks > 0 {
+            " · ${inp.off_phone.cloud_blocks} Cloud 1%-block"
+        } else { "" }
+        out.push("  Off-Phn : ~${fmt_money_ui(inp.off_phone.est_usd_x10000)} est. this week (Cloud/Laptop${cb})\n")
+    }
+    out.push("  Limits  : ${fmt_limit_part("Gemini", inp.gem_limit)} · ${fmt_limit_part("3P", inp.tp_limit)}\n")
+    if inp.gem_limit.status == "Possible nerf" || inp.tp_limit.status == "Possible nerf" {
+        out.push("  ! Alert : Possible Google limit drop detected — run agy-publish to inspect.\n")
+    } else if inp.gem_limit.status == "Possible buff" || inp.tp_limit.status == "Possible buff" {
+        out.push("  + Note  : Possible Google limit increase detected!\n")
+    }
+    if inp.unknown_models > 0 {
+        out.push("  ! Model : ${inp.unknown_models} unpriced call(s) from a new model — check Data Coverage.\n")
+    }
+    out.push("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
+    out
+}
+
+test "startup card formats countdowns, ages, and alerts cleanly" {
+    assert fmt_reset_countdown("", 1000) == "ready"
+    assert fmt_reset_countdown("2026-12-29T10:21:41Z", 1798539701) == "resetting"
+    assert fmt_age_since("2026-12-29 15:00:00", "2026-12-29 15:04:00") == "4m ago"
+    assert fmt_age_since("2026-12-29 15:00:00", "2026-12-29 15:00:20") == "just now"
+    let card = render_startup_card(StartupCardInput {
+        fresh_tag: "live",
+        launch_cmd: "agy --hub --remote-control",
+        quota: empty_quota_snapshot(),
+        today_calls: 42,
+        today_usd_x10000: 15000,
+        recent_7d_usd_x10000: 950000,
+        off_phone: OffPhoneSummary { cloud_blocks: 1, off_phone_intervals: 1, est_usd_x10000: 12000 },
+        gem_limit: CapComparison {
+            pool: "gemini", through: "2026-12-29", checks: 10,
+            prior_short: 300000, recent_short: 240000, prior_week: 1200000, recent_week: 960000,
+            status: "Possible nerf", skipped_blocks: 0,
+        },
+        tp_limit: CapComparison {
+            pool: "3p", through: "2026-12-29", checks: 8,
+            prior_short: 0, recent_short: 0, prior_week: 0, recent_week: 0,
+            status: "Waiting", skipped_blocks: 0,
+        },
+        unknown_models: 0,
+        now_sec: 1798530000,
+    })
+    assert card.contains("agy --hub --remote-control")
+    assert card.contains("Possible Google limit drop")
+    assert card.contains("Cloud 1%-block")
+}

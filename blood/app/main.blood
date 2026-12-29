@@ -21,6 +21,10 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         std.time.format_date(dt.date)
     }
 
+    let env_mode: str = (try std.os.env("AGY_MODE")).ok() ?? ""
+    let mode = env_mode.trim()
+    let launch_cmd: str = ((try std.os.env("AGY_LAUNCH_CMD")).ok() ?? "").trim()
+
     // 1. Read local CSVs (single source of truth via csv.blood)
     let hdata = read_required_file(FileSpec { path: "${root}/history.csv", label: "history.csv" })?
     let ddata = read_required_file(FileSpec { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
@@ -31,12 +35,45 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let prev_quota = latest_quota_from_rows(hrows_initial)
     let hs_initial = summarize_history_rows(hrows_initial)
 
+    // Fast path: AGY_MODE=card renders instant startup card from saved local CSVs (~50ms)
+    if mode == "card" {
+        let crows_card = parse_cap_table(cdata.view_of())
+        let win_card = compute_chart_windows(drows_initial)
+        let td_calls: u64 = 0
+        let td_usd: u64 = 0
+        let di: u64 = 0
+        while di < drows_initial.len() {
+            if drows_initial[di].day == today_str {
+                td_calls = drows_initial[di].calls
+                td_usd = drows_initial[di].cost_x10000
+                break
+            }
+            di = di + 1
+        }
+        let age_tag = fmt_age_since(prev_quota.timestamp_local, ts)
+        let card = render_startup_card(StartupCardInput {
+            fresh_tag: age_tag,
+            launch_cmd,
+            quota: prev_quota,
+            today_calls: td_calls,
+            today_usd_x10000: td_usd,
+            recent_7d_usd_x10000: win_card.total_7d_x10000,
+            off_phone: summarize_off_phone_usage(hrows_initial.view_of()),
+            gem_limit: cap_comparison(crows_card.view_of(), "gemini"),
+            tp_limit: cap_comparison(crows_card.view_of(), "3p"),
+            unknown_models: 0,
+            now_sec,
+        })
+        std.sys.Stdio.write_out(card)?
+        return
+    }
+
     // 2. Scan local Antigravity conversation DBs (metadata only, read-only)
     let scan = scan_agy_conversations()
     let ddata_final = ddata.clone()
     if scan.ok && scan.calls.len() > 0 {
         let merged_daily = merge_scan_into_daily_csv(drows_initial, scan, ts, today_str)
-        let wd_loc: Option<()> = try std.sys.write_text("${root}/daily_history.csv", merged_daily)
+        let wd_loc = write_text_atomic("${root}/daily_history.csv", merged_daily)
         if wd_loc is .Some(_) {
             ddata_final = std.bytes.of_str(merged_daily)
         }
@@ -138,7 +175,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             force_append: totals_grew,
         })
         if app.appended {
-            let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
+            let w_opt = write_text_atomic("${root}/history.csv", app.text)
             if w_opt is .None {
                 fail_with("Failed to write updated history.csv at ${root}/history.csv.\n")?
                 return
@@ -156,12 +193,44 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let cdata_final = cdata.clone()
     let cap_res = build_cap_history_csv(hrows.view_of())
     if cap_res.count > 0 {
-        let wc_loc: Option<()> = try std.sys.write_text("${root}/cap_history.csv", cap_res.text)
+        let wc_loc = write_text_atomic("${root}/cap_history.csv", cap_res.text)
         if wc_loc is .Some(_) {
             cdata_final = std.bytes.of_str(cap_res.text)
         }
     }
     let crows = parse_cap_table(cdata_final.view_of())
+
+    // Fast local-only snapshot mode (AGY_MODE=snap): skip HTML/GitHub export and print Startup Card
+    if mode == "snap" {
+        let win_snap = compute_chart_windows(drows)
+        let td_calls: u64 = 0
+        let td_usd: u64 = 0
+        let dsi: u64 = 0
+        while dsi < drows.len() {
+            if drows[dsi].day == today_str {
+                td_calls = drows[dsi].calls
+                td_usd = drows[dsi].cost_x10000
+                break
+            }
+            dsi = dsi + 1
+        }
+        let fresh_tag = if live_ok { "live" } else { "offline" }
+        let card = render_startup_card(StartupCardInput {
+            fresh_tag,
+            launch_cmd,
+            quota: active_quota,
+            today_calls: td_calls,
+            today_usd_x10000: td_usd,
+            recent_7d_usd_x10000: win_snap.total_7d_x10000,
+            off_phone: summarize_off_phone_usage(hrows.view_of()),
+            gem_limit: cap_comparison(crows.view_of(), "gemini"),
+            tp_limit: cap_comparison(crows.view_of(), "3p"),
+            unknown_models: scan_unpriced,
+            now_sec,
+        })
+        std.sys.Stdio.write_out(card)?
+        return
+    }
 
     let hs = summarize_history_rows(hrows)
     let ds = summarize_daily_rows(drows)
@@ -198,7 +267,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         fail_with(f_res.error)?
         return
     }
-    let wf_opt: Option<()> = try std.sys.write_text("${root}/FINDINGS.md", f_res.content)
+    let wf_opt = write_text_atomic("${root}/FINDINGS.md", f_res.content)
     if wf_opt is .None {
         fail_with("Failed to write ${root}/FINDINGS.md.\n")?
         return
@@ -244,5 +313,12 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(ins_basic.overall_cache_hit_x10)} hit | saved ${fmt_dollars_x10000(ds.cache_saved_x10000)}\n")?
     std.sys.Stdio.write_out("  7d trend: ${fmt_dollars_x10000(bridge.prior_cost_x10000)} -> ${fmt_dollars_x10000(bridge.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(bridge.delta_cost_abs_x10000)})\n")?
     std.sys.Stdio.write_out("  Plans   : ${p_line}\n")?
+    if bundle.discoveries.limits.len() >= 1 && bundle.discoveries.limits[0].checks == 10 {
+        let gl = bundle.discoveries.limits[0]
+        std.sys.Stdio.write_out("  Limits  : Gemini ${gl.status} (${fmt_money_ui(gl.recent_short)}/5h · ${fmt_money_ui(gl.recent_week)}/wk)\n")?
+    }
+    if scan_unpriced > 0 {
+        std.sys.Stdio.write_out("  ! Alert : ${scan_unpriced} unpriced call(s) from a new model — check Data Coverage.\n")?
+    }
     std.sys.Stdio.write_out("  Built   : index.html (${page.len()} bytes)\n")?
 }

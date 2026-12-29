@@ -78,14 +78,31 @@ fn view_cache_breaks(d: Discoveries) -> str {
     }), "rhythm")
 }
 
+fn limit_status_tone(status: str) -> str {
+    if status == "Steady" || status == "Possible buff" { "green" }
+    else if status == "Possible nerf" || status == "Ratio shifted" { "amber" }
+    else { "blue" }
+}
+
 fn view_limit_changes(d: Discoveries) -> str {
     let body = ""
+    let top_badge = "estimated"
+    let top_tone = "amber"
     let i: u64 = 0
     while i < d.limits.len() {
         let r = d.limits[i]
         let name = if r.pool == "3p" { "Claude & GPT" } else { "Gemini" }
-        let stamp = if r.through != "" { "to ${day_label(r.through)}" } else { "no checks" }
-        body.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(name)}</div><span class=\"pill pill-blue\">${html_escape(stamp)}</span></div>")
+        let stamp = if r.checks == 10 {
+            "${r.status} · to ${day_label(r.through)}"
+        } else if r.through != "" {
+            "to ${day_label(r.through)}"
+        } else { "no checks" }
+        let pill_tone = if r.checks == 10 { limit_status_tone(r.status) } else { "blue" }
+        if i == 0 && r.checks == 10 {
+            top_badge = r.status.clone()
+            top_tone = pill_tone.clone()
+        }
+        body.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(name)}</div><span class=\"pill pill-${pill_tone}\">${html_escape(stamp)}</span></div>")
         if r.checks == 10 {
             body.push("<div class=\"pair-key\"><span>Earlier 5</span><span>Latest 5</span></div>")
             body.push(paired_bars("5-hour estimate", r.prior_short, r.recent_short, fmt_money_ui(r.prior_short), fmt_money_ui(r.recent_short)))
@@ -96,11 +113,16 @@ fn view_limit_changes(d: Discoveries) -> str {
         body.push("</div>")
         i = i + 1
     }
-    body.push(view_note("Median API value at the same prices. Small shifts can come from meter rounding."))
+    body.push(view_note("Median API value from clean 4:1 / 2:1 checks at the same prices. Cloud 1%-block checks are excluded automatically."))
+    let off = d.off_phone
+    if off.est_usd_x10000 > 0 || off.cloud_blocks > 0 {
+        body.push(view_details("Off-phone usage (Cloud & Laptop)", "~${fmt_money_ui(off.est_usd_x10000)} this cycle",
+            "${view_figures2(FigPair { value: "~${fmt_money_ui(off.est_usd_x10000)}", label: "Est. off-phone spend" }, FigPair { value: fmt_commas(off.cloud_blocks), label: "Cloud 1%-block drops" })}${view_note("Estimated from Google's weekly meter drop minus local phone spend in this reset cycle.")}"))
+    }
     let r = d.refills
     if r.snapshots >= 2 {
         body.push(view_details("Possible refills", "${r.gemini_refills + r.third_party_refills} spotted",
             "${view_figures2(FigPair { value: fmt_commas(r.gemini_refills), label: "Gemini" }, FigPair { value: fmt_commas(r.third_party_refills), label: "Claude & GPT" })}${view_note("Weekly readings rose over 0.2 percentage points with the same reset time. Meter corrections can also do this.")}"))
     }
-    tag_card(view_card(CardArgs { title: "Did limits change?", contents: body, badge: "estimated", tone: "amber" }), "signals")
+    tag_card(view_card(CardArgs { title: "Did limits change?", contents: body, badge: top_badge, tone: top_tone }), "signals")
 }
