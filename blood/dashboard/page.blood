@@ -2,7 +2,7 @@ namespace agy_usage
 
 pub fn render_insights_dashboard(history: HistorySummary, daily: DailySummary, ins: AgyInsightsBundle) -> str {
     let labels = ["Overview", "Usage", "Behaviour", "Pattern", "Model"]
-    let css = dashboard_css()
+    let css = dashboard_css(labels.len())
     let nav = ""
     let inputs = "<input type='checkbox' id='theme' aria-label='Dark mode'>"
     let i: u64 = 0
@@ -168,6 +168,10 @@ test "Five tabs, live variant defaults and public dashboard boundaries" {
     assert !html.contains("<script") && !html.contains("<table") && !html.contains("<details")
     assert !html.contains("Quota left") && !html.contains("Cache saved") && !html.contains("vs 0%")
     assert html.contains("Lifetime tokens") && html.contains("60.0M")
+    assert html.contains("@media (prefers-reduced-motion: no-preference){@keyframes")
+    assert html.contains("class='satellite far'") && html.contains("class='satellite near'")
+    assert html.contains("animation:drawRing") && html.contains("animation:growBar")
+    assert !html.contains("infinite")
     assert html.contains("Practically unlimited") && html.contains("Est.")
     assert html.contains("Gemini 4 Neon (High)") && html.contains("Gemini 4 Neon (Medium)")
     assert html.contains("id='a0' selected") && html.contains("id='b1' selected") && html.contains("id='c2' selected")

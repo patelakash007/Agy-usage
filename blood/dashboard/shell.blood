@@ -1,6 +1,6 @@
 namespace agy_usage
 
-fn dashboard_css() -> str {
+fn dashboard_css(tab_count: u64) -> str {
     let css = ""
     css.push("*{box-sizing:border-box;min-width:0}")
     css.push("body,h1,h2,h3{margin:0}")
@@ -100,5 +100,44 @@ fn dashboard_css() -> str {
     css.push(".variant{font:inherit;color:var(--ink);background:var(--paper);width:100%;font-weight:700;padding:13px;border:1px solid var(--line);border-radius:15px;margin-bottom:12px}")
     css.push("@media(max-width:375px){section{padding-left:12px;padding-right:12px}article{padding:14px}.pair b{font-size:13px}.picker{padding:9px;font-size:12px}.hero{padding:17px}.ring b{font-size:17px}.orbit{height:134px}.three{gap:5px}}")
     css.push("@media(min-width:600px){.app{box-shadow:0 0 45px #28215015}}")
+    css.push(dashboard_motion(tab_count))
+    css
+}
+
+// All content is in its final position without animation. Only the visible
+// tab and selected variants play, once, when they enter the layout.
+fn dashboard_motion(tab_count: u64) -> str {
+    let css = "@media (prefers-reduced-motion: no-preference){"
+    css.push("@keyframes lift{from{opacity:.82;transform:translateY(7px)}to{opacity:1;transform:none}}")
+    css.push("@keyframes press{0%{transform:scale(.86)}60%{transform:scale(1.08)}100%{transform:none}}")
+    css.push("@keyframes selectVariant{from{transform:translateY(4px)}to{transform:none}}")
+    css.push("@keyframes turn{from{transform:rotate(-55deg) scale(.72)}to{transform:none}}")
+    css.push("@keyframes fillMeter{from{transform:scaleX(0)}to{transform:scaleX(1)}}")
+    css.push("@keyframes growBar{from{transform:scaleY(0)}to{transform:scaleY(1)}}")
+    css.push("@keyframes drawRing{from{stroke-dasharray:0 310}}")
+    css.push("@keyframes shine{0%,100%{opacity:1}45%{opacity:.25}70%{opacity:1}}")
+    // Coordinates follow the tilted SVG ellipse. The two halves trade
+    // visibility at the left tip, well clear of the rings.
+    css.push("@keyframes orbitNear{0%{transform:translate(81px,0)}12.5%{transform:translate(75px,11px)}25%{transform:translate(57px,21px)}37.5%{transform:translate(31px,27px)}50%{transform:translate(0,29px)}62.5%{transform:translate(-31px,27px)}75%{transform:translate(-57px,21px)}87.5%{transform:translate(-75px,11px)}100%{transform:translate(-81px,0)}}")
+    css.push("@keyframes orbitFar{0%{transform:translate(-81px,0)}12.5%{transform:translate(-75px,-11px)}25%{transform:translate(-57px,-21px)}37.5%{transform:translate(-31px,-27px)}50%{transform:translate(0,-29px)}62.5%{transform:translate(31px,-27px)}75%{transform:translate(57px,-21px)}87.5%{transform:translate(75px,-11px)}100%{transform:translate(81px,0)}}")
+    css.push("@keyframes hideMoon{from,to{opacity:0}}")
+    css.push(".orbit .near{animation:orbitNear 1350ms linear,hideMoon 1350ms 1350ms}")
+    css.push(".orbit .far{animation:hideMoon 1350ms,orbitFar 1350ms linear 1350ms}")
+    css.push(".orbit>path{animation:shine 1250ms ease-in-out 2}.orbit>path:last-child{animation-delay:310ms}")
+    css.push(".hero,.lead,.band,section>article,.compare>article,#p2 .choice{animation:lift 250ms ease-out backwards}")
+    css.push("section>article:nth-child(2),.compare>article:nth-child(2){animation-delay:45ms}")
+    css.push("section>article:nth-child(n+3),.compare>article:nth-child(n+3){animation-delay:85ms}")
+    css.push(".ring circle[stroke-dasharray]{animation:drawRing 690ms cubic-bezier(.22,.7,.32,1) 90ms backwards}")
+    css.push(".track span,.stack{transform-origin:left center;animation:fillMeter 480ms cubic-bezier(.2,.75,.3,1) 75ms backwards}")
+    css.push(".bars span{transform-origin:center bottom;animation:growBar 410ms cubic-bezier(.2,.75,.3,1) var(--lag,0ms) backwards}")
+    css.push(".picker .choice,.compare article:first-child .choice{animation:selectVariant 200ms ease-out}")
+    css.push(".theme span{animation:turn 260ms ease-out}.theme,.picker{transition:transform 130ms ease-out}.navicon{transition:transform 130ms ease-out,background-color 180ms ease-out}")
+    css.push(".theme:active,.picker:active,nav label:active .navicon{transform:scale(.93)}")
+    let i: u64 = 0
+    while i < tab_count {
+        css.push("#t${i}:checked~.app .n${i} .navicon svg{animation:press 280ms ease-out}")
+        i = i + 1
+    }
+    css.push("}")
     css
 }
