@@ -35,14 +35,15 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         let cur = gw.current
         let pm = gw.prior_matched
         let pf = gw.prior_full
+        let gw_mark = fmt_hours_human(gw.matched_hours)
         let pace_line = if pm.cost_x10000 == 0 {
             "Started ${cur.start_label}."
         } else if cur.cost_x10000 >= pm.cost_x10000 {
             let pct = pct_x10_ratio(cur.cost_x10000 - pm.cost_x10000, pm.cost_x10000)
-            "${fmt_pct_x10(pct)} ahead of last week at the same ${gw.matched_hours}h mark."
+            "${fmt_pct_x10(pct)} ahead of last week at the same ${gw_mark} mark."
         } else {
             let pct = pct_x10_ratio(pm.cost_x10000 - cur.cost_x10000, pm.cost_x10000)
-            "${fmt_pct_x10(pct)} lighter than last week at the same ${gw.matched_hours}h mark."
+            "${fmt_pct_x10(pct)} lighter than last week at the same ${gw_mark} mark."
         }
         let peak_p = if cur.cost_x10000 > pm.cost_x10000 { cur.cost_x10000 } else { pm.cost_x10000 }
         let pp = if peak_p > 0 { (pm.cost_x10000 * 100 + peak_p / 2) / peak_p } else { 0 }
@@ -57,8 +58,8 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         let g_pct = if g_cap > 0 { (cur.cost_x10000 * 100 + g_cap / 2) / g_cap } else { 0 }
         tag_card(view_card(CardArgs {
             title: "Gemini Weekly Meter",
-            contents: "${view_lead(pace_line)}${view_bar("This cycle vs weekly value", "${fmt_money_ui(cur.cost_x10000)} of ~${fmt_money_ui(g_cap)}", g_pct, quota_color(g_pct))}${view_bar("Last week (same ${gw.matched_hours}h)", fmt_money_ui(pm.cost_x10000), pp, "var(--purple)")}${view_details("See meter cycle history", "${gw.completed.len()} completed", det)}",
-            badge: "${gw.matched_hours}h elapsed",
+            contents: "${view_lead(pace_line)}${view_bar("This cycle vs weekly value", "${fmt_money_ui(cur.cost_x10000)} of ~${fmt_money_ui(g_cap)}", g_pct, quota_color(g_pct))}${view_bar("Last week (same ${gw_mark})", fmt_money_ui(pm.cost_x10000), pp, "var(--purple)")}${view_details("See meter cycle history", "${gw.completed.len()} completed", det)}",
+            badge: "${gw_mark} elapsed",
             tone: if g_pct >= 85 { "amber" } else { "blue" },
         }), "quota")
     }
@@ -72,8 +73,8 @@ fn render_quota_cards(ins: AgyInsightsBundle, s: HistorySummary) -> str {
         let cur = tw.current
         let pm = tw.prior_matched
         let tp_pct = if tp_cap > 0 { (cur.cost_x10000 * 100 + tp_cap / 2) / tp_cap } else { 0 }
-        let tp_elap = if cur.elapsed_hours == 0 { "<1h" } else { "${cur.elapsed_hours}h" }
-        let tp_match = if tw.matched_hours == 0 { "<1h" } else { "${tw.matched_hours}h" }
+        let tp_elap = fmt_hours_human(cur.elapsed_hours)
+        let tp_match = fmt_hours_human(tw.matched_hours)
         let tp_det = view_chips([FigPair { value: "${cur.start_label} → ${cur.end_label}", label: "Window" }, FigPair { value: fmt_money_ui(pm.cost_x10000), label: "Prior matched (${tp_match})" }, FigPair { value: "${fmt_commas(pm.tasks)} → ${fmt_commas(cur.tasks)}", label: "Tasks" }])
         "${view_bar("Current cycle (${tp_elap})", "${fmt_money_ui(cur.cost_x10000)} of ~${fmt_money_ui(tp_cap)}", tp_pct, quota_color(tp_pct))}${view_details("See Claude & GPT cycle details", "${fmt_commas(cur.calls)} calls", tp_det)}"
     }

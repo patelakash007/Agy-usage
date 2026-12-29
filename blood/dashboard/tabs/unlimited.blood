@@ -36,18 +36,18 @@ fn unlimited_low_data(m: ModelStat) -> bool {
 }
 
 fn unlimited_verdict(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
-    if unlimited_low_data(m) || tasks_wk == 0 { return "Not enough data" }
+    if unlimited_low_data(m) || tasks_wk == 0 { return "Est." }
     if unlimited_passed(m, cost_task_x10000, tasks_wk, cache_x10) == 11 { "Practically unlimited" } else { "Not yet" }
 }
 
 fn verdict_color(verdict: str) -> str {
-    if verdict == "Practically unlimited" { "green" } else if verdict == "Not enough data" { "gray" } else { "amber" }
+    if verdict == "Practically unlimited" { "green" } else if verdict == "Est." { "gray" } else { "amber" }
 }
 
 fn unlimited_needs(m: ModelStat, cost_task_x10000: u64, tasks_wk: u64, cache_x10: u64) -> str {
-    if unlimited_low_data(m) || tasks_wk == 0 { return "Not enough usage yet — use it a bit more." }
+    if unlimited_low_data(m) || tasks_wk == 0 { return "Est. — low usage sample." }
     if unlimited_passed(m, cost_task_x10000, tasks_wk, cache_x10) == 11 {
-        return "Yes — cache ${fmt_pct_x10(cache_x10)}, speed ${fmt_tps_x10(m.tok_per_sec_x10)}, ${fmt_money_ui(cost_task_x10000)}/task, ${fmt_commas(tasks_wk)} tasks/wk."
+        return "Yes — cache ${fmt_pct_x10(cache_x10)}, speed ${fmt_tps_x10(m.tok_per_sec_x10)}, ${fmt_money_ui(cost_task_x10000)}/task, ${fmt_count_ui(tasks_wk)} tasks/wk."
     }
     let calls_per_task_x10 = if m.tasks > 0 { (m.single_task_calls * 10 + m.tasks / 2) / m.tasks } else { 0 }
     let fresh_call = if m.calls > 0 { m.fresh_in / m.calls } else { 0 }
@@ -122,10 +122,10 @@ fn view_unlimited_cards(ins: AgyInsightsBundle) -> str {
             let avg_tasks = if m.mean_cost_task_x10000 > 0 && pool_cap > 0 { pool_cap / m.mean_cost_task_x10000 } else { 0 }
             let passed = unlimited_passed(m, m.mean_cost_task_x10000, avg_tasks, m.cache_hit_x10)
             let low = unlimited_low_data(m) || pool_cap == 0
-            let sentence = if low { "Not enough data" } else {
-                "~${fmt_commas(avg_tasks)} tasks/wk · ${fmt_money_ui(m.mean_cost_task_x10000)}/task · ${fmt_pct_x10(m.cache_hit_x10)} cache"
+            let sentence = if low { "Est." } else {
+                "~${fmt_count_ui(avg_tasks)} tasks/wk · ${fmt_money_ui(m.mean_cost_task_x10000)}/task · ${fmt_pct_x10(m.cache_hit_x10)} cache"
             }
-            let badge = if low { "?" } else if passed == 11 { "YES" } else { "NO" }
+            let badge = if low { "Est." } else if passed == 11 { "YES" } else { "NO" }
             let badge_class = if low { "verdict-low" } else if passed == 11 { "verdict-yes" } else { "verdict-no" }
             out.push("<div class=\"verdict-card pick-card pick-${slot_name}-${i}\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(m.name)}</div><span class=\"verdict-big ${badge_class}\">${badge}</span></div><p class=\"verdict-sentence\">${html_escape(sentence)}</p></div>")
             i = i + 1
@@ -175,12 +175,12 @@ fn view_compare_cards(ins: AgyInsightsBundle) -> str {
             chips.push("<div class=\"stat-chip\"><b>${fmt_tps_x10(m.tok_per_sec_x10)}</b><span>Typing speed</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_ms_human(m.wall_p50_ms)}</b><span>Total reply</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_ms_long(m.task_dur_p50_ms)}</b><span>Time/task</span></div>")
-            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.tool_calls)}</b><span>Tool calls</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_count_ui(m.tool_calls)}</b><span>Tool calls</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.tool_failures)}</b><span>Tool fails</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${m.tools_per_task_x10 / 10}.${m.tools_per_task_x10 % 10}</b><span>Tools/task</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.tool_fail_x10)}</b><span>Tool fail %</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.recent_7d_cost_x10000)}</b><span>Recent 7d</span></div>")
-            chips.push("<div class=\"stat-chip\"><b>${fmt_commas(avg_tasks)}</b><span>Tasks/wk fit</span></div>")
+            chips.push("<div class=\"stat-chip\"><b>${fmt_count_ui(avg_tasks)}</b><span>Tasks/wk fit</span></div>")
             let score = "${fmt_tps_x10(m.tok_per_sec_x10)} · ${money_or_dash(m.mean_cost_task_x10000)}/task"
             out.push("<details class=\"pick-card pick-${slot_name}-${i}\"><summary><span>${html_escape(m.name)}<small>${score}</small></span><span class=\"pill pill-${vcolor}\">${html_escape(verdict)}</span></summary><div class=\"stat-grid\">${chips}</div></details>")
             i = i + 1

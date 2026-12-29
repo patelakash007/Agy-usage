@@ -194,6 +194,10 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         recent_cost_x10000: bridge.recent_cost_x10000,
         delta_cost_neg: bridge.delta_cost_neg,
         delta_cost_abs_x10000: bridge.delta_cost_abs_x10000,
+        gem_cap_5h_x10000: bundle.gemini_cap.cap_5h_p50_x10000,
+        gem_cap_wk_x10000: bundle.gemini_cap.cap_wk_p50_x10000,
+        tp_cap_5h_x10000: bundle.tp_cap.cap_5h_p50_x10000,
+        tp_cap_wk_x10000: bundle.tp_cap.cap_wk_p50_x10000,
     })
     if !f_res.ok {
         fail_with(f_res.error)?

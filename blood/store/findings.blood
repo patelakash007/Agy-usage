@@ -20,6 +20,10 @@ struct FindingsInput {
     recent_cost_x10000: u64
     delta_cost_neg: bool
     delta_cost_abs_x10000: u64
+    gem_cap_5h_x10000: u64
+    gem_cap_wk_x10000: u64
+    tp_cap_5h_x10000: u64
+    tp_cap_wk_x10000: u64
 }
 
 struct FindingsResult {
@@ -67,10 +71,14 @@ fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
     } else {
         ""
     }
-    head.push("- **Value & cache:** ${fmt_commas(inp.latest_life_tokens)} tokens · ${fmt_dollars_x10000(inp.latest_life_usd_x10000)} API value · ${fmt_pct_x10(inp.overall_cache_hit_x10)} overall cache${cache_tail}\n")
+    head.push("- **Value & cache:** ${fmt_compact_u64(inp.latest_life_tokens)} tokens · ${fmt_dollars_x10000(inp.latest_life_usd_x10000)} API value · ${fmt_pct_x10(inp.overall_cache_hit_x10)} overall cache${cache_tail}\n")
     head.push("- **Pools:** Gemini ${inp.gemini_share_pct}% · Claude & GPT ${inp.third_party_share_pct}%\n")
     head.push("- **What changed:** 7-day API value ${fmt_dollars_x10000(inp.prior_cost_x10000)} -> ${fmt_dollars_x10000(inp.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(inp.delta_cost_abs_x10000)})\n\n")
-    head.push("Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and ~$4.45/week (2:1).\n\n")
+    let g5_cap = if inp.gem_cap_5h_x10000 > 0 { inp.gem_cap_5h_x10000 } else { 300000 }
+    let gw_cap = if inp.gem_cap_wk_x10000 > 0 { inp.gem_cap_wk_x10000 } else { 1200000 }
+    let t5_cap = if inp.tp_cap_5h_x10000 > 0 { inp.tp_cap_5h_x10000 } else { 22100 }
+    let tw_cap = if inp.tp_cap_wk_x10000 > 0 { inp.tp_cap_wk_x10000 } else { 44200 }
+    head.push("Reference limits (median): Gemini ${fmt_money_ui(g5_cap)}/5h and ${fmt_money_ui(gw_cap)}/week (4:1). Claude & GPT: ~${fmt_money_ui(t5_cap)}/5h and ~${fmt_money_ui(tw_cap)}/week (2:1).\n\n")
     head.push(tail)
 
     FindingsResult {
@@ -88,15 +96,18 @@ test "regenerate_findings_md preserves private tail and fails closed without mar
         overall_cache_hit_x10: 900, today_cache_note: "",
         gemini_share_pct: 95, third_party_share_pct: 5,
         prior_cost_x10000: 50000, recent_cost_x10000: 40000, delta_cost_neg: true, delta_cost_abs_x10000: 10000,
+        gem_cap_5h_x10000: 300000, gem_cap_wk_x10000: 1200000, tp_cap_5h_x10000: 22100, tp_cap_wk_x10000: 44200,
     })
     assert res.ok
     assert res.content.contains("PRIVATE NOTES")
     assert res.content.contains("<!-- end quick status -->")
+    assert res.content.contains("~$2.21/5h and ~$4.42/week")
     assert !regenerate_findings_md(FindingsInput {
         existing: "no marker here\n", timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
         rows: 1, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
         overall_cache_hit_x10: 900, today_cache_note: "",
         gemini_share_pct: 95, third_party_share_pct: 5,
         prior_cost_x10000: 0, recent_cost_x10000: 0, delta_cost_neg: false, delta_cost_abs_x10000: 0,
+        gem_cap_5h_x10000: 0, gem_cap_wk_x10000: 0, tp_cap_5h_x10000: 0, tp_cap_wk_x10000: 0,
     }).ok
 }

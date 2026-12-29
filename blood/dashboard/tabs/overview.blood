@@ -158,7 +158,7 @@ fn render_overview_cards(ins: AgyInsightsBundle) -> str {
     let top_tool = if ins.tool_cats.len() > 0 { ins.tool_cats[0].category.clone() } else { "—" }
     let c_speed_tools = tag_card(fold_card(CardArgs {
         title: "Lifetime Speed & Tools",
-        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${view_chips([FigPair { value: "${fmt_commas(ins.total_tools)} · ${fmt_pct_x10(smooth_x10)} smooth", label: "Tool actions" }, FigPair { value: "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}", label: "Tools/task" }, FigPair { value: top_tool, label: "Most used tool" }])}",
+        contents: "${view_figures3(FigPair { value: fmt_ms_human(ins.overall_ttft_p50_ms), label: "First word" }, FigPair { value: fmt_tps_x10(ins.overall_tps_p50_x10), label: "Typing speed" }, FigPair { value: fmt_ms_human(ins.overall_wall_p50_ms), label: "Total reply" })}${view_chips([FigPair { value: "${fmt_count_ui(ins.total_tools)} · ${fmt_pct_x10(smooth_x10)} smooth", label: "Tool actions" }, FigPair { value: "${tool_per_task_x10 / 10}.${tool_per_task_x10 % 10}", label: "Tools/task" }, FigPair { value: top_tool, label: "Most used tool" }])}",
         badge: fmt_tps_x10(ins.overall_tps_p50_x10),
         tone: "blue",
     }), "overview")

@@ -54,7 +54,7 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
     let c_tools = tag_card(view_card(CardArgs {
         title: "Tool actions",
         contents: if t_segs.len() > 0 {
-            "${view_note("${fmt_commas(ins.total_tools)} actions · top 5")}${t_bars}"
+            "${view_note("${fmt_count_ui(ins.total_tools)} actions · top 5")}${t_bars}"
         } else {
             view_note("No tool actions recorded yet.")
         },
@@ -78,10 +78,23 @@ fn render_signals_cards(ins: AgyInsightsBundle) -> str {
 
     // 4. Data Coverage
     let dc = ins.data_coverage
+    let cov_chips = Vec.new<FigPair>()
+    cov_chips.push(FigPair { value: "${fmt_commas(dc.days_covered)} (${fmt_commas(dc.active_days)} active)", label: "Days covered" })
+    cov_chips.push(FigPair { value: "${day_label(dc.first_day)} – ${day_label(dc.last_day)}", label: "Date range" })
+    if dc.unpriced_calls == 0 && dc.unknown_models == 0 && dc.missing_timing == 0 && dc.split_unknown == 0 {
+        cov_chips.push(FigPair { value: "100% Clean", label: "Data health" })
+    } else {
+        if dc.unpriced_calls > 0 { cov_chips.push(FigPair { value: fmt_commas(dc.unpriced_calls), label: "Unpriced calls" }) }
+        if dc.unknown_models > 0 { cov_chips.push(FigPair { value: fmt_commas(dc.unknown_models), label: "Unknown models" }) }
+        if dc.missing_timing > 0 { cov_chips.push(FigPair { value: fmt_commas(dc.missing_timing), label: "Missing timing" }) }
+        if dc.split_unknown > 0 { cov_chips.push(FigPair { value: fmt_commas(dc.split_unknown), label: "Split unknown" }) }
+    }
+    cov_chips.push(FigPair { value: fmt_count_ui(dc.user_prompts), label: "User prompts" })
+    cov_chips.push(FigPair { value: fmt_commas(dc.compactions), label: "Memory cleanups" })
     let c_coverage = tag_card(fold_card(CardArgs {
         title: "Data Coverage",
-        contents: "${view_figures3(FigPair { value: fmt_commas(dc.db_count), label: "Databases" }, FigPair { value: fmt_commas(dc.calls), label: "Calls" }, FigPair { value: fmt_commas(dc.tools), label: "Tools" })}${view_chips([FigPair { value: "${fmt_commas(dc.days_covered)} (${fmt_commas(dc.active_days)} active)", label: "Days covered" }, FigPair { value: "${day_label(dc.first_day)} – ${day_label(dc.last_day)}", label: "Date range" }, FigPair { value: fmt_commas(dc.unpriced_calls), label: "Unpriced calls" }, FigPair { value: fmt_commas(dc.unknown_models), label: "Unknown models" }, FigPair { value: fmt_commas(dc.missing_timing), label: "Missing timing" }, FigPair { value: fmt_commas(dc.split_unknown), label: "Split unknown" }, FigPair { value: fmt_commas(dc.user_prompts), label: "User prompts" }, FigPair { value: fmt_commas(dc.compactions), label: "Compactions" }])}",
-        badge: "${fmt_commas(dc.calls)} calls",
+        contents: "${view_figures3(FigPair { value: fmt_commas(dc.db_count), label: "Databases" }, FigPair { value: fmt_count_ui(dc.calls), label: "Calls" }, FigPair { value: fmt_count_ui(dc.tools), label: "Tools" })}${view_chips(cov_chips.view_of())}",
+        badge: "${fmt_count_ui(dc.calls)} calls",
         tone: "green",
     }), "signals")
 

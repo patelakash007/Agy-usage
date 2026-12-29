@@ -92,7 +92,7 @@ pub fn scan_agy_conversations() -> AgyScanData needs { std.sys.Clock, std.sys.En
         while j < end {
             let esc = db_paths[j].replace("'", "''")
             sql.push("ATTACH DATABASE 'file:${esc}?mode=ro' AS d;\n")
-            sql.push("SELECT 'S',${j},step_type,status,CASE WHEN error_details IS NOT NULL THEN 1 ELSE 0 END,CASE WHEN step_type=132 THEN hex(substr(metadata,1,160))||':'||hex(substr(metadata,max(1,length(metadata)-160))) ELSE hex(metadata) END FROM d.steps WHERE step_type IN (14,15,23,132) AND metadata IS NOT NULL ORDER BY idx;\n")
+            sql.push("SELECT 'S',${j},step_type,status,CASE WHEN error_details IS NOT NULL THEN 1 ELSE 0 END,CASE WHEN step_type=132 THEN hex(substr(metadata,1,160))||':'||hex(substr(metadata,max(1,length(metadata)-512))) ELSE hex(metadata) END FROM d.steps WHERE step_type IN (14,15,23,132) AND metadata IS NOT NULL ORDER BY idx;\n")
             sql.push("DETACH DATABASE d;\n")
             j = j + 1
         }
