@@ -72,7 +72,7 @@ pub fn render_insights_dashboard(
         ti = ti + 1
     }
 
-    let body = dashboard_tab(TabHeader { id: "overview", title: "", color: "yellow" }, "${lifetime_cover(hdr)}${render_overview_cards(ins, d)}")
+    let body = dashboard_tab(TabHeader { id: "overview", title: "", color: "yellow" }, "${lifetime_cover(hdr)}${render_overview_cards(ins)}")
     body.push(dashboard_tab(TabHeader { id: "quota", title: "Quota & Value", color: "cyan" }, render_quota_cards(ins, s)))
     body.push(dashboard_tab(TabHeader { id: "models", title: "Models & Behavior", color: "purple" }, render_models_cards(ins)))
     body.push(dashboard_tab(TabHeader { id: "rhythm", title: "Your Rhythm", color: "pink" }, render_rhythm_cards(ins)))

@@ -386,7 +386,7 @@ pub fn build_agy_insights(
         highlights.push("7-day tokens ${t_dir} ${fmt_pct_x10(t_pct)} while API-equivalent value went ${c_dir} ${fmt_pct_x10(c_pct)} (${fmt_dollars_x10000(prior_7d.cost_x10000)} → ${fmt_dollars_x10000(recent_7d.cost_x10000)}).")
     }
     if recent_7d.calls > 0 && prior_7d.calls > 0 {
-        highlights.push("Cache reuse moved from ${fmt_pct_x10(prior_7d.cache_hit_x10)} to ${fmt_pct_x10(recent_7d.cache_hit_x10)}, saving ${fmt_dollars_x10000(recent_7d.cache_saved_x10000)} in the last 7 days.")
+        highlights.push("Cache reuse moved from ${fmt_pct_x10(prior_7d.cache_hit_x10)} to ${fmt_pct_x10(recent_7d.cache_hit_x10)} over the last 7 days.")
     }
     if all_variant_models.len() >= 2 && lifetime.calls > 0 {
         let m0 = all_variant_models[0]

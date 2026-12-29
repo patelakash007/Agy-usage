@@ -187,7 +187,6 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         latest_life_tokens: if bundle.lifetime.total_tokens > hs.latest_life_tokens { bundle.lifetime.total_tokens } else { hs.latest_life_tokens },
         latest_life_usd_x10000: if bundle.lifetime.cost_x10000 > hs.latest_life_usd_x10000 { bundle.lifetime.cost_x10000 } else { hs.latest_life_usd_x10000 },
         overall_cache_hit_x10: ins_basic.overall_cache_hit_x10,
-        cache_saved_x10000: ds.cache_saved_x10000,
         today_cache_note: today_cache_note.clone(),
         gemini_share_pct: ins_basic.gemini_share_pct,
         third_party_share_pct: ins_basic.third_party_share_pct,
@@ -244,7 +243,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     }
     std.sys.Stdio.write_out("  Lifetime: ${fmt_commas(ds.calls_sum)} calls | ${fmt_compact_u64(ds.total_tokens)} tokens | ${fmt_dollars_x10000(ds.cost_x10000)}\n")?
     let cache_extra = if today_cache_note.len() > 0 { " | ${today_cache_note}" } else { "" }
-    std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(ins_basic.overall_cache_hit_x10)} avg${cache_extra} | ${fmt_dollars_x10000(ds.cache_saved_x10000)} vs 0%\n")?
+    std.sys.Stdio.write_out("  Cache   : ${fmt_pct_x10(ins_basic.overall_cache_hit_x10)} avg${cache_extra}\n")?
     std.sys.Stdio.write_out("  7d trend: ${fmt_dollars_x10000(bridge.prior_cost_x10000)} -> ${fmt_dollars_x10000(bridge.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(bridge.delta_cost_abs_x10000)})\n")?
     std.sys.Stdio.write_out("  Plans   : ${p_line}\n")?
     std.sys.Stdio.write_out("  Built   : index.html (${page.len()} bytes)\n")?

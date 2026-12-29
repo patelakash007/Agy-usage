@@ -1,10 +1,7 @@
 namespace agy_usage
 
-fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
+fn render_overview_cards(ins: AgyInsightsBundle) -> str {
     let life = ins.lifetime
-    let week_cur = if ins.meter_this_week.calls > 0 { ins.meter_this_week }
-        else if ins.recent_7d.calls > 0 { ins.recent_7d }
-        else { empty_period_slice("This week") }
     // 1. Task Patterns
     let c_tasks = tag_card(fold_card(CardArgs {
         title: "Task Patterns",
@@ -54,11 +51,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "pink",
     }), "overview")
 
-    // 6. Cache Superpower (vs. your own lifetime average first, plus vs. 0% no-cache)
-    let l_uncached = if life.uncached_x10000 > 0 { life.uncached_x10000 } else { d.cost_x10000 + d.cache_saved_x10000 }
-    let l_actual = if life.cost_x10000 > 0 { life.cost_x10000 } else { d.cost_x10000 }
-    let l_saved = if l_uncached > l_actual { l_uncached - l_actual } else { 0 }
-    let l_disc = pct_x10_ratio(l_saved, l_uncached)
+    // 6. Cache Superpower (compared strictly against your own lifetime average cache rate)
     let in_tot = life.fresh_in + life.cache_read
     let io_ratio = if life.out > 0 { (in_tot + life.out / 2) / life.out } else { 0 }
     let mcache_bars = ""
@@ -115,11 +108,14 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     }
     let vs_avg_note = if vs_avg_rows.len() > 0 {
         "${vs_avg_rows}${view_note("Compared against your own ${fmt_pct_x10(life.cache_hit_x10)} lifetime average cache hit rate.")}"
-    } else { "" }
-    let cache_det = "${view_ring(RingSpec { value: fmt_pct_x10(life.cache_hit_x10), label: "Lifetime avg", pct: (life.cache_hit_x10 + 5) / 10, color: "var(--cyan)" })}${view_chips([FigPair { value: "${io_ratio}×", label: "Read vs written" }, FigPair { value: fmt_commas(prompt_total), label: "Prompts" }])}${view_stack(prompt_segs)}${mcache_bars}"
+    } else {
+        view_note("Overall cache hit rate across all recorded calls.")
+    }
+    let cache_top = "${view_ring(RingSpec { value: fmt_pct_x10(life.cache_hit_x10), label: "Lifetime avg", pct: (life.cache_hit_x10 + 5) / 10, color: "var(--cyan)" })}${vs_avg_note}"
+    let cache_det = "${view_chips([FigPair { value: "${io_ratio}×", label: "Read vs written" }, FigPair { value: fmt_commas(prompt_total), label: "Prompts" }])}${view_stack(prompt_segs)}${mcache_bars}"
     let c_cache = tag_card(fold_card(CardArgs {
         title: "Cache Superpower",
-        contents: "${vs_avg_note}${view_lead("vs. 0% (no caching): ${fmt_money_ui(l_saved)} saved all-time · ${fmt_money_ui(week_cur.cache_saved_x10000)} this week.")}${svg_cache_comparison(l_uncached, l_actual, l_disc)}${view_details("See cache by model & prompt sizes", fmt_pct_x10(life.cache_hit_x10), cache_det)}",
+        contents: "${cache_top}${view_details("See cache by model & prompt sizes", fmt_pct_x10(life.cache_hit_x10), cache_det)}",
         badge: "${fmt_pct_x10(life.cache_hit_x10)} avg",
         tone: "green",
     }), "overview")

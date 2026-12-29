@@ -156,7 +156,15 @@ fn view_compare_cards(ins: AgyInsightsBundle) -> str {
             chips.push("<div class=\"stat-chip\"><b>${fmt_compact_u64(m.total_tokens)}</b><span>Tokens</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cost_x10000)}</b><span>API value</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.cache_hit_x10)}</b><span>Cache hit</span></div>")
-            chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.cache_saved_x10000)}</b><span>Cache saved</span></div>")
+            let life_hit = ins.lifetime.cache_hit_x10
+            let cache_vs = if m.cache_hit_x10 >= life_hit {
+                let dp = m.cache_hit_x10 - life_hit
+                "+${dp / 10}.${dp % 10} pts"
+            } else {
+                let dp = life_hit - m.cache_hit_x10
+                "−${dp / 10}.${dp % 10} pts"
+            }
+            chips.push("<div class=\"stat-chip\"><b>${cache_vs}</b><span>Cache vs avg</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_pct_x10(m.thinking_share_x10)}</b><span>Thinking share</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_commas(m.avg_thinking_call)}</b><span>Think/call</span></div>")
             chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(m.median_cost_task_x10000)}</b><span>Median task</span></div>")
