@@ -7,9 +7,13 @@ struct LiveQuota {
     has_3p_5h: bool
     has_3p_weekly: bool
     gemini_5h_x10000: u64
+    gemini_5h_x1e8: u64
     gemini_weekly_x10000: u64
+    gemini_weekly_x1e8: u64
     third_party_5h_x10000: u64
+    third_party_5h_x1e8: u64
     third_party_weekly_x10000: u64
+    third_party_weekly_x1e8: u64
     gemini_5h_reset: str
     gemini_weekly_reset: str
     third_party_5h_reset: str
@@ -25,9 +29,13 @@ fn empty_live_quota(err: str) -> LiveQuota {
         has_3p_5h: false,
         has_3p_weekly: false,
         gemini_5h_x10000: 0,
+        gemini_5h_x1e8: 0,
         gemini_weekly_x10000: 0,
+        gemini_weekly_x1e8: 0,
         third_party_5h_x10000: 0,
+        third_party_5h_x1e8: 0,
         third_party_weekly_x10000: 0,
+        third_party_weekly_x1e8: 0,
         gemini_5h_reset: "",
         gemini_weekly_reset: "",
         third_party_5h_reset: "",
@@ -50,10 +58,11 @@ pub fn parse_live_quota_json(raw: str) -> LiveQuota {
 
     let g5_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "gemini-5h" })
     if g5_obj is .Some(obj) {
-        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        let rem = json_extract_number_x1e8(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
         if rem is .Some(v) {
             q.has_gemini_5h = true
-            q.gemini_5h_x10000 = v
+            q.gemini_5h_x1e8 = v
+            q.gemini_5h_x10000 = (v + 5000) / 10000
             q.gemini_5h_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
             found_any = true
         }
@@ -61,10 +70,11 @@ pub fn parse_live_quota_json(raw: str) -> LiveQuota {
 
     let gw_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "gemini-weekly" })
     if gw_obj is .Some(obj) {
-        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        let rem = json_extract_number_x1e8(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
         if rem is .Some(v) {
             q.has_gemini_weekly = true
-            q.gemini_weekly_x10000 = v
+            q.gemini_weekly_x1e8 = v
+            q.gemini_weekly_x10000 = (v + 5000) / 10000
             q.gemini_weekly_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
             found_any = true
         }
@@ -72,10 +82,11 @@ pub fn parse_live_quota_json(raw: str) -> LiveQuota {
 
     let t5_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "3p-5h" })
     if t5_obj is .Some(obj) {
-        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        let rem = json_extract_number_x1e8(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
         if rem is .Some(v) {
             q.has_3p_5h = true
-            q.third_party_5h_x10000 = v
+            q.third_party_5h_x1e8 = v
+            q.third_party_5h_x10000 = (v + 5000) / 10000
             q.third_party_5h_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
             found_any = true
         }
@@ -83,10 +94,11 @@ pub fn parse_live_quota_json(raw: str) -> LiveQuota {
 
     let tw_obj = find_bucket_object(JsonQuery { json: json.clone(), key: "3p-weekly" })
     if tw_obj is .Some(obj) {
-        let rem = json_extract_number_x10000(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
+        let rem = json_extract_number_x1e8(JsonQuery { json: obj.clone(), key: "remaining_fraction" })
         if rem is .Some(v) {
             q.has_3p_weekly = true
-            q.third_party_weekly_x10000 = v
+            q.third_party_weekly_x1e8 = v
+            q.third_party_weekly_x10000 = (v + 5000) / 10000
             q.third_party_weekly_reset = json_extract_string(JsonQuery { json: obj, key: "reset_time" })
             found_any = true
         }
@@ -110,9 +122,13 @@ struct QuotaSnapshot {
     has_3p_5h: bool
     has_3p_weekly: bool
     gemini_5h_x10000: u64
+    gemini_5h_x1e8: u64
     gemini_weekly_x10000: u64
+    gemini_weekly_x1e8: u64
     third_party_5h_x10000: u64
+    third_party_5h_x1e8: u64
     third_party_weekly_x10000: u64
+    third_party_weekly_x1e8: u64
     gemini_5h_reset: str
     gemini_weekly_reset: str
     third_party_5h_reset: str
@@ -129,9 +145,13 @@ fn empty_quota_snapshot() -> QuotaSnapshot {
         has_3p_5h: false,
         has_3p_weekly: false,
         gemini_5h_x10000: 0,
+        gemini_5h_x1e8: 0,
         gemini_weekly_x10000: 0,
+        gemini_weekly_x1e8: 0,
         third_party_5h_x10000: 0,
+        third_party_5h_x1e8: 0,
         third_party_weekly_x10000: 0,
+        third_party_weekly_x1e8: 0,
         gemini_5h_reset: "",
         gemini_weekly_reset: "",
         third_party_5h_reset: "",
@@ -149,9 +169,13 @@ fn clone_quota_snapshot(q: QuotaSnapshot) -> QuotaSnapshot {
         has_3p_5h: q.has_3p_5h,
         has_3p_weekly: q.has_3p_weekly,
         gemini_5h_x10000: q.gemini_5h_x10000,
+        gemini_5h_x1e8: q.gemini_5h_x1e8,
         gemini_weekly_x10000: q.gemini_weekly_x10000,
+        gemini_weekly_x1e8: q.gemini_weekly_x1e8,
         third_party_5h_x10000: q.third_party_5h_x10000,
+        third_party_5h_x1e8: q.third_party_5h_x1e8,
         third_party_weekly_x10000: q.third_party_weekly_x10000,
+        third_party_weekly_x1e8: q.third_party_weekly_x1e8,
         gemini_5h_reset: q.gemini_5h_reset.clone(),
         gemini_weekly_reset: q.gemini_weekly_reset.clone(),
         third_party_5h_reset: q.third_party_5h_reset.clone(),
@@ -169,9 +193,13 @@ fn quota_from_live(q: LiveQuota, cli_ver: str) -> QuotaSnapshot {
         has_3p_5h: q.has_3p_5h,
         has_3p_weekly: q.has_3p_weekly,
         gemini_5h_x10000: q.gemini_5h_x10000,
+        gemini_5h_x1e8: q.gemini_5h_x1e8,
         gemini_weekly_x10000: q.gemini_weekly_x10000,
+        gemini_weekly_x1e8: q.gemini_weekly_x1e8,
         third_party_5h_x10000: q.third_party_5h_x10000,
+        third_party_5h_x1e8: q.third_party_5h_x1e8,
         third_party_weekly_x10000: q.third_party_weekly_x10000,
+        third_party_weekly_x1e8: q.third_party_weekly_x1e8,
         gemini_5h_reset: q.gemini_5h_reset.clone(),
         gemini_weekly_reset: q.gemini_weekly_reset.clone(),
         third_party_5h_reset: q.third_party_5h_reset.clone(),
@@ -194,9 +222,13 @@ fn latest_quota_from_rows(rows: Vec<HistoryRow>) -> QuotaSnapshot {
         has_3p_5h: r.has_third_party_5h_rem,
         has_3p_weekly: r.has_third_party_weekly_rem,
         gemini_5h_x10000: r.gemini_5h_rem_x10000,
+        gemini_5h_x1e8: r.gemini_5h_rem_x1e8,
         gemini_weekly_x10000: r.gemini_weekly_rem_x10000,
+        gemini_weekly_x1e8: r.gemini_weekly_rem_x1e8,
         third_party_5h_x10000: r.third_party_5h_rem_x10000,
+        third_party_5h_x1e8: r.third_party_5h_rem_x1e8,
         third_party_weekly_x10000: r.third_party_weekly_rem_x10000,
+        third_party_weekly_x1e8: r.third_party_weekly_rem_x1e8,
         gemini_5h_reset: r.gemini_5h_reset.clone(),
         gemini_weekly_reset: r.gemini_weekly_reset.clone(),
         third_party_5h_reset: r.third_party_5h_reset.clone(),
@@ -212,10 +244,10 @@ fn same_quota_reading(prev: QuotaSnapshot, cur: QuotaSnapshot) -> bool {
         && prev.has_gemini_weekly == cur.has_gemini_weekly
         && prev.has_3p_5h == cur.has_3p_5h
         && prev.has_3p_weekly == cur.has_3p_weekly
-        && prev.gemini_5h_x10000 == cur.gemini_5h_x10000
-        && prev.gemini_weekly_x10000 == cur.gemini_weekly_x10000
-        && prev.third_party_5h_x10000 == cur.third_party_5h_x10000
-        && prev.third_party_weekly_x10000 == cur.third_party_weekly_x10000
+        && prev.gemini_5h_x1e8 == cur.gemini_5h_x1e8
+        && prev.gemini_weekly_x1e8 == cur.gemini_weekly_x1e8
+        && prev.third_party_5h_x1e8 == cur.third_party_5h_x1e8
+        && prev.third_party_weekly_x1e8 == cur.third_party_weekly_x1e8
         && prev.gemini_5h_reset == cur.gemini_5h_reset
         && prev.gemini_weekly_reset == cur.gemini_weekly_reset
         && prev.third_party_5h_reset == cur.third_party_5h_reset

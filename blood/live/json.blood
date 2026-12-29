@@ -52,7 +52,7 @@ fn find_json_object_bounds(raw: str, pos: u64) -> Vec<u64> {
     bounds
 }
 
-fn json_extract_number_x10000(q: JsonQuery) -> Option<u64> {
+fn json_extract_number_x1e8(q: JsonQuery) -> Option<u64> {
     let needle = "\"${q.key}\""
     let pos_opt = (try q.json.find(needle)).ok()
     match pos_opt {
@@ -72,8 +72,8 @@ fn json_extract_number_x10000(q: JsonQuery) -> Option<u64> {
                 i = i + 1
             }
             if !has_digit { return .None }
-            let val = csv_parse_usd_x10000(bs.view_of(), start, i)
-            if val > 10000 { return .None }
+            let val = csv_parse_frac_x1e8(bs.view_of(), start, i)
+            if val > 100000000 { return .None }
             .Some(val)
         }
     }

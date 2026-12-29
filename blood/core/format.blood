@@ -79,6 +79,32 @@ pub fn fmt_frac_x10000(v: u64) -> str {
     "${whole}.${pad}${frac}"
 }
 
+pub fn fmt_frac_x1e8(v: u64) -> str {
+    let whole = v / 100000000
+    let frac = v % 100000000
+    let raw = "${frac}"
+    let pad = ""
+    let i = raw.len()
+    while i < 8 {
+        pad.push("0")
+        i = i + 1
+    }
+    "${whole}.${pad}${raw}"
+}
+
+pub fn fmt_ratio_x100000(v: u64) -> str {
+    let whole = v / 100000
+    let frac = v % 100000
+    let raw = "${frac}"
+    let pad = ""
+    let i = raw.len()
+    while i < 5 {
+        pad.push("0")
+        i = i + 1
+    }
+    "${whole}.${pad}${raw}"
+}
+
 pub fn fmt_compact_u64(v: u64) -> str {
     if v < 1000 { return "${v}" }
     if v < 1000000 {

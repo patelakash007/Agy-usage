@@ -1,0 +1,291 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Exact fixed-point cap_history.csv builder from history.csv rows
+// ---------------------------------------------------------------------------
+// Measures implied 5-hour and weekly dollar limits from consecutive compatible
+// readings in history.csv, without crossing resets, rate revisions, partial
+// scans, unpriced-count changes, or off-device drops.
+
+@derive(Copy)
+struct CapInterval {
+    short_x1e8: u64
+    week_x1e8: u64
+    delta_x10000: u64
+}
+
+struct CapPoint {
+    start: str
+    end: str
+    pool: str
+    rate_id: str
+    spend_x10000: u64
+    ratio_x100000: u64
+    cap_5h_x10000: u64
+    cap_weekly_x10000: u64
+}
+
+pub struct CapBuildResult {
+    pub count: u64
+    pub text: str
+}
+
+fn parse_local_ts_sec(ts: str) -> Option<u64> {
+    if ts.len() < 19 { return .None }
+    let .Some(d) = (try std.time.parse_date(ts[0..10])).ok() else { return .None }
+    let days = std.time.days_from_civil(d)
+    if days < 0 { return .None }
+    let .Some(hh) = (try std.num.parse_u64(ts[11..13])).ok() else { return .None }
+    let .Some(mm) = (try std.num.parse_u64(ts[14..16])).ok() else { return .None }
+    let .Some(ss) = (try std.num.parse_u64(ts[17..19])).ok() else { return .None }
+    if hh >= 24 || mm >= 60 || ss >= 60 { return .None }
+    .Some(days.to_u64() * 86400 + hh * 3600 + mm * 60 + ss)
+}
+
+fn is_idle_start(before: HistoryRow, after: HistoryRow, pool: str) -> bool {
+    let .Some(b_sec) = parse_local_ts_sec(before.timestamp_local) else { return false }
+    let .Some(a_sec) = parse_local_ts_sec(after.timestamp_local) else { return false }
+    if a_sec <= b_sec || a_sec - b_sec >= 18000 { return false }
+    if pool == "3p" {
+        before.third_party_5h_reset.len() == 0
+            && after.third_party_5h_reset.len() > 0
+            && before.has_third_party_5h_rem
+            && before.third_party_5h_rem_x1e8 == 100000000
+    } else {
+        before.gemini_5h_reset.len() == 0
+            && after.gemini_5h_reset.len() > 0
+            && before.has_gemini_5h_rem
+            && before.gemini_5h_rem_x1e8 == 100000000
+    }
+}
+
+fn unpriced_changed(before_raw: str, after_raw: str) -> bool {
+    let b = before_raw.trim()
+    let a = after_raw.trim()
+    if b.len() == 0 && a.len() == 0 { return false }
+    if b.len() == 0 {
+        let .Some(av) = (try std.num.parse_u64(a)).ok() else { return true }
+        return av != 0
+    }
+    if a.len() == 0 { return true }
+    let .Some(bv) = (try std.num.parse_u64(b)).ok() else { return true }
+    let .Some(av) = (try std.num.parse_u64(a)).ok() else { return true }
+    bv != av
+}
+
+fn eval_cap_interval(before: HistoryRow, after: HistoryRow, pool: str) -> Option<CapInterval> {
+    if before.rate_id != after.rate_id { return .None }
+    if before.quality == "partial" || after.quality == "partial" { return .None }
+
+    let b_5h_rst = if pool == "3p" { before.third_party_5h_reset } else { before.gemini_5h_reset }
+    let a_5h_rst = if pool == "3p" { after.third_party_5h_reset } else { after.gemini_5h_reset }
+    let ok_5h_rst = (b_5h_rst.len() > 0 && b_5h_rst == a_5h_rst) || is_idle_start(before, after, pool)
+    if !ok_5h_rst { return .None }
+
+    let b_wk_rst = if pool == "3p" { before.third_party_weekly_reset } else { before.gemini_weekly_reset }
+    let a_wk_rst = if pool == "3p" { after.third_party_weekly_reset } else { after.gemini_weekly_reset }
+    if b_wk_rst.len() == 0 || b_wk_rst != a_wk_rst { return .None }
+
+    let has_5h = if pool == "3p" {
+        before.has_third_party_5h_rem && after.has_third_party_5h_rem
+    } else {
+        before.has_gemini_5h_rem && after.has_gemini_5h_rem
+    }
+    let has_wk = if pool == "3p" {
+        before.has_third_party_weekly_rem && after.has_third_party_weekly_rem
+    } else {
+        before.has_gemini_weekly_rem && after.has_gemini_weekly_rem
+    }
+    if !has_5h || !has_wk { return .None }
+
+    let b_5h = if pool == "3p" { before.third_party_5h_rem_x1e8 } else { before.gemini_5h_rem_x1e8 }
+    let a_5h = if pool == "3p" { after.third_party_5h_rem_x1e8 } else { after.gemini_5h_rem_x1e8 }
+    let b_wk = if pool == "3p" { before.third_party_weekly_rem_x1e8 } else { before.gemini_weekly_rem_x1e8 }
+    let a_wk = if pool == "3p" { after.third_party_weekly_rem_x1e8 } else { after.gemini_weekly_rem_x1e8 }
+    if a_5h == 0 || a_5h > b_5h || b_5h > 100000000 { return .None }
+    if a_wk == 0 || a_wk > b_wk || b_wk > 100000000 { return .None }
+
+    let has_usd = if pool == "3p" {
+        before.has_lifetime_3p_usd && after.has_lifetime_3p_usd
+    } else {
+        before.has_lifetime_gemini_usd && after.has_lifetime_gemini_usd
+    }
+    if !has_usd { return .None }
+    let b_usd = if pool == "3p" { before.lifetime_3p_usd_x10000 } else { before.lifetime_gemini_usd_x10000 }
+    let a_usd = if pool == "3p" { after.lifetime_3p_usd_x10000 } else { after.lifetime_gemini_usd_x10000 }
+    if a_usd < b_usd { return .None }
+
+    let b_unp = if pool == "3p" { before.third_party_unpriced_raw } else { before.gemini_unpriced_raw }
+    let a_unp = if pool == "3p" { after.third_party_unpriced_raw } else { after.gemini_unpriced_raw }
+    if unpriced_changed(b_unp, a_unp) { return .None }
+
+    .Some(CapInterval {
+        short_x1e8: b_5h - a_5h,
+        week_x1e8: b_wk - a_wk,
+        delta_x10000: a_usd - b_usd,
+    })
+}
+
+fn is_off_device(sample: CapInterval, pool: str) -> bool {
+    if (sample.short_x1e8 > 1000 || sample.week_x1e8 > 1000) && sample.delta_x10000 == 0 {
+        return true
+    }
+    if sample.delta_x10000 < 500 {
+        // One-third of reference caps ($30/$120 for Gemini, $2.22/$4.45 for 3p)
+        let floor_5h_x10000: u64 = if pool == "3p" { 7400 } else { 100000 }
+        let floor_wk_x10000: u64 = if pool == "3p" { 14833 } else { 400000 }
+        let lhs = sample.delta_x10000 * 100000000
+        if sample.short_x1e8 > 1000 && lhs < floor_5h_x10000 * sample.short_x1e8 {
+            return true
+        }
+        if sample.week_x1e8 > 1000 && lhs < floor_wk_x10000 * sample.week_x1e8 {
+            return true
+        }
+    }
+    false
+}
+
+fn collect_pool_caps(hrows: [HistoryRow], pool: str, mut out: Vec<CapPoint>) {
+    let n = hrows.len()
+    if n < 2 { return }
+    let anchor: u64 = 0
+    let last: u64 = 0
+    let i: u64 = 1
+    while i < n {
+        let pair_opt = eval_cap_interval(hrows[last], hrows[i], pool)
+        match pair_opt {
+            .None => {
+                anchor = i
+            }
+            .Some(pair) => {
+                let comb_opt = eval_cap_interval(hrows[anchor], hrows[i], pool)
+                let combined = match comb_opt {
+                    .Some(c) => c,
+                    .None => {
+                        anchor = last
+                        pair
+                    }
+                }
+                let lag_catchup = if anchor != last {
+                    match eval_cap_interval(hrows[anchor], hrows[last], pool) {
+                        .Some(ps) => ps.short_x1e8 <= 1000
+                            && ps.week_x1e8 <= 1000
+                            && ps.delta_x10000 > 0
+                            && !is_off_device(combined, pool),
+                        .None => false,
+                    }
+                } else {
+                    false
+                }
+                let pair_off = !lag_catchup && is_off_device(pair, pool)
+                if pair_off || is_off_device(combined, pool) {
+                    anchor = i
+                } else if combined.short_x1e8 >= 500000 && combined.week_x1e8 > 20000 && combined.delta_x10000 >= 500 {
+                    let rid = if hrows[i].rate_id.len() > 0 { hrows[i].rate_id.clone() } else { "legacy" }
+                    let ratio = (combined.short_x1e8 * 100000 + combined.week_x1e8 / 2) / combined.week_x1e8
+                    let cap_5h = (combined.delta_x10000 * 100000000 + combined.short_x1e8 / 2) / combined.short_x1e8
+                    let cap_wk = (combined.delta_x10000 * 100000000 + combined.week_x1e8 / 2) / combined.week_x1e8
+                    out.push(CapPoint {
+                        start: hrows[anchor].timestamp_local.clone(),
+                        end: hrows[i].timestamp_local.clone(),
+                        pool: pool.clone(),
+                        rate_id: rid,
+                        spend_x10000: combined.delta_x10000,
+                        ratio_x100000: ratio,
+                        cap_5h_x10000: cap_5h,
+                        cap_weekly_x10000: cap_wk,
+                    })
+                    anchor = i
+                }
+            }
+        }
+        last = i
+        i = i + 1
+    }
+}
+
+fn stable_sort_cap_points(pts: Vec<CapPoint>) -> Vec<CapPoint> {
+    let n = pts.len()
+    let used = Vec.filled<bool>(n, false)
+    let out = Vec.with_capacity<CapPoint>(n)
+    let k: u64 = 0
+    while k < n {
+        let best: u64 = std.u64.MAX
+        let j: u64 = 0
+        while j < n {
+            if !used[j] && (best == std.u64.MAX || pts[j].end < pts[best].end) {
+                best = j
+            }
+            j = j + 1
+        }
+        if best != std.u64.MAX {
+            used[best] = true
+            let p = pts[best]
+            out.push(CapPoint {
+                start: p.start.clone(),
+                end: p.end.clone(),
+                pool: p.pool.clone(),
+                rate_id: p.rate_id.clone(),
+                spend_x10000: p.spend_x10000,
+                ratio_x100000: p.ratio_x100000,
+                cap_5h_x10000: p.cap_5h_x10000,
+                cap_weekly_x10000: p.cap_weekly_x10000,
+            })
+        }
+        k = k + 1
+    }
+    out
+}
+
+pub fn build_cap_history_csv(hrows: [HistoryRow]) -> CapBuildResult {
+    let pts = Vec.new<CapPoint>()
+    collect_pool_caps(hrows, "gemini", mut pts)
+    collect_pool_caps(hrows, "3p", mut pts)
+    let sorted = stable_sort_cap_points(pts)
+    let out = "start,end,pool,rate_id,spend_usd,ratio,cap_5h,cap_weekly\n"
+    let i: u64 = 0
+    while i < sorted.len() {
+        let p = sorted[i]
+        out.push("${p.start},${p.end},${p.pool},${p.rate_id},${fmt_frac_x10000(p.spend_x10000)},${fmt_ratio_x100000(p.ratio_x100000)},${fmt_frac_x10000(p.cap_5h_x10000)},${fmt_frac_x10000(p.cap_weekly_x10000)}\n")
+        i = i + 1
+    }
+    CapBuildResult {
+        count: sorted.len(),
+        text: out,
+    }
+}
+
+test "build_cap_history_csv matches exact 8-decimal fixed-point cap math" {
+    let hdr = "t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr,c10,c11,c12,c13,c14,c15,c16,c17,c18,lg,ltp,c21,c22,c23,c24,c25,c26,c27,c28,c29,rid,q,s,a,m,c35,c36,c37,c38,lu,gu,tpu\n"
+    let r1 = "2026-12-27 03:28:50,1.6.4,0.95895225,0.41577214,2026-12-27T02:51:49Z,2026-12-31T18:36:59Z,1.00000000,0.98622203,,2026-12-27T20:30:54Z,1,1,1,1,90,1,1,1,376.0551,362.7715,13.2837,1,1,1,1,1,1,1,,,20b71ec4dd3abad5,complete,manual,,,,,,,0,0,0\n"
+    let r2 = "2026-12-27 03:40:03,1.6.4,0.91757071,0.40542674,2026-12-27T02:51:49Z,2026-12-31T18:36:59Z,1.00000000,0.98622203,,2026-12-27T20:30:54Z,2,2,2,2,90,2,2,2,377.2548,363.9712,13.2837,2,2,2,2,2,2,2,,,20b71ec4dd3abad5,complete,manual,,,,,,,0,0,0\n"
+    let raw = std.bytes.of_str("${hdr}${r1}${r2}")
+    let hrows = parse_history_table(raw.view_of())
+    let res = build_cap_history_csv(hrows.view_of())
+    assert res.count == 1
+    assert res.text.contains("2026-12-27 03:28:50,2026-12-27 03:40:03,gemini,20b71ec4dd3abad5,1.1997,3.99999,28.9912,115.9646\n")
+}
+
+test "build_cap_history_csv skips off-device drops, respects rate/partial boundaries, and handles idle_start" {
+    let hdr = "t,v,g5,gw,g5r,gwr,t5,tw,t5r,twr,c10,c11,c12,c13,c14,c15,c16,c17,c18,lg,ltp,c21,c22,c23,c24,c25,c26,c27,c28,c29,rid,q,s,a,m,c35,c36,c37,c38,lu,gu,tpu\n"
+    // Row 1 -> Row 2: off-device Gemini drop (zero phone spend), plus idle_start on 3p
+    let r1 = "2026-12-28 09:00:00,1.6.5,0.90000000,0.50000000,r5,rw,1.00000000,0.90000000,,tw,1,1,1,1,90,1,1,1,100.0000,90.0000,10.0000,1,1,1,1,1,1,1,,,rid1,complete,manual,,,,,,,0,0,0\n"
+    let r2 = "2026-12-28 09:30:00,1.6.5,0.80000000,0.47500000,r5,rw,0.90000000,0.85000000,t5,tw,2,2,2,2,90,2,2,2,100.2220,90.0000,10.2220,2,2,2,2,2,2,2,,,rid1,complete,manual,,,,,,,0,0,0\n"
+    // Row 2 -> Row 3: partial quality row breaks chain
+    let r3 = "2026-12-28 09:40:00,1.6.5,0.75000000,0.46250000,r5,rw,0.80000000,0.80000000,t5,tw,3,3,3,3,90,3,3,3,101.7220,91.5000,10.2220,3,3,3,3,3,3,3,,,rid1,partial,manual,,,,,,,0,0,0\n"
+    // Row 3 -> Row 4: valid after anchor reset on r3? No, r3 is partial so r3->r4 is skipped; r4->r5 is valid Gemini!
+    let r4 = "2026-12-28 09:50:00,1.6.5,0.70000000,0.45000000,r5,rw,0.80000000,0.80000000,t5,tw,4,4,4,4,90,4,4,4,103.2220,93.0000,10.2220,4,4,4,4,4,4,4,,,rid1,complete,manual,,,,,,,0,0,0\n"
+    let r5 = "2026-12-28 10:00:00,1.6.5,0.65000000,0.43750000,r5,rw,0.80000000,0.80000000,t5,tw,5,5,5,5,90,5,5,5,104.7220,94.5000,10.2220,5,5,5,5,5,5,5,,,rid1,complete,manual,,,,,,,0,0,0\n"
+    let raw = std.bytes.of_str("${hdr}${r1}${r2}${r3}${r4}${r5}")
+    let hrows = parse_history_table(raw.view_of())
+    let res = build_cap_history_csv(hrows.view_of())
+    assert res.count == 2
+    let parsed = parse_cap_table(std.bytes.of_str(res.text).view_of())
+    assert parsed.len() == 2
+    assert parsed[0].pool == "3p"
+    assert parsed[0].cap_5h_x10000 == 22200
+    assert parsed[0].cap_weekly_x10000 == 44400
+    assert parsed[1].pool == "gemini"
+    assert parsed[1].cap_5h_x10000 == 300000
+    assert parsed[1].cap_weekly_x10000 == 1200000
+}

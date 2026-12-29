@@ -57,6 +57,9 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let scan_think: u64 = 0
     let scan_5h_tok: u64 = 0
     let scan_5h_micro: u64 = 0
+    let scan_unpriced: u64 = 0
+    let scan_gem_unpriced: u64 = 0
+    let scan_tp_unpriced: u64 = 0
     let cut_5h = if now_sec > 18000 { now_sec - 18000 } else { 0 }
     let si: u64 = 0
     while si < scan.calls.len() {
@@ -65,6 +68,15 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         scan_cache = scan_cache + c.cache_read
         scan_out = scan_out + c.out
         scan_think = scan_think + c.thinking
+        if !c.known_price {
+            scan_unpriced = scan_unpriced + 1
+            let info = agy_model_by_enum(c.model_eid)
+            if info.pool == "3p" {
+                scan_tp_unpriced = scan_tp_unpriced + 1
+            } else {
+                scan_gem_unpriced = scan_gem_unpriced + 1
+            }
+        }
         if c.ts_sec >= cut_5h && c.ts_sec <= now_sec {
             scan_5h_tok = scan_5h_tok + c.total
             scan_5h_micro = scan_5h_micro + c.cost_micro
@@ -120,6 +132,9 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             last_7d_usd_x10000: win_mid.total_7d_x10000,
             last_30d_tokens: win_mid.tokens_30d,
             last_30d_usd_x10000: win_mid.total_30d_x10000,
+            lifetime_unpriced: scan_unpriced,
+            lifetime_gemini_unpriced: scan_gem_unpriced,
+            lifetime_3p_unpriced: scan_tp_unpriced,
             force_append: totals_grew,
         })
         if app.appended {
@@ -135,10 +150,18 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         active_quota.timestamp_local = ts.clone()
     }
 
-    // 4. Run all behind-the-scenes math & Daybreak Insights analytics
+    // 4. Rebuild cap_history.csv from finalized history.csv and run all analytics
     let hrows = parse_history_table(hdata_final.view_of())
     let drows = parse_daily_table(ddata_final.view_of())
-    let crows = parse_cap_table(cdata.view_of())
+    let cdata_final = cdata.clone()
+    let cap_res = build_cap_history_csv(hrows.view_of())
+    if cap_res.count > 0 {
+        let wc_loc: Option<()> = try std.sys.write_text("${root}/cap_history.csv", cap_res.text)
+        if wc_loc is .Some(_) {
+            cdata_final = std.bytes.of_str(cap_res.text)
+        }
+    }
+    let crows = parse_cap_table(cdata_final.view_of())
 
     let hs = summarize_history_rows(hrows)
     let ds = summarize_daily_rows(drows)
@@ -187,7 +210,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     // 7. Strict-sanitize public CSVs + FINDINGS.md and write to <stage_dir>
     let h_out_str = std.bytes.to_str(hdata_final.view_of()) ?? ""
     let d_out_str = std.bytes.to_str(ddata_final.view_of()) ?? ""
-    let c_out_str = std.bytes.to_str(cdata.view_of()) ?? ""
+    let c_out_str = std.bytes.to_str(cdata_final.view_of()) ?? ""
 
     let sh = sanitize_public_csv_strict("history", h_out_str)
     if !sh.ok { fail_with("Privacy check failed on history.csv (${sh.error_code}): ${sh.error_message}\n")?; return }

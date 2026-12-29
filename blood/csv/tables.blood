@@ -19,24 +19,36 @@ pub struct HistoryRow {
     pub timestamp_local: str
     pub cli_version: str
     pub gemini_5h_rem_x10000: u64
+    pub gemini_5h_rem_x1e8: u64
     pub has_gemini_5h_rem: bool
     pub gemini_weekly_rem_x10000: u64
+    pub gemini_weekly_rem_x1e8: u64
     pub has_gemini_weekly_rem: bool
     pub gemini_5h_reset: str
     pub gemini_weekly_reset: str
     pub third_party_5h_rem_x10000: u64
+    pub third_party_5h_rem_x1e8: u64
     pub has_third_party_5h_rem: bool
     pub third_party_weekly_rem_x10000: u64
+    pub third_party_weekly_rem_x1e8: u64
     pub has_third_party_weekly_rem: bool
     pub third_party_5h_reset: str
     pub third_party_weekly_reset: str
     pub lifetime_calls: u64
     pub lifetime_total_tokens: u64
     pub lifetime_api_usd_x10000: u64
+    pub lifetime_gemini_usd_x10000: u64
+    pub has_lifetime_gemini_usd: bool
+    pub lifetime_3p_usd_x10000: u64
+    pub has_lifetime_3p_usd: bool
     pub last_5h_tokens: u64
     pub has_last_5h_tokens: bool
     pub last_5h_usd_x10000: u64
     pub has_last_5h_usd: bool
+    pub rate_id: str
+    pub quality: str
+    pub gemini_unpriced_raw: str
+    pub third_party_unpriced_raw: str
 }
 
 pub struct CapRow {
@@ -129,24 +141,36 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
         let r_ts = ""
         let r_ver = ""
         let r_g5_rem: u64 = 0
+        let r_g5_rem8: u64 = 0
         let r_g5_has = false
         let r_g_rem: u64 = 0
+        let r_g_rem8: u64 = 0
         let r_g_has = false
         let r_g5_rst = ""
         let r_g_rst = ""
         let r_t5_rem: u64 = 0
+        let r_t5_rem8: u64 = 0
         let r_t5_has = false
         let r_t_rem: u64 = 0
+        let r_t_rem8: u64 = 0
         let r_t_has = false
         let r_t5_rst = ""
         let r_t_rst = ""
         let r_calls: u64 = 0
         let r_life_tok: u64 = 0
         let r_life_usd: u64 = 0
+        let r_gem_usd: u64 = 0
+        let r_has_gem_usd = false
+        let r_tp_usd: u64 = 0
+        let r_has_tp_usd = false
         let r_5h_tok: u64 = 0
         let r_5h_has_tok = false
         let r_5h_usd: u64 = 0
         let r_5h_has_usd = false
+        let r_rate_id = ""
+        let r_quality = ""
+        let r_gem_unp = ""
+        let r_tp_unp = ""
         let row_done = false
 
         while !row_done {
@@ -155,31 +179,44 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
                 if col == 0 { r_ts = csv_field_str(data, f.start, f.end) }
                 else if col == 1 { r_ver = csv_field_str(data, f.start, f.end) }
                 else if col == 2 {
-                    r_g5_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_g5_rem8 = csv_parse_frac_x1e8(data, f.start, f.end)
+                    r_g5_rem = (r_g5_rem8 + 5000) / 10000
                     r_g5_has = true
                 } else if col == 3 {
-                    r_g_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_g_rem8 = csv_parse_frac_x1e8(data, f.start, f.end)
+                    r_g_rem = (r_g_rem8 + 5000) / 10000
                     r_g_has = true
                 } else if col == 4 { r_g5_rst = csv_field_str(data, f.start, f.end) }
                 else if col == 5 { r_g_rst = csv_field_str(data, f.start, f.end) }
                 else if col == 6 {
-                    r_t5_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_t5_rem8 = csv_parse_frac_x1e8(data, f.start, f.end)
+                    r_t5_rem = (r_t5_rem8 + 5000) / 10000
                     r_t5_has = true
                 } else if col == 7 {
-                    r_t_rem = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_t_rem8 = csv_parse_frac_x1e8(data, f.start, f.end)
+                    r_t_rem = (r_t_rem8 + 5000) / 10000
                     r_t_has = true
                 } else if col == 8 { r_t5_rst = csv_field_str(data, f.start, f.end) }
                 else if col == 9 { r_t_rst = csv_field_str(data, f.start, f.end) }
                 else if col == 10 { r_calls = csv_parse_u64(data, f.start, f.end) }
                 else if col == 11 { r_life_tok = csv_parse_u64(data, f.start, f.end) }
                 else if col == 18 { r_life_usd = csv_parse_usd_x10000(data, f.start, f.end) }
-                else if col == 21 {
+                else if col == 19 {
+                    r_gem_usd = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_has_gem_usd = true
+                } else if col == 20 {
+                    r_tp_usd = csv_parse_usd_x10000(data, f.start, f.end)
+                    r_has_tp_usd = true
+                } else if col == 21 {
                     r_5h_tok = csv_parse_u64(data, f.start, f.end)
                     r_5h_has_tok = true
                 } else if col == 22 {
                     r_5h_usd = csv_parse_usd_x10000(data, f.start, f.end)
                     r_5h_has_usd = true
-                }
+                } else if col == 30 { r_rate_id = csv_field_str(data, f.start, f.end) }
+                else if col == 31 { r_quality = csv_field_str(data, f.start, f.end) }
+                else if col == 40 { r_gem_unp = csv_field_str(data, f.start, f.end) }
+                else if col == 41 { r_tp_unp = csv_field_str(data, f.start, f.end) }
             }
             pos = f.next
             if f.row_end {
@@ -193,24 +230,36 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
             timestamp_local: r_ts,
             cli_version: r_ver,
             gemini_5h_rem_x10000: r_g5_rem,
+            gemini_5h_rem_x1e8: r_g5_rem8,
             has_gemini_5h_rem: r_g5_has,
             gemini_weekly_rem_x10000: r_g_rem,
+            gemini_weekly_rem_x1e8: r_g_rem8,
             has_gemini_weekly_rem: r_g_has,
             gemini_5h_reset: r_g5_rst,
             gemini_weekly_reset: r_g_rst,
             third_party_5h_rem_x10000: r_t5_rem,
+            third_party_5h_rem_x1e8: r_t5_rem8,
             has_third_party_5h_rem: r_t5_has,
             third_party_weekly_rem_x10000: r_t_rem,
+            third_party_weekly_rem_x1e8: r_t_rem8,
             has_third_party_weekly_rem: r_t_has,
             third_party_5h_reset: r_t5_rst,
             third_party_weekly_reset: r_t_rst,
             lifetime_calls: r_calls,
             lifetime_total_tokens: r_life_tok,
             lifetime_api_usd_x10000: r_life_usd,
+            lifetime_gemini_usd_x10000: r_gem_usd,
+            has_lifetime_gemini_usd: r_has_gem_usd,
+            lifetime_3p_usd_x10000: r_tp_usd,
+            has_lifetime_3p_usd: r_has_tp_usd,
             last_5h_tokens: r_5h_tok,
             has_last_5h_tokens: r_5h_has_tok,
             last_5h_usd_x10000: r_5h_usd,
             has_last_5h_usd: r_5h_has_usd,
+            rate_id: r_rate_id,
+            quality: r_quality,
+            gemini_unpriced_raw: r_gem_unp,
+            third_party_unpriced_raw: r_tp_unp,
         })
         pos = csv_skip_blank_rows(data, pos)
     }
