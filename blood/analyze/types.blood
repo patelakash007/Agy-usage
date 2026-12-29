@@ -31,15 +31,6 @@ pub struct DailySummary {
     pub cache_saved_x10000: u64
 }
 
-@derive(Copy)
-pub struct CapSummary {
-    pub windows: u64
-    pub gemini_windows: u64
-    pub third_party_windows: u64
-    pub gemini_spend_x10000: u64
-    pub third_party_spend_x10000: u64
-}
-
 pub struct DailyInsights {
     pub days: u64
     pub calls_sum: u64

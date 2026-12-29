@@ -70,7 +70,7 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     let dna = "<h3>Input size</h3><div class='four space center'>"
     i = 0
     while i < 4 {
-        let pct = pct_x10_ratio(sizes[i], ins.data_coverage.calls)
+        let pct = pct_x10_ratio(sizes[i], ins.scan_calls)
         dna.push("<div><small>${labels[i]}</small><div><b>${fmt_pct_x10(pct)}</b></div>${track(pct, "violet")}</div>")
         i = i + 1
     }
@@ -97,7 +97,7 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     reuse.push("</div>")
     html.push(card(Card { title: "Cache after breaks", icon: "bolt", badge: "All · hit rate" }, "${plot_bars(rates.view_of(), 4, "teal", "peach")}${reuse}"))
     let t = ins.task_insights
-    let reliability = trio(stat(success_rate(ins.data_coverage.calls, ins.failed_calls), "Calls"), stat(success_rate(t.tasks, t.failed_tasks), "Tasks"), stat(success_rate(ins.total_tools, ins.total_tool_failures), "Tools"))
+    let reliability = trio(stat(success_rate(ins.scan_calls, ins.failed_calls), "Calls"), stat(success_rate(t.tasks, t.failed_tasks), "Tasks"), stat(success_rate(ins.total_tools, ins.total_tool_failures), "Tools"))
     reliability.push("<div class='two space'>")
     reliability.push(stat(fmt_count_ui(s.sessions), "Sessions"))
     reliability.push(stat(fmt_ms_long(s.median_session_sec * 1000), "Typical session"))

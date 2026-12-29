@@ -1,7 +1,7 @@
 namespace agy_usage
 
-// Deep analytics engine for Daybreak Insights (Agy-usage):
-// exact fixed-point integer math (zero floats), unbiased per-model & task metrics,
+// Deep analytics engine for Agy-usage:
+// exact fixed-point integer math (zero floats), unbiased per-variant & task metrics,
 // meter-aligned weekly comparisons, workload-adjusted behavior change detection,
 // IST on-peak vs. off-peak latency/speed, daily heatmap, and practical capacity.
 
@@ -9,45 +9,23 @@ pub struct ModelStat {
     pub facts: VariantFacts
     pub name: str
     pub single_task_calls: u64
-    pub base_model: str
-    pub effort: str
     pub pool: str
-    pub rate_fresh_x10000: u64
-    pub rate_cache_x10000: u64
-    pub rate_out_x10000: u64
     pub calls: u64
     pub tasks: u64
     pub fresh_in: u64
     pub cache_read: u64
     pub out: u64
     pub thinking: u64
-    pub visible: u64
-    pub total_tokens: u64
     pub cost_x10000: u64
-    pub cache_saved_x10000: u64
     pub unpriced: u64
     pub cache_hit_x10: u64
     pub thinking_share_x10: u64
-    pub avg_thinking_call: u64
-    pub avg_thinking_task: u64
-    pub median_cost_task_x10000: u64
     pub mean_cost_task_x10000: u64
-    pub avg_tokens_task: u64
     pub task_dur_p50_ms: u64
     pub cost_per_1m_x10000: u64
     pub ttft_p50_ms: u64
-    pub ttft_p95_ms: u64
-    pub wall_p50_ms: u64
     pub tok_per_sec_x10: u64
-    pub tool_calls: u64
-    pub tool_failures: u64
     pub tools_per_task_x10: u64
-    pub tool_fail_x10: u64
-    pub first_day: str
-    pub last_day: str
-    pub recent_7d_cost_x10000: u64
-    pub est_tasks_per_wk: u64
-    pub capacity_label: str
 }
 
 pub struct ToolCatStat {
@@ -152,12 +130,6 @@ pub struct DayHeatCell {
     pub level: u64
 }
 
-pub struct HourBlockStat {
-    pub label: str
-    pub calls: u64
-    pub tokens: u64
-}
-
 pub struct AnchorWeek {
     pub index: u64
     pub start_day: str
@@ -169,12 +141,6 @@ pub struct AnchorWeek {
     pub cache_hit_x10: u64
     pub active_days: u64
     pub is_current: bool
-}
-
-pub struct WeekModelShare {
-    pub name: str
-    pub calls: u64
-    pub cost_x10000: u64
 }
 
 pub struct PoolCapacity {
@@ -196,77 +162,19 @@ pub struct PoolCapacity {
     pub month_pct: u64
 }
 
-pub struct TaskAnomaly {
-    pub day: str
-    pub cost_x10000: u64
-    pub tokens: u64
-    pub tools: u64
-    pub models: u64
-}
-
 pub struct TaskInsights {
     pub tasks: u64
     pub tasks_per_active_day_x10: u64
-    pub cost_p50_x10000: u64
-    pub cost_p90_x10000: u64
-    pub cost_p95_x10000: u64
     pub cost_max_x10000: u64
     pub cost_max_day: str
-    pub cost_max_tokens: u64
-    pub cost_max_tools: u64
-    pub cost_max_models: u64
-    pub calls_p50: u64
-    pub tokens_p50: u64
-    pub tools_p50: u64
-    pub models_p50: u64
-    pub duration_p50_ms: u64
-    pub duration_max_ms: u64
-    pub duration_max_day: str
-    pub mixed_pct_x10: u64
     pub failed_tasks: u64
-    pub failed_pct_x10: u64
-    pub longest_calls: u64
-    pub most_tools: u64
-    pub most_tools_day: str
-    pub anomaly_tasks: Vec<TaskAnomaly>
 }
 
-pub struct WeekTrend {
-    pub index: u64
-    pub start_day: str
-    pub end_day: str
-    pub calls: u64
-    pub cache_hit_x10: u64
-    pub ttft_p50_ms: u64
-    pub tps_p50_x10: u64
-    pub failure_x10: u64
-}
-
-pub struct DataCoverage {
-    pub db_count: u64
-    pub pb_count: u64
-    pub calls: u64
-    pub tools: u64
-    pub user_prompts: u64
-    pub compactions: u64
-    pub unpriced_calls: u64
-    pub unknown_models: u64
-    pub missing_timing: u64
-    pub split_unknown: u64
-    pub days_covered: u64
-    pub active_days: u64
-    pub first_day: str
-    pub last_day: str
-}
-
+@derive(Copy)
 pub struct SessionStats {
     pub sessions: u64
-    pub calls_per_session_x10: u64
     pub median_session_sec: u64
-    pub median_break_min: u64
-    pub longest_session_min: u64
     pub current_streak: u64
-    pub mixed_task_pct_x10: u64
     pub effort_high_x10: u64
     pub effort_medium_x10: u64
     pub effort_low_x10: u64
@@ -277,71 +185,42 @@ pub struct SessionStats {
 pub struct AgyInsightsBundle {
     pub discoveries: Discoveries
     pub has_scan: bool
+    pub scan_calls: u64
     pub coverage_day: str
     pub recent_7d: PeriodSlice
     pub prior_7d: PeriodSlice
-    pub rolling_30d: PeriodSlice
     pub month_mtd: PeriodSlice
     pub prev_month: PeriodSlice
     pub lifetime: PeriodSlice
-    pub live_5h_calls: u64
     pub live_5h_tokens: u64
-    pub live_5h_usd_x10000: u64
     pub live_5h_stamp: str
-    pub top_base_models: Vec<ModelStat>
     pub all_variant_models: Vec<ModelStat>
-    pub mixed_tasks: u64
     pub gemini_weeks: MeterWeekPair
     pub tp_weeks: MeterWeekPair
     pub behavior_rows: Vec<BehaviorChangeRow>
     pub peak_bands: Vec<PeakBandStat>
     pub heatmap_28d: Vec<DayHeatCell>
-    pub hour_blocks: Vec<HourBlockStat>
     pub active_days: u64
     pub longest_streak: u64
     pub busiest_day: str
     pub busiest_day_usd_x10000: u64
-    pub cheapest_day: str
-    pub cheapest_day_usd_x10000: u64
     pub weekday_avg_usd_x10000: u64
     pub weekend_avg_usd_x10000: u64
     pub prompt_under_50k: u64
     pub prompt_50k_100k: u64
     pub prompt_100k_200k: u64
     pub prompt_over_200k: u64
-    pub overall_ttft_p50_ms: u64
-    pub overall_ttft_p95_ms: u64
-    pub overall_wall_p50_ms: u64
-    pub overall_wall_p95_ms: u64
     pub overall_tps_p50_x10: u64
     pub compactions: u64
     pub failed_calls: u64
-    pub tool_cats: Vec<ToolCatStat>
     pub total_tools: u64
     pub total_tool_failures: u64
     pub gemini_cap: PoolCapacity
     pub tp_cap: PoolCapacity
-    pub highlights: Vec<str>
     pub anchor_weeks: Vec<AnchorWeek>
-    pub anchor_avg_usd_x10000: u64
-    pub meter_this_week: PeriodSlice
-    pub meter_prior_matched: PeriodSlice
-    pub meter_prior_full: PeriodSlice
-    pub meter_matched_hours: u64
-    pub uses_real_meter: bool
-    pub week_top_models: Vec<WeekModelShare>
     pub hour_12_calls: Vec<u64>
     pub night_share_pct: u64
-    pub rhythm_title: str
-    pub rhythm_note: str
-    pub heatmap_start_wd: u64
-    pub daily_recent_7: Vec<DayHeatCell>
-    pub story_headline: str
-    pub story_body: str
     pub task_insights: TaskInsights
-    pub week_trends: Vec<WeekTrend>
-    pub data_coverage: DataCoverage
     pub sessions: SessionStats
     pub anomaly_days: Vec<DayHeatCell>
-    pub new_models: Vec<str>
 }

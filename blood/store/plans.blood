@@ -53,18 +53,9 @@ fn eq_ci_ascii(data: [u8], start: u64, end: u64, lit: str) -> bool {
     true
 }
 
-struct PlanDays {
-    start: str
-    end: str
-    skip_first: bool
-    skip_last: bool
-}
-
-fn read_plan_days(data: [u8]) -> (PlanSummary, Vec<PlanDays>) {
-    let periods = Vec.new<PlanDays>()
+fn read_plan_summary(data: [u8]) -> PlanSummary {
     let n = data.len()
     let pos = csv_skip_blank_rows(data, csv_skip_header(data))
-
     let cycles: u64 = 0
     let invalid_rows: u64 = 0
 
@@ -74,7 +65,6 @@ fn read_plan_days(data: [u8]) -> (PlanSummary, Vec<PlanDays>) {
         let end_ok = false
         let start_day: u64 = 0
         let end_day: u64 = 0
-        let plan = PlanDays { start: "", end: "", skip_first: false, skip_last: false }
         let flag_ok = true
         let row_done = false
 
@@ -87,22 +77,12 @@ fn read_plan_days(data: [u8]) -> (PlanSummary, Vec<PlanDays>) {
             if e0 > s0 {
                 if col == 0 {
                     start_ok = valid_iso_date(data, s0, e0)
-                    if start_ok {
-                        start_day = day_key_compact(data, s0, e0)
-                        plan.start = csv_field_str(data, s0, s0 + 10)
-                        plan.skip_first = e0 - s0 > 10
-                    }
+                    if start_ok { start_day = day_key_compact(data, s0, e0) }
                 } else if col == 1 {
                     end_ok = valid_iso_date(data, s0, e0)
-                    if end_ok {
-                        end_day = day_key_compact(data, s0, e0)
-                        plan.end = csv_field_str(data, s0, s0 + 10)
-                        plan.skip_last = e0 - s0 > 10
-                    }
+                    if end_ok { end_day = day_key_compact(data, s0, e0) }
                 } else if col == 3 {
-                    if eq_ci_ascii(data, s0, e0, "yes") || eq_ci_ascii(data, s0, e0, "no") {
-                        if eq_ci_ascii(data, s0, e0, "yes") { plan.skip_last = true }
-                    } else {
+                    if !(eq_ci_ascii(data, s0, e0, "yes") || eq_ci_ascii(data, s0, e0, "no")) {
                         flag_ok = false
                     }
                 }
@@ -113,102 +93,39 @@ fn read_plan_days(data: [u8]) -> (PlanSummary, Vec<PlanDays>) {
 
         if start_ok && end_ok && end_day >= start_day && flag_ok {
             cycles = cycles + 1
-            periods.push(plan)
         } else {
             invalid_rows = invalid_rows + 1
         }
         pos = csv_skip_blank_rows(data, pos)
     }
 
-    (PlanSummary {
+    PlanSummary {
         cycles,
         valid: invalid_rows == 0,
         invalid_rows,
-    }, periods)
+    }
 }
 
-fn load_plan_days(root: str) -> (str, Vec<PlanDays>) needs { std.sys.Fs } {
+fn load_plan_status(root: str) -> str needs { std.sys.Fs } {
     let pdata_opt: Option<str> = try std.sys.Fs.read_text("${root}/plans.csv")
     match pdata_opt {
         .Some(ptxt) => {
             let pbytes = std.bytes.of_str(ptxt)
-            let (ps, plans) = read_plan_days(pbytes.view_of())
+            let ps = read_plan_summary(pbytes.view_of())
             let pstat = if ps.valid { "valid" } else { "invalid" }
-            ("${pstat} (${ps.cycles} cycles, amounts private)", if ps.valid { plans } else { [] })
+            "${pstat} (${ps.cycles} cycles, amounts private)"
         }
-        .None => ("not set (optional)", []),
+        .None => "not set (optional)",
     }
 }
 
 test "plans validator accepts valid rows and rejects bad dates" {
     let good = std.bytes.of_str("start,end,paid_inr,transition\n2026-11-01,2026-12-01,1000,no\n2026-12-01,2026-12-31,,yes")
-    let (pg, _) = read_plan_days(good.view_of())
+    let pg = read_plan_summary(good.view_of())
     assert pg.valid
     assert pg.cycles == 2
     let bad = std.bytes.of_str("start,end,paid_inr,transition\n2026-12-10,2026-12-01,100,no\n2026-99-99,2026-12-31,100,no")
-    let (pb, _) = read_plan_days(bad.view_of())
+    let pb = read_plan_summary(bad.view_of())
     assert !pb.valid
     assert pb.invalid_rows == 2
-}
-
-// Compare the same day numbers in the two most recent started plans. Stay
-// inside completed, recorded days and keep the private boundaries out of HTML.
-fn compare_plan_days(plans: [PlanDays], rows: [DailyRow], today: str) -> Vec<PeriodSlice> {
-    let n = plans.len()
-    let current = n
-    let prior = n
-    let i: u64 = 0
-    while i < n {
-        if plans[i].start <= today {
-            if current == n || plans[i].start > plans[current].start {
-                prior = current
-                current = i
-            } else if prior == n || plans[i].start > plans[prior].start {
-                prior = i
-            }
-        }
-        i = i + 1
-    }
-    if prior == n || plans[prior].end > plans[current].start { return [] }
-    let a = plans[prior]
-    let b = plans[current]
-    let earlier = Map.new<u64, u64>()
-    i = 0
-    while i < rows.len() {
-        let day = rows[i].day
-        if day >= a.start && day <= a.end && day < b.start && !(a.skip_first && day == a.start) && !(a.skip_last && day == a.end) {
-            earlier.insert(days_between(a.start, day), i)
-        }
-        i = i + 1
-    }
-    let old = Vec.new<DailyRow>()
-    let new_days = Vec.new<DailyRow>()
-    i = 0
-    while i < rows.len() {
-        let day = rows[i].day
-        if day >= b.start && day <= b.end && day < today && !(b.skip_first && day == b.start) && !(b.skip_last && day == b.end) {
-            if earlier.lookup(days_between(b.start, day)) is .Some(j) {
-                old.push(rows[j].clone())
-                new_days.push(rows[i].clone())
-            }
-        }
-        i = i + 1
-    }
-    if old.len() == 0 { return [] }
-    let left = reconcile_slice_with_daily(empty_period_slice("Previous plan"), old.view_of())
-    let right = reconcile_slice_with_daily(empty_period_slice("Latest plan"), new_days.view_of())
-    left.days = old.len()
-    right.days = new_days.len()
-    [left, right]
-}
-
-test "plan comparison pairs only completed day offsets, omitting partial and transition days" {
-    let input = std.bytes.of_str("header\n2026-11-01 10:00,2026-11-03,,yes\n2026-12-01,2026-12-30,,no\n")
-    let (_, plans) = read_plan_days(input.view_of())
-    let days = std.bytes.of_str("header\n2026-11-01,,,1\n2026-11-02,,,2\n2026-11-03,,,3\n2026-12-01,,,4\n2026-12-02,,,5\n2026-12-03,,,6\n")
-    let rows = parse_daily_table(days.view_of())
-    let pair = compare_plan_days(plans.view_of(), rows.view_of(), "2026-12-04")
-    assert pair.len() == 2 && pair[0].days == 1
-    assert pair[0].calls == 2 && pair[1].calls == 5
-    assert compare_plan_days(plans.view_of(), rows.view_of(), "2026-12-02").len() == 0
 }

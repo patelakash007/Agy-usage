@@ -102,34 +102,6 @@ pub fn summarize_daily_tokens(rows: [DailyRow]) -> DailyTokens {
     DailyTokens { fresh_in: fi, cache_read: cr, out: ot, thinking: th, visible: vi }
 }
 
-pub fn summarize_cap_rows(rows: Vec<CapRow>) -> CapSummary {
-    let gem_w: u64 = 0
-    let tp_w: u64 = 0
-    let gem_s: u64 = 0
-    let tp_s: u64 = 0
-
-    let i: u64 = 0
-    while i < rows.len() {
-        let r = rows[i]
-        if r.pool == "gemini" {
-            gem_w = gem_w + 1
-            gem_s = gem_s + r.spend_usd_x10000
-        } else if r.pool == "3p" {
-            tp_w = tp_w + 1
-            tp_s = tp_s + r.spend_usd_x10000
-        }
-        i = i + 1
-    }
-
-    CapSummary {
-        windows: rows.len(),
-        gemini_windows: gem_w,
-        third_party_windows: tp_w,
-        gemini_spend_x10000: gem_s,
-        third_party_spend_x10000: tp_s,
-    }
-}
-
 test "analyze module summarizes daily, bridge, insights, and windows" {
     let hdr = "day,rec,rate,calls,fi,cr,out,th,vis,total,pct,cost,gem,tp,saved\n"
     let r1 = "2026-12-01,1,r1,10,100,900,0,0,0,1000,90,1.00,0.80,0.20,2.00\n"

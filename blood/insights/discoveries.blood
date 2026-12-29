@@ -30,16 +30,10 @@ pub struct CacheVsAvg {
 }
 
 pub struct Discoveries {
-    pub clock: str
-    pub today: PeriodSlice
-    pub yesterday: PeriodSlice
-    pub comparable: bool
     pub today_cache: CacheVsAvg
-    pub week_cache: CacheVsAvg
     pub reuse: Vec<ReuseBand>
     pub limits: Vec<CapComparison>
     pub refills: ResetSummary
-    pub plans: Vec<PeriodSlice>
 }
 
 fn empty_cache_vs_avg() -> CacheVsAvg {
@@ -51,9 +45,8 @@ fn empty_cache_vs_avg() -> CacheVsAvg {
 
 fn empty_discoveries() -> Discoveries {
     Discoveries {
-        clock: "", today: empty_period_slice("Today"), yesterday: empty_period_slice("Yesterday"),
-        comparable: false, today_cache: empty_cache_vs_avg(), week_cache: empty_cache_vs_avg(),
-        reuse: [], limits: [], plans: [],
+        today_cache: empty_cache_vs_avg(),
+        reuse: [], limits: [],
         refills: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
     }
 }
@@ -239,34 +232,16 @@ pub fn fmt_cache_vs_avg_short(c: CacheVsAvg) -> str {
 }
 
 fn build_discoveries(calls: [AgyCallSample], days: [DailyRow], history: [HistoryRow], caps: [CapRow], now: u64)
-    -> Discoveries needs { std.sys.Clock } {
+    -> Discoveries {
     let d = empty_discoveries()
     d.reuse = cache_after_breaks(calls)
     d.limits.push(cap_comparison(caps, "gemini"))
     d.limits.push(cap_comparison(caps, "3p"))
     d.refills = detect_bonus_resets_from_rows(history, caps)
     if now < 172800 || calls.len() == 0 { return d }
-    // India has no daylight saving changes. Both cutoffs include this second.
     let start = ist_day_start(now)
-    let dt = std.time.utc(std.time.Timestamp { ns: (now + 19800).to_i64() * 1000000000 })
-    d.clock = std.time.format_civil(dt, "%H:%M")
     let base_hit = lifetime_cache_hit_x10000(days, calls)
     d.today_cache = compute_cache_vs_avg(calls, start, now + 1, base_hit)
-    let week_start = if start > 518400 { start - 518400 } else { 0 }
-    d.week_cache = compute_cache_vs_avg(calls, week_start, now + 1, base_hit)
-    d.today = slice_calls_by_epoch(calls, "Today", start, now + 1)
-    d.yesterday = slice_calls_by_epoch(calls, "Yesterday", start - 86400, now + 1 - 86400)
-    let full_prior = slice_calls_by_epoch(calls, "Yesterday", start - 86400, start)
-    let prior_ok = false
-    let today_ok = false
-    let i: u64 = 0
-    while i < days.len() {
-        let day = days[i]
-        if day.day == d.today.start_day { today_ok = day.calls == d.today.calls && day.total_tokens == d.today.total_tokens }
-        if day.day == d.yesterday.start_day { prior_ok = day.calls == full_prior.calls && day.total_tokens == full_prior.total_tokens }
-        i = i + 1
-    }
-    d.comparable = prior_ok && today_ok
     d
 }
 
@@ -310,7 +285,7 @@ test "task time includes the final reply and per-variant calls exclude mixed tas
     c.ts_sec = 20
     c.start_ms = 20200
     let calls = [a, b, c]
-    let (models, mixed) = build_model_stats(calls, [], false, "", 1000000, 0)
+    let (models, mixed) = build_model_stats(calls, [])
     let tools = [
         AgyToolSample { ts_sec: 11, task_id: 1, category: "Terminal", duration_ms: 10, has_duration: true, failed: false },
         AgyToolSample { ts_sec: 12, task_id: 2, category: "Read files", duration_ms: 10, has_duration: true, failed: false },
@@ -322,8 +297,8 @@ test "task time includes the final reply and per-variant calls exclude mixed tas
     assert mixed == 1 && models[0].calls == 2
     assert models[0].single_task_calls == 1 && models[0].tasks == 1
     assert models[0].task_dur_p50_ms == 2000
-    let tasks = build_task_insights(calls, [], 1)
-    assert tasks.duration_max_ms == 12000
+    let tasks = build_task_insights(calls, 1)
+    assert tasks.tasks == 2 && tasks.cost_max_x10000 == 200
 }
 
 test "capacity comparisons match prices, isolate pools and use medians" {

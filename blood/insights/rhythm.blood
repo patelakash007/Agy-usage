@@ -43,42 +43,18 @@ fn build_peak_bands(calls: [AgyCallSample]) -> Vec<PeakBandStat> {
     out
 }
 
-fn build_rhythm_pattern(calls: [AgyCallSample]) -> (Vec<u64>, u64, str, str) {
+fn build_rhythm_pattern(calls: [AgyCallSample]) -> (Vec<u64>, u64) {
     let b12 = Vec.filled<u64>(12, 0)
     let night: u64 = 0
-    let evening: u64 = 0
-    let daytime: u64 = 0
-    let early: u64 = 0
     let i: u64 = 0
     while i < calls.len() {
         let h = calls[i].hour_local % 24
         let idx = h / 2
         b12[idx] = b12[idx] + 1
         if h >= 20 || h < 4 { night = night + 1 }
-        if h >= 16 { evening = evening + 1 }
-        if h >= 8 && h < 18 { daytime = daytime + 1 }
-        if h >= 4 && h < 12 { early = early + 1 }
         i = i + 1
     }
     let total = calls.len()
     let night_pct = if total > 0 { (night * 100 + total / 2) / total } else { 0 }
-    let eve_pct = if total > 0 { (evening * 100 + total / 2) / total } else { 0 }
-    let day_pct = if total > 0 { (daytime * 100 + total / 2) / total } else { 0 }
-    let early_pct = if total > 0 { (early * 100 + total / 2) / total } else { 0 }
-
-    let title = if total == 0 { "Waiting for activity" }
-        else if night_pct >= 45 { "Midnight Builder" }
-        else if eve_pct >= 45 { "Evening Creator" }
-        else if day_pct >= 45 { "Daytime Pro" }
-        else if early_pct >= 45 { "Early Bird" }
-        else { "All-Day Flow" }
-
-    let note = if total == 0 { "Run agy-publish after a few chats to reveal your daily rhythm." }
-        else if night_pct >= 45 { "${night_pct}% of your AI work happens between 8 PM and 4 AM IST." }
-        else if eve_pct >= 45 { "${eve_pct}% of your AI work happens from 4 PM to midnight IST." }
-        else if day_pct >= 45 { "${day_pct}% of your AI work happens during daytime hours (8 AM – 6 PM IST)." }
-        else if early_pct >= 45 { "${early_pct}% of your AI work happens in the morning (4 AM – 12 PM IST)." }
-        else { "Your work spreads evenly across the day (${night_pct}% late night, ${day_pct}% daytime)." }
-
-    (b12, night_pct, title, note)
+    (b12, night_pct)
 }

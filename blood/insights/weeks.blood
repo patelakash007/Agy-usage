@@ -2,26 +2,22 @@ namespace agy_usage
 
 // ---------------------------------------------------------------------------
 // 7-day Anchor Weeks (starting from first recorded day, e.g. Nov 27)
-// + real-meter PeriodSlice + 24h Rhythm + plain-English Story builder
 // ---------------------------------------------------------------------------
 
-fn build_anchor_weeks(drows: [DailyRow]) -> (Vec<AnchorWeek>, u64) {
+fn build_anchor_weeks(drows: [DailyRow]) -> Vec<AnchorWeek> {
     let weeks = Vec.new<AnchorWeek>()
-    if drows.len() == 0 { return (weeks, 0) }
+    if drows.len() == 0 { return weeks }
     let first_day = drows[0].day
-    let .Some(first_date) = (try std.time.parse_date(first_day)).ok() else { return (weeks, 0) }
+    let .Some(first_date) = (try std.time.parse_date(first_day)).ok() else { return weeks }
     let first_num = std.time.days_from_civil(first_date)
 
-    // Determine max week index from the last row
     let last_day = drows[drows.len() - 1].day
-    let .Some(last_date) = (try std.time.parse_date(last_day)).ok() else { return (weeks, 0) }
+    let .Some(last_date) = (try std.time.parse_date(last_day)).ok() else { return weeks }
     let last_num = std.time.days_from_civil(last_date)
     let total_days = if last_num >= first_num { (last_num - first_num).to_u64() + 1 } else { 1 }
     let num_weeks = (total_days + 6) / 7
 
     let w_idx: u64 = 0
-    let sum_cost: u64 = 0
-    let active_wks: u64 = 0
     while w_idx < num_weeks {
         let w_start_num = first_num + (w_idx * 7).to_i64()
         let w_end_num = w_start_num + 6
@@ -48,10 +44,6 @@ fn build_anchor_weeks(drows: [DailyRow]) -> (Vec<AnchorWeek>, u64) {
             }
             di = di + 1
         }
-        if cost > 0 {
-            sum_cost = sum_cost + cost
-            active_wks = active_wks + 1
-        }
         weeks.push(AnchorWeek {
             index: w_idx + 1,
             start_day: w_start,
@@ -66,96 +58,5 @@ fn build_anchor_weeks(drows: [DailyRow]) -> (Vec<AnchorWeek>, u64) {
         })
         w_idx = w_idx + 1
     }
-    let avg = if active_wks > 0 { (sum_cost + active_wks / 2) / active_wks } else { 0 }
-    (weeks, avg)
-}
-
-fn build_week_model_shares(calls: [AgyCallSample], start_sec: u64, end_sec: u64, use_epoch: bool, start_day: str, end_day: str) -> Vec<WeekModelShare> {
-    let counts = Map.new<str, u64>()
-    let costs = Map.new<str, u64>()
-    let i: u64 = 0
-    while i < calls.len() {
-        let c = calls[i]
-        let ok = if use_epoch {
-            c.ts_sec >= start_sec && c.ts_sec < end_sec
-        } else {
-            c.day_local.len() == 10 && c.day_local >= start_day && c.day_local <= end_day
-        }
-        if ok {
-            let info = agy_model_by_enum(c.model_eid)
-            let k = info.label
-            counts.insert(k.clone(), (counts.lookup(k) ?? 0) + 1)
-            costs.insert(k.clone(), (costs.lookup(k) ?? 0) + c.cost_micro)
-        }
-        i = i + 1
-    }
-    let raw = Vec.new<WeekModelShare>()
-    for k in counts.keys_view() {
-        raw.push(WeekModelShare {
-            name: k.clone(),
-            calls: counts.lookup(k) ?? 0,
-            cost_x10000: micro_to_x10000(costs.lookup(k) ?? 0),
-        })
-    }
-    let out = Vec.new<WeekModelShare>()
-    let used = Vec.filled<bool>(raw.len(), false)
-    let m: u64 = 0
-    while m < raw.len() {
-        let best: u64 = std.u64.MAX
-        let j: u64 = 0
-        while j < raw.len() {
-            if !used[j] && (best == std.u64.MAX || raw[j].calls > raw[best].calls) {
-                best = j
-            }
-            j = j + 1
-        }
-        if best != std.u64.MAX {
-            used[best] = true
-            out.push(raw[best].clone())
-        }
-        m = m + 1
-    }
-    out
-}
-
-fn build_week_trends(calls: [AgyCallSample], weeks: [AnchorWeek]) -> Vec<WeekTrend> {
-    let out = Vec.new<WeekTrend>()
-    let wi: u64 = 0
-    while wi < weeks.len() {
-        let w = weeks[wi]
-        let n_calls: u64 = 0
-        let fresh: u64 = 0
-        let cache: u64 = 0
-        let failed: u64 = 0
-        let ttfts = Vec.new<u64>()
-        let tps_vals = Vec.new<u64>()
-        let ci: u64 = 0
-        while ci < calls.len() {
-            let c = calls[ci]
-            if c.day_local.len() == 10 && c.day_local >= w.start_day && c.day_local <= w.end_day {
-                n_calls = n_calls + 1
-                fresh = fresh + c.fresh_in
-                cache = cache + c.cache_read
-                if c.failed { failed = failed + 1 }
-                if c.has_timing {
-                    if c.ttft_ms > 0 { ttfts.push(c.ttft_ms) }
-                    let tps = call_tps_x10(c.out, c.gen_ms)
-                    if tps > 0 { tps_vals.push(tps) }
-                }
-            }
-            ci = ci + 1
-        }
-        out.push(WeekTrend {
-            index: w.index,
-            start_day: w.start_day.clone(),
-            end_day: w.end_day.clone(),
-            calls: n_calls,
-            cache_hit_x10: cache_hit_pct_x10(fresh, cache),
-            ttft_p50_ms: median_u64(ttfts),
-            tps_p50_x10: median_u64(tps_vals),
-            failure_x10: pct_x10_ratio(failed, n_calls),
-        })
-        wi = wi + 1
-    }
-    out
+    weeks
 }

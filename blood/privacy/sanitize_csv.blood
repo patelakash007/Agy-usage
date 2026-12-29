@@ -5,9 +5,9 @@ namespace agy_usage
 // and fail-closed strict helpers for atomic snapshot staging.
 //
 // ---------------------------------------------------------------------------
-// Atomic Staging Interface (used by `blood/main.blood` & `agy-publish`)
+// Atomic Staging Interface (used by `blood/app/main.blood` & `agy-publish`)
 // ---------------------------------------------------------------------------
-// 1. `blood/main.blood` calls the strict helpers:
+// 1. `blood/app/main.blood` calls the strict helpers:
 //      - `sanitize_public_csv_strict("history", h_str)`
 //      - `sanitize_public_csv_strict("daily", d_str)`
 //      - `sanitize_public_csv_strict("caps", c_str)`

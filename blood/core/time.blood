@@ -78,26 +78,6 @@ fn fmt_epoch_short(ts_sec: u64) -> str needs { std.sys.Clock } {
     std.time.format_civil(dt, "%b %d %H:%M")
 }
 
-fn epoch_to_local_day(ts_sec: u64) -> str needs { std.sys.Clock } {
-    let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
-    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
-    std.time.format_date(dt.date)
-}
-
-fn date_weekday_mon0(day: str) -> u64 {
-    if (try std.time.parse_date(day)).ok() is .Some(dd) {
-        match std.time.weekday(dd) {
-            .Mon => 0,
-            .Tue => 1,
-            .Wed => 2,
-            .Thu => 3,
-            .Fri => 4,
-            .Sat => 5,
-            .Sun => 6,
-        }
-    } else { 0 }
-}
-
 struct LocalDayTime {
     day: str
     hour: u64
