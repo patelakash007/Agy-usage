@@ -67,7 +67,7 @@ fn trio(a: str, b: str, c: str) -> str {
 }
 
 fn pair(label: str, a: str, b: str, before: u64, after: u64) -> str {
-    let arrow = if a == "—" || b == "—" || before == after { "→" } else if before < after { "↑" } else { "↓" }
+    let arrow = if a == "—" || b == "—" || a == b || before == after { "→" } else if before < after { "↑" } else { "↓" }
     "<div class='pair'><small>${label}</small><b>${a}<i>${arrow}</i>${b}</b></div>"
 }
 

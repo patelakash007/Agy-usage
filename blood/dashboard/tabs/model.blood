@@ -19,7 +19,9 @@ fn picker(models: [ModelStat], slot: u64, mut css: str) -> str {
         i = i + 1
     }
     if slot >= models.len() {
-        options.push("<option selected disabled>—</option>")
+        options.push("<option id='empty-${key}' selected disabled>—</option>")
+        names.push("<span class='choice empty-${key}'>—</span>")
+        css.push("#p4:has(#empty-${key}:checked) .empty-${key}{display:block}")
     }
     "<div class='picker'><div class='row'><span class='badge ${colors[slot]}'>${labels[slot]}</span>⌄</div>${names}<select aria-label='Model ${labels[slot]}'>${options}</select></div>"
 }
