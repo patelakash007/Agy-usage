@@ -22,7 +22,7 @@ fn render_overview_cards(ins: AgyInsightsBundle) -> str {
     ]
     let c_tokens = tag_card(fold_card(CardArgs {
         title: "Lifetime Token Breakdown",
-        contents: "${view_stack(tok_segs)}<div style=\"margin-top:12px\">${view_stack(out_segs)}</div>${view_chips([FigPair { value: fmt_compact_u64(life.avg_tokens_task), label: "Avg tokens/task" }, FigPair { value: fmt_money_ui(life.avg_cost_task_x10000), label: "Avg value/task" }, FigPair { value: fmt_commas(life.calls), label: "Total AI calls" }])}",
+        contents: "${view_stack(tok_segs)}<div style=\"margin-top:12px\">${view_stack(out_segs)}</div>${view_chips([FigPair { value: fmt_compact_u64(life.avg_tokens_task), label: "Avg tokens/task" }, FigPair { value: fmt_money_ui(life.avg_cost_task_x10000), label: "Avg value/task" }, FigPair { value: fmt_count_ui(life.calls), label: "Total AI calls" }])}",
         badge: "${fmt_compact_u64(life.out)} output",
         tone: "green",
     }), "overview")

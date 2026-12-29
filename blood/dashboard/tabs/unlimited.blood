@@ -214,12 +214,17 @@ fn view_what_if_cards(ins: AgyInsightsBundle, target_x10: u64, label: str) -> st
         } else {
             "${fmt_pct_x10(m.cache_hit_x10)} → ${fmt_pct_x10(target_x10)}"
         }
+        let saved_lbl = if m.cache_hit_x10 >= target_x10 {
+            "Already there"
+        } else {
+            "${fmt_money_ui(r.saved_x10000)} saved"
+        }
         let chips = ""
         chips.push("<div class=\"stat-chip\"><b>${fmt_money_ui(r.new_cost_x10000)}</b><span>New cost</span></div>")
-        chips.push("<div class=\"stat-chip\"><b>${fmt_commas(r.new_est_tasks_wk)}</b><span>Tasks/wk</span></div>")
+        chips.push("<div class=\"stat-chip\"><b>${fmt_count_ui(r.new_est_tasks_wk)}</b><span>Tasks/wk</span></div>")
         chips.push("<div class=\"stat-chip\"><b>${cache_txt}</b><span>Cache</span></div>")
 
-        cards.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(short_model_name(m.name))}</div><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></div>${view_bar(cache_txt, "${fmt_money_ui(r.saved_x10000)} saved", pct, "var(--lime)")}${view_details("Projection", "~${fmt_commas(r.new_est_tasks_wk)} tasks/wk", "<div class=\"stat-grid\">${chips}</div>")}</div>")
+        cards.push("<div class=\"verdict-card\"><div class=\"verdict-top\"><div class=\"verdict-name\">${html_escape(short_model_name(m.name))}</div><span class=\"pill pill-${vcolor}\">${html_escape(r.verdict)}</span></div>${view_bar(cache_txt, saved_lbl, pct, "var(--lime)")}${view_details("Projection", "~${fmt_count_ui(r.new_est_tasks_wk)} tasks/wk", "<div class=\"stat-grid\">${chips}</div>")}</div>")
         i = i + 1
     }
     "<div class=\"target-panel target-${label}\">${cards}</div>"
@@ -311,10 +316,10 @@ fn view_capacity_trials(ins: AgyInsightsBundle) -> str {
             let cheaper = projected_fit(cap, unit, 0, 20)
             let combined = projected_fit(cap, unit, 25, 20)
             let scale = if combined > 0 { combined } else { 1 }
-            panel.push(view_bar("Now", fmt_commas(base), (base * 100 + scale / 2) / scale, "var(--cyan)"))
-            panel.push(view_bar("25% more quota", fmt_commas(bigger), (bigger * 100 + scale / 2) / scale, "var(--yellow)"))
-            panel.push(view_bar("20% cheaper tasks", fmt_commas(cheaper), (cheaper * 100 + scale / 2) / scale, "var(--pink)"))
-            panel.push(view_bar("Both", "${fmt_commas(combined)} (+${fmt_commas(combined - base)})", if combined > 0 { 100 } else { 0 }, "var(--lime)"))
+            panel.push(view_bar("Now", fmt_count_ui(base), (base * 100 + scale / 2) / scale, "var(--cyan)"))
+            panel.push(view_bar("25% more quota", fmt_count_ui(bigger), (bigger * 100 + scale / 2) / scale, "var(--yellow)"))
+            panel.push(view_bar("20% cheaper tasks", fmt_count_ui(cheaper), (cheaper * 100 + scale / 2) / scale, "var(--pink)"))
+            panel.push(view_bar("Both", "${fmt_count_ui(combined)} (+${fmt_count_ui(combined - base)})", if combined > 0 { 100 } else { 0 }, "var(--lime)"))
         }
         let j: u64 = 0
         while j < slots.len() && j < ins.all_variant_models.len() {

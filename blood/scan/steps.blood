@@ -15,6 +15,7 @@ fn tool_category(name: str) -> str {
     else if name == "schedule" { "Scheduling" }
     else if name == "run_workflow" { "Workflows" }
     else if name == "list_plugin_accounts" || name == "search_marketplace" { "Plugins" }
+    else if name == "call_mcp_tool" || name == "list_resources" || name == "read_resource" { "MCP tools" }
     else { "Other" }
 }
 
