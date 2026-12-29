@@ -33,6 +33,14 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
 
     let hrows_initial = parse_history_table(hdata.view_of())
     let drows_initial = parse_daily_table(ddata.view_of())
+    if (try std.time.parse_date(today_str)).is_err() {
+        fail_with("Invalid reporting date '${today_str}'; refusing to overwrite saved CSVs.\n")?
+        return
+    }
+    if !validate_daily_rows(drows_initial.view_of()) {
+        fail_with("daily_history.csv contains an invalid or duplicate date; refusing to overwrite to protect history.\n")?
+        return
+    }
     let prev_quota = latest_quota_from_rows(hrows_initial)
     let hs_initial = summarize_history_rows(hrows_initial)
 
@@ -41,10 +49,18 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let ddata_final = ddata.clone()
     if scan.ok && scan.calls.len() > 0 {
         let merged_daily = merge_scan_into_daily_csv(drows_initial, scan, ts, today_str)
-        let wd_loc: Option<()> = try std.sys.write_text("${root}/daily_history.csv", merged_daily)
-        if wd_loc is .Some(_) {
-            ddata_final = std.bytes.of_str(merged_daily)
+        let merged_bytes = std.bytes.of_str(merged_daily)
+        let merged_rows = parse_daily_table(merged_bytes.view_of())
+        if merged_rows.len() == 0 || merged_rows.len() < drows_initial.len() {
+            fail_with("Daily merge lost dates; refusing to overwrite daily_history.csv.\n")?
+            return
         }
+        let wd_loc: Option<()> = try std.sys.Fs.write_atomic("${root}/daily_history.csv", merged_bytes.view_of())
+        if wd_loc is .None {
+            fail_with("Failed to write updated daily_history.csv at ${root}/daily_history.csv.\n")?
+            return
+        }
+        ddata_final = merged_bytes
     }
 
     let drows_mid = parse_daily_table(ddata_final.view_of())

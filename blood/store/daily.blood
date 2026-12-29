@@ -29,6 +29,20 @@ fn current_rate_id() -> str {
     "20b71ec4dd3abad5"
 }
 
+// Returns true when every existing daily row has a valid unique YYYY-MM-DD date.
+fn validate_daily_rows(rows: [DailyRow]) -> bool {
+    let seen = std.Set.new<str>()
+    let i: u64 = 0
+    while i < rows.len() {
+        let d = rows[i].day
+        if d.len() != 10 { return false }
+        if (try std.time.parse_date(d)).is_err() { return false }
+        if !seen.insert(d.clone()) { return false }
+        i = i + 1
+    }
+    true
+}
+
 pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData, stamp: str, today_str: str) -> str {
     let by_day = Map.new<str, DayAgg>()
     let i: u64 = 0
@@ -148,4 +162,11 @@ test "merge_scan_into_daily_csv keeps newer dates and recovers missing thinking 
     assert rows.len() == 11
     assert rows[0].day == "2026-12-19" && rows[0].calls == 10 && rows[0].thinking == 180 && rows[0].visible == 320
     assert rows[10].day == "2026-12-29" && rows[10].calls == 5
+    assert validate_daily_rows(old.view_of())
+    let bad = old.clone()
+    bad[0].day = "2026-00-09"
+    assert !validate_daily_rows(bad.view_of())
+    let dup = old.clone()
+    dup[1].day = "2026-12-19"
+    assert !validate_daily_rows(dup.view_of())
 }

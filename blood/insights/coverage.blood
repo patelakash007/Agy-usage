@@ -38,6 +38,8 @@ fn build_session_stats(calls: [AgyCallSample], drows: [DailyRow]) -> SessionStat
     }
     let current_streak: u64 = 0
     let si = drows.len()
+    // Keep yesterday's active streak alive right after midnight before today's first call.
+    if si > 1 && drows[si - 1].calls == 0 { si = si - 1 }
     while si > 0 {
         si = si - 1
         if drows[si].calls > 0 { current_streak = current_streak + 1 } else { break }

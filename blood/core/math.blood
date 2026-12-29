@@ -8,7 +8,7 @@ namespace agy_usage
 // ---------------------------------------------------------------------------
 
 fn rounded_mean(total: u64, count: u64) -> u64 {
-    if count == 0 { 0 } else { (total + count / 2) / count }
+    if count == 0 { 0 } else { total / count + (if total % count >= count - count / 2 { 1 } else { 0 }) }
 }
 
 // Overflow-safe half-up (a * b) / den for large multi-year token/budget totals.
@@ -56,7 +56,7 @@ pub fn median_u64(vals: Vec<u64>) -> u64 {
     if n % 2 == 1 {
         s[mid]
     } else {
-        (s[mid - 1] + s[mid]) / 2
+        s[mid] - (s[mid] - s[mid - 1]) / 2
     }
 }
 
@@ -67,8 +67,9 @@ pub fn percentile_u64(vals: Vec<u64>, pct: u64) -> u64 {
     }
     let s = vals.clone()
     s.sort()
-    let idx = (n * pct) / 100
-    if idx >= n { s[n - 1] } else { s[idx] }
+    if pct == 0 { return s[0] }
+    if pct >= 100 { return s[n - 1] }
+    s[(n * pct - 1) / 100]
 }
 
 pub fn pct_x10_ratio(num: u64, den: u64) -> u64 {
@@ -86,4 +87,6 @@ test "mul_div_u64 handles multi-year token totals without overflow" {
     assert mul_div_u64(1200000, 1240000000, 4510000) == 329933481
     // 100B tokens * $100,000 budget (10^9 x10000) would overflow naive u64 multiply (10^20 > 1.84e19)
     assert mul_div_u64(1000000000, 100000000000, 500000000) == 200000000000
+    assert percentile_u64([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90) == 9
+    assert median_u64([2, 3]) == 3
 }
