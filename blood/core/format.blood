@@ -114,11 +114,13 @@ pub fn fmt_compact_u64(v: u64) -> str {
     }
     if v < 1000000000 {
         let tenths = (v + 50000) / 100000
-        if tenths >= 10000 { return "1.0B" }
+        if tenths >= 10000 { return "1.00B" }
         return "${tenths / 10}.${tenths % 10}M"
     }
-    let tenths = (v + 50000000) / 100000000
-    "${tenths / 10}.${tenths % 10}B"
+    let hundredths = (v + 5000000) / 10000000
+    let frac = hundredths % 100
+    let pad = if frac < 10 { "0" } else { "" }
+    "${hundredths / 100}.${pad}${frac}B"
 }
 
 // Always clean 2-decimal dollars for dashboard UI ($0.06, $90.08, $2,383.23)
@@ -210,8 +212,10 @@ test "fmt_compact_u64 and fmt_money_ui format cleanly with half-up rounding" {
     assert fmt_compact_u64(107427) == "107.4K"
     assert fmt_compact_u64(999950) == "1.0M"
     assert fmt_compact_u64(919253260) == "919.3M"
-    assert fmt_compact_u64(999950000) == "1.0B"
-    assert fmt_compact_u64(1250000000) == "1.3B"
+    assert fmt_compact_u64(999950000) == "1.00B"
+    assert fmt_compact_u64(1050000000) == "1.05B"
+    assert fmt_compact_u64(1203705069) == "1.20B"
+    assert fmt_compact_u64(1250000000) == "1.25B"
     assert fmt_money_ui(556) == "$0.06"
     assert fmt_money_ui(900800) == "$90.08"
     assert fmt_money_ui(23832300) == "$2,383.23"
