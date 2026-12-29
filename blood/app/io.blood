@@ -68,11 +68,6 @@ struct FileSpec {
     label: str
 }
 
-fn write_text_atomic(path: str, text: str) -> Option<()> needs { std.sys.Fs } {
-    let raw = std.bytes.of_str(text)
-    try std.sys.Fs.write_atomic(path, raw.view_of())
-}
-
 fn read_required_file(spec: FileSpec) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     let opt: Option<Vec<u8>> = try std.sys.Fs.read(spec.path)
     match opt {
