@@ -54,7 +54,7 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         tone: "pink",
     }), "overview")
 
-    // 6. Cache Superpower
+    // 6. Cache Superpower (vs. your own lifetime average first, plus vs. 0% no-cache)
     let l_uncached = if life.uncached_x10000 > 0 { life.uncached_x10000 } else { d.cost_x10000 + d.cache_saved_x10000 }
     let l_actual = if life.cost_x10000 > 0 { life.cost_x10000 } else { d.cost_x10000 }
     let l_saved = if l_uncached > l_actual { l_uncached - l_actual } else { 0 }
@@ -67,7 +67,14 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
     while mi < mc_lim {
         let m = ins.all_variant_models[mi]
         let pct = (m.cache_hit_x10 + 5) / 10
-        mcache_bars.push(view_bar(short_model_name(m.name), "${fmt_pct_x10(m.cache_hit_x10)} · ${fmt_money_ui(m.cache_saved_x10000)} saved", pct, "var(--cyan)"))
+        let m_diff = if m.cache_hit_x10 >= life.cache_hit_x10 {
+            let dp = m.cache_hit_x10 - life.cache_hit_x10
+            "+${dp / 10}.${dp % 10} pts vs avg"
+        } else {
+            let dp = life.cache_hit_x10 - m.cache_hit_x10
+            "−${dp / 10}.${dp % 10} pts vs avg"
+        }
+        mcache_bars.push(view_bar(short_model_name(m.name), "${fmt_pct_x10(m.cache_hit_x10)} · ${m_diff}", pct, "var(--cyan)"))
         mi = mi + 1
     }
     let prompt_total = ins.prompt_under_50k + ins.prompt_50k_100k + ins.prompt_100k_200k + ins.prompt_over_200k
@@ -77,11 +84,43 @@ fn render_overview_cards(ins: AgyInsightsBundle, d: DailySummary) -> str {
         StackSeg { label: "100–200K", value: fmt_commas(ins.prompt_100k_200k), pct_x10: pct_x10_ratio(ins.prompt_100k_200k, prompt_total), color: "var(--pink)" },
         StackSeg { label: "200K+", value: fmt_commas(ins.prompt_over_200k), pct_x10: pct_x10_ratio(ins.prompt_over_200k, prompt_total), color: "var(--purple)" },
     ]
-    let cache_det = "${view_ring(RingSpec { value: fmt_pct_x10(life.cache_hit_x10), label: "Cache hit", pct: (life.cache_hit_x10 + 5) / 10, color: "var(--cyan)" })}${view_chips([FigPair { value: "${io_ratio}×", label: "Read vs written" }, FigPair { value: fmt_commas(prompt_total), label: "Prompts" }])}${view_stack(prompt_segs)}${mcache_bars}"
+    let vs_avg_rows = ""
+    let tc = ins.discoveries.today_cache
+    if tc.valid {
+        let sign = if tc.diff_neg { "−" } else { "+" }
+        let rhs = if tc.has_unpriced {
+            "unpriced model — paused"
+        } else if tc.delta_usd_x10000 < 50 {
+            "on par with avg"
+        } else if tc.saved_more {
+            "${fmt_money_ui(tc.delta_usd_x10000)} less than avg"
+        } else {
+            "${fmt_money_ui(tc.delta_usd_x10000)} more than avg"
+        }
+        vs_avg_rows.push(view_line("Today (${fmt_pct_x10(tc.hit_x10)} · ${sign}${tc.diff_abs_x10 / 10}.${tc.diff_abs_x10 % 10} pts)", rhs))
+    }
+    let wc = ins.discoveries.week_cache
+    if wc.valid {
+        let sign = if wc.diff_neg { "−" } else { "+" }
+        let rhs = if wc.has_unpriced {
+            "unpriced model — paused"
+        } else if wc.delta_usd_x10000 < 50 {
+            "on par with avg"
+        } else if wc.saved_more {
+            "${fmt_money_ui(wc.delta_usd_x10000)} less than avg"
+        } else {
+            "${fmt_money_ui(wc.delta_usd_x10000)} more than avg"
+        }
+        vs_avg_rows.push(view_line("Last 7 days (${fmt_pct_x10(wc.hit_x10)} · ${sign}${wc.diff_abs_x10 / 10}.${wc.diff_abs_x10 % 10} pts)", rhs))
+    }
+    let vs_avg_note = if vs_avg_rows.len() > 0 {
+        "${vs_avg_rows}${view_note("Compared against your own ${fmt_pct_x10(life.cache_hit_x10)} lifetime average cache hit rate.")}"
+    } else { "" }
+    let cache_det = "${view_ring(RingSpec { value: fmt_pct_x10(life.cache_hit_x10), label: "Lifetime avg", pct: (life.cache_hit_x10 + 5) / 10, color: "var(--cyan)" })}${view_chips([FigPair { value: "${io_ratio}×", label: "Read vs written" }, FigPair { value: fmt_commas(prompt_total), label: "Prompts" }])}${view_stack(prompt_segs)}${mcache_bars}"
     let c_cache = tag_card(fold_card(CardArgs {
         title: "Cache Superpower",
-        contents: "${view_lead("Saved ${fmt_money_ui(l_saved)} all-time · ${fmt_money_ui(week_cur.cache_saved_x10000)} this week.")}${svg_cache_comparison(l_uncached, l_actual, l_disc)}${view_details("See cache by model & prompt sizes", fmt_pct_x10(life.cache_hit_x10), cache_det)}",
-        badge: "${fmt_pct_x10(l_disc)} saved",
+        contents: "${vs_avg_note}${view_lead("vs. 0% (no caching): ${fmt_money_ui(l_saved)} saved all-time · ${fmt_money_ui(week_cur.cache_saved_x10000)} this week.")}${svg_cache_comparison(l_uncached, l_actual, l_disc)}${view_details("See cache by model & prompt sizes", fmt_pct_x10(life.cache_hit_x10), cache_det)}",
+        badge: "${fmt_pct_x10(life.cache_hit_x10)} avg",
         tone: "green",
     }), "overview")
 

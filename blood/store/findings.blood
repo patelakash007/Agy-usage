@@ -14,6 +14,7 @@ struct FindingsInput {
     latest_life_usd_x10000: u64
     overall_cache_hit_x10: u64
     cache_saved_x10000: u64
+    today_cache_note: str
     gemini_share_pct: u64
     third_party_share_pct: u64
     prior_cost_x10000: u64
@@ -62,7 +63,12 @@ fn regenerate_findings_md(inp: FindingsInput) -> FindingsResult {
     head.push("## At a glance\n\n")
     head.push("- **Status:** ${status_note}\n")
     head.push("- **Quota left:** Gemini ${g5} 5h · ${gw} week | Claude & GPT ${t5} 5h · ${tw} week\n")
-    head.push("- **Value & cache:** ${fmt_commas(inp.latest_life_tokens)} tokens · ${fmt_dollars_x10000(inp.latest_life_usd_x10000)} API value · ${fmt_pct_x10(inp.overall_cache_hit_x10)} overall cache (${fmt_dollars_x10000(inp.cache_saved_x10000)} saved)\n")
+    let cache_tail = if inp.today_cache_note.len() > 0 {
+        " (${inp.today_cache_note}; ${fmt_dollars_x10000(inp.cache_saved_x10000)} vs 0%)"
+    } else {
+        " (${fmt_dollars_x10000(inp.cache_saved_x10000)} vs 0%)"
+    }
+    head.push("- **Value & cache:** ${fmt_commas(inp.latest_life_tokens)} tokens · ${fmt_dollars_x10000(inp.latest_life_usd_x10000)} API value · ${fmt_pct_x10(inp.overall_cache_hit_x10)} overall cache${cache_tail}\n")
     head.push("- **Pools:** Gemini ${inp.gemini_share_pct}% · Claude & GPT ${inp.third_party_share_pct}%\n")
     head.push("- **What changed:** 7-day API value ${fmt_dollars_x10000(inp.prior_cost_x10000)} -> ${fmt_dollars_x10000(inp.recent_cost_x10000)} (${bsign}${fmt_dollars_x10000(inp.delta_cost_abs_x10000)})\n\n")
     head.push("Reference limits: Gemini $30/5h and $120/week (4:1). Claude & GPT: ~$2.22/5h and ~$4.45/week (2:1).\n\n")
@@ -80,7 +86,7 @@ test "regenerate_findings_md preserves private tail and fails closed without mar
     let res = regenerate_findings_md(FindingsInput {
         existing: md, timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
         rows: 5, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
-        overall_cache_hit_x10: 900, cache_saved_x10000: 20000,
+        overall_cache_hit_x10: 900, cache_saved_x10000: 20000, today_cache_note: "",
         gemini_share_pct: 95, third_party_share_pct: 5,
         prior_cost_x10000: 50000, recent_cost_x10000: 40000, delta_cost_neg: true, delta_cost_abs_x10000: 10000,
     })
@@ -90,7 +96,7 @@ test "regenerate_findings_md preserves private tail and fails closed without mar
     assert !regenerate_findings_md(FindingsInput {
         existing: "no marker here\n", timestamp: "2026-12-27 10:00:00", live_ok: true, quota: empty_quota_snapshot(),
         rows: 1, latest_life_tokens: 100, latest_life_usd_x10000: 10000,
-        overall_cache_hit_x10: 900, cache_saved_x10000: 20000,
+        overall_cache_hit_x10: 900, cache_saved_x10000: 20000, today_cache_note: "",
         gemini_share_pct: 95, third_party_share_pct: 5,
         prior_cost_x10000: 0, recent_cost_x10000: 0, delta_cost_neg: false, delta_cost_abs_x10000: 0,
     }).ok

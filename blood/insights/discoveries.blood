@@ -17,21 +17,43 @@ pub struct CapComparison {
     pub recent_week: u64
 }
 
+@derive(Copy)
+pub struct CacheVsAvg {
+    pub valid: bool
+    pub has_unpriced: bool
+    pub baseline_x10: u64
+    pub hit_x10: u64
+    pub diff_abs_x10: u64
+    pub diff_neg: bool
+    pub delta_usd_x10000: u64
+    pub saved_more: bool
+}
+
 pub struct Discoveries {
     pub clock: str
     pub today: PeriodSlice
     pub yesterday: PeriodSlice
     pub comparable: bool
+    pub today_cache: CacheVsAvg
+    pub week_cache: CacheVsAvg
     pub reuse: Vec<ReuseBand>
     pub limits: Vec<CapComparison>
     pub refills: ResetSummary
     pub plans: Vec<PeriodSlice>
 }
 
+fn empty_cache_vs_avg() -> CacheVsAvg {
+    CacheVsAvg {
+        valid: false, has_unpriced: false, baseline_x10: 0, hit_x10: 0,
+        diff_abs_x10: 0, diff_neg: false, delta_usd_x10000: 0, saved_more: true,
+    }
+}
+
 fn empty_discoveries() -> Discoveries {
     Discoveries {
         clock: "", today: empty_period_slice("Today"), yesterday: empty_period_slice("Yesterday"),
-        comparable: false, reuse: [], limits: [], plans: [],
+        comparable: false, today_cache: empty_cache_vs_avg(), week_cache: empty_cache_vs_avg(),
+        reuse: [], limits: [], plans: [],
         refills: ResetSummary { snapshots: 0, gemini_refills: 0, third_party_refills: 0, gemini_5h_avg_cap_x10000: 0, gemini_wk_avg_cap_x10000: 0 },
     }
 }
@@ -116,6 +138,101 @@ test "India midnight rolls the comparison window forward by one day" {
     assert ist_day_start(midnight + 86399) == midnight
 }
 
+// Compare actual input spend in [start_sec, end_sec) against what the exact same
+// input tokens would have cost at the user's own lifetime average cache hit rate.
+fn compute_cache_vs_avg(calls: [AgyCallSample], start_sec: u64, end_sec: u64, baseline_hit_x10000: u64) -> CacheVsAvg {
+    if baseline_hit_x10000 == 0 { return empty_cache_vs_avg() }
+    let sum_fresh: u64 = 0
+    let sum_cache: u64 = 0
+    let act_sum: u64 = 0
+    let base_sum: u64 = 0
+    let has_unpriced = false
+    let i: u64 = 0
+    while i < calls.len() {
+        let c = calls[i]
+        if c.ts_sec >= start_sec && c.ts_sec < end_sec {
+            let tot_in = c.fresh_in + c.cache_read
+            if tot_in > 0 {
+                sum_fresh = sum_fresh + c.fresh_in
+                sum_cache = sum_cache + c.cache_read
+                if !c.known_price {
+                    has_unpriced = true
+                } else {
+                    let info = agy_model_by_enum(c.model_eid)
+                    let act_in = token_micro_usd(c.fresh_in, info.rate_fresh_x10000)
+                        + token_micro_usd(c.cache_read, info.rate_cache_x10000)
+                    let base_cache = (tot_in * baseline_hit_x10000 + 5000) / 10000
+                    let base_fresh = tot_in - base_cache
+                    let base_in = token_micro_usd(base_fresh, info.rate_fresh_x10000)
+                        + token_micro_usd(base_cache, info.rate_cache_x10000)
+                    act_sum = act_sum + act_in
+                    base_sum = base_sum + base_in
+                }
+            }
+        }
+        i = i + 1
+    }
+    if sum_fresh + sum_cache == 0 { return empty_cache_vs_avg() }
+    let baseline_x10 = (baseline_hit_x10000 + 5) / 10
+    let hit_x10 = cache_hit_pct_x10(sum_fresh, sum_cache)
+    let diff_neg = hit_x10 < baseline_x10
+    let diff_abs_x10 = if diff_neg { baseline_x10 - hit_x10 } else { hit_x10 - baseline_x10 }
+    let saved_more = base_sum >= act_sum
+    let delta_usd_x10000 = if has_unpriced {
+        0
+    } else if saved_more {
+        micro_to_x10000(base_sum - act_sum)
+    } else {
+        micro_to_x10000(act_sum - base_sum)
+    }
+    CacheVsAvg {
+        valid: true,
+        has_unpriced,
+        baseline_x10,
+        hit_x10,
+        diff_abs_x10,
+        diff_neg,
+        delta_usd_x10000,
+        saved_more,
+    }
+}
+
+fn lifetime_cache_hit_x10000(days: [DailyRow], calls: [AgyCallSample]) -> u64 {
+    let fresh: u64 = 0
+    let cache: u64 = 0
+    let i: u64 = 0
+    while i < days.len() {
+        fresh = fresh + days[i].fresh_in
+        cache = cache + days[i].cache_read
+        i = i + 1
+    }
+    if fresh + cache == 0 {
+        i = 0
+        while i < calls.len() {
+            fresh = fresh + calls[i].fresh_in
+            cache = cache + calls[i].cache_read
+            i = i + 1
+        }
+    }
+    let total = fresh + cache
+    if total == 0 { 0 } else { (cache * 10000 + total / 2) / total }
+}
+
+pub fn fmt_cache_vs_avg_short(c: CacheVsAvg) -> str {
+    if !c.valid { return "" }
+    let sign = if c.diff_neg { "−" } else { "+" }
+    let pts = "${sign}${c.diff_abs_x10 / 10}.${c.diff_abs_x10 % 10} pts"
+    if c.has_unpriced {
+        "today ${fmt_pct_x10(c.hit_x10)}, ${pts} vs avg"
+    } else if c.delta_usd_x10000 < 50 {
+        "today ${fmt_pct_x10(c.hit_x10)}, ${pts} · on par with ${fmt_pct_x10(c.baseline_x10)} avg"
+    } else if c.saved_more {
+        "today ${fmt_pct_x10(c.hit_x10)}, ${pts} · ${fmt_money_ui(c.delta_usd_x10000)} less than ${fmt_pct_x10(c.baseline_x10)} avg"
+    } else {
+        "today ${fmt_pct_x10(c.hit_x10)}, ${pts} · ${fmt_money_ui(c.delta_usd_x10000)} more than ${fmt_pct_x10(c.baseline_x10)} avg"
+    }
+}
+
 fn build_discoveries(calls: [AgyCallSample], days: [DailyRow], history: [HistoryRow], caps: [CapRow], now: u64)
     -> Discoveries needs { std.sys.Clock } {
     let d = empty_discoveries()
@@ -128,6 +245,10 @@ fn build_discoveries(calls: [AgyCallSample], days: [DailyRow], history: [History
     let start = ist_day_start(now)
     let dt = std.time.utc(std.time.Timestamp { ns: (now + 19800).to_i64() * 1000000000 })
     d.clock = std.time.format_civil(dt, "%H:%M")
+    let base_hit = lifetime_cache_hit_x10000(days, calls)
+    d.today_cache = compute_cache_vs_avg(calls, start, now + 1, base_hit)
+    let week_start = if start > 518400 { start - 518400 } else { 0 }
+    d.week_cache = compute_cache_vs_avg(calls, week_start, now + 1, base_hit)
     d.today = slice_calls_by_epoch(calls, "Today", start, now + 1)
     d.yesterday = slice_calls_by_epoch(calls, "Yesterday", start - 86400, now + 1 - 86400)
     let full_prior = slice_calls_by_epoch(calls, "Yesterday", start - 86400, start)
@@ -215,4 +336,27 @@ test "meter corrections are candidates only with an unchanged reset and a meanin
     let rows = parse_history_table(csv.view_of())
     let summary = detect_bonus_resets_from_rows(rows.view_of(), [])
     assert summary.gemini_refills == 1 && summary.third_party_refills == 0
+}
+
+test "cache_vs_avg compares actual input spend against lifetime average cache rate" {
+    // 1M total input on Gemini 4 Neon ($3.00 fresh, $0.15 cache -> $2.85 per 1M diff).
+    // At 90% baseline: 100k fresh ($0.30) + 900k cache ($0.135) = $0.435.
+    // Actual at 95% hit: 50k fresh ($0.15) + 950k cache ($0.1425) = $0.2925 -> $0.1425 less!
+    let c_good = AgyCallSample {
+        chat_index: 0, ts_sec: 1000, start_ms: 1000000, day_local: "2026-12-29", hour_local: 12, weekday_local: 1,
+        task_id: 1, model_eid: 1532, fresh_in: 50000, cache_read: 950000, out: 1000, thinking: 500, visible: 500,
+        total: 1001000, split_known: true, known_price: true, cost_micro: 307500, uncached_micro: 3015000,
+        ttft_ms: 200, gen_ms: 1000, wall_ms: 1200, has_timing: true, failed: false,
+    }
+    let c_bad = c_good.clone()
+    let good = compute_cache_vs_avg([c_good], 500, 2000, 9000)
+    assert good.valid && !good.diff_neg && good.diff_abs_x10 == 50
+    assert good.saved_more && good.delta_usd_x10000 == 1425
+
+    // Actual at 85% hit: 150k fresh ($0.45) + 850k cache ($0.1275) = $0.5775 -> $0.1425 more!
+    c_bad.fresh_in = 150000
+    c_bad.cache_read = 850000
+    let bad = compute_cache_vs_avg([c_bad], 500, 2000, 9000)
+    assert bad.valid && bad.diff_neg && bad.diff_abs_x10 == 50
+    assert !bad.saved_more && bad.delta_usd_x10000 == 1425
 }
