@@ -150,9 +150,16 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
             let raw_th_diff = if raw_th_r > raw_th_p { raw_th_r - raw_th_p } else { raw_th_p - raw_th_r }
             let raw_th_pct = if raw_th_p > 0 { (raw_th_diff * 1000 + raw_th_p / 2) / raw_th_p } else { 0 }
 
+            let think_prior = if w_sum > 0 { rounded_mean(th_p_w, w_sum) } else { raw_th_p }
+            let think_recent = if w_sum > 0 { rounded_mean(th_r_w, w_sum) } else { raw_th_r }
+            let ttft_prior = if tt_w_sum > 0 { rounded_mean(tt_p_w, tt_w_sum) } else { raw_tt_p }
+            let ttft_recent = if tt_w_sum > 0 { rounded_mean(tt_r_w, tt_w_sum) } else { raw_tt_r }
+            let tps_prior_x10 = if speed_w > 0 { rounded_mean(speed_p, speed_w) } else { median_u64(p_tps) }
+            let tps_recent_x10 = if speed_w > 0 { rounded_mean(speed_r, speed_w) } else { median_u64(r_tps) }
+
             let verdict = if pc < 8 || rc < 8 || (use_think && w_sum < 6) || tt_w_sum < 6 || speed_w < 6 || matched_pct < 50 {
                 "Limited match"
-            } else if speed_shift || (use_think && adj_th_pct >= 200) || adj_tt_pct >= 200 || (think_from_zero && raw_th_r >= 50) {
+            } else if speed_shift || (use_think && adj_th_pct >= 200) || adj_tt_pct >= 200 || (think_from_zero && think_recent >= 50) {
                 "Observed shift"
             } else if use_think && raw_th_pct >= 250 && adj_th_pct < 150 {
                 "Workload mix shift"
@@ -166,13 +173,13 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 prior_calls: pc,
                 recent_calls: rc,
                 matched_pct,
-                think_prior: if w_sum > 0 { rounded_mean(th_p_w, w_sum) } else { raw_th_p },
-                think_recent: if w_sum > 0 { rounded_mean(th_r_w, w_sum) } else { raw_th_r },
+                think_prior,
+                think_recent,
                 adj_think_delta_x10: adj_th_pct,
                 adj_think_neg: adj_th_neg,
                 think_from_zero,
-                ttft_prior: if tt_w_sum > 0 { rounded_mean(tt_p_w, tt_w_sum) } else { raw_tt_p },
-                ttft_recent: if tt_w_sum > 0 { rounded_mean(tt_r_w, tt_w_sum) } else { raw_tt_r },
+                ttft_prior,
+                ttft_recent,
                 adj_ttft_delta_x10: adj_tt_pct,
                 adj_ttft_neg: adj_tt_neg,
                 raw_out_prior: raw_out_p,
@@ -183,8 +190,12 @@ fn build_behavior_changes(calls: [AgyCallSample], prior_start: str, recent_start
                 wall_recent_ms: median_u64(r_wall),
                 cache_prior_x10: cache_hit_pct_x10(p_fresh, p_cache),
                 cache_recent_x10: cache_hit_pct_x10(r_fresh, r_cache),
-                tps_prior_x10: if speed_w > 0 { rounded_mean(speed_p, speed_w) } else { median_u64(p_tps) },
-                tps_recent_x10: if speed_w > 0 { rounded_mean(speed_r, speed_w) } else { median_u64(r_tps) },
+                tps_prior_x10,
+                tps_recent_x10,
+                speed_shift,
+                speed_matched: speed_w > 0,
+                ttft_matched: tt_w_sum > 0,
+                think_matched: use_think && w_sum > 0,
                 verdict,
             })
         }
@@ -255,11 +266,12 @@ test "insights behavior change separates workload mix shift from observed shift"
     }
     let no_split = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
     assert no_split[0].verdict == "Steady" && no_split[0].matched_pct >= 50
+    assert no_split[0].speed_matched && no_split[0].ttft_matched && !no_split[0].think_matched
     ci = 0
     while ci < calls.len() {
         if calls[ci].day_local >= "2026-12-22" { calls[ci].ttft_ms = 2400 }
         ci = ci + 1
     }
     let shifted = build_behavior_changes(calls.view_of(), "2026-12-15", "2026-12-22", "2026-12-28")
-    assert shifted[0].verdict == "Observed shift"
+    assert shifted[0].verdict == "Observed shift" && !shifted[0].speed_shift
 }

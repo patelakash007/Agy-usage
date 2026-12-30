@@ -104,6 +104,10 @@ test "Five tabs, live variant defaults and public dashboard boundaries" {
             cache_recent_x10: 950,
             tps_prior_x10: 640,
             tps_recent_x10: 660,
+            speed_shift: false,
+            speed_matched: true,
+            ttft_matched: true,
+            think_matched: true,
             verdict: "Observed shift",
         },
     ]

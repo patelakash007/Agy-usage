@@ -8,16 +8,14 @@ fn shift_card(r: BehaviorChangeRow, m: ModelStat) -> str {
     let verdict = if r.verdict == "Limited match" { "Est." } else if r.verdict == "Observed shift" { "⚡ SHIFT" } else if r.verdict == "Workload mix shift" { "Mix shift" } else { "✓ STEADY" }
     let tone = if verdict == "✓ STEADY" { "green" } else if verdict == "Est." { "purple" } else { "orange" }
     let is_shift = verdict == "⚡ SHIFT"
-    let sp_diff = if r.tps_recent_x10 > r.tps_prior_x10 { r.tps_recent_x10 - r.tps_prior_x10 } else { r.tps_prior_x10 - r.tps_recent_x10 }
-    let sp_hot = is_shift && pct_x10_ratio(sp_diff, r.tps_prior_x10) >= 200
+    let sp_hot = is_shift && r.speed_shift
     let tt_hot = is_shift && r.adj_ttft_delta_x10 >= 200
     let th_hot = is_shift && (r.adj_think_delta_x10 >= 200 || (r.think_from_zero && r.think_recent >= 50))
-    let matched = r.matched_pct > 0
     let body = "<div class='row'><span class='badge ${tone}'>${verdict}</span><small>${fmt_count_ui(r.prior_calls)} → ${fmt_count_ui(r.recent_calls)} calls</small></div>"
     body.push("<div class='two space'>")
-    body.push(pair_hot(if matched { "Speed · matched" } else { "Speed · tok/s" }, speed(r.tps_prior_x10), speed(r.tps_recent_x10), r.tps_prior_x10, r.tps_recent_x10, sp_hot))
-    body.push(pair_hot(if matched { "First word · matched" } else { "First word" }, fmt_ms_human(r.ttft_prior), fmt_ms_human(r.ttft_recent), r.ttft_prior, r.ttft_recent, tt_hot))
-    body.push(pair_hot(if matched { "Thinking · matched" } else { "Thinking / call" }, shown(fmt_compact_u64(r.think_prior), p), shown(fmt_compact_u64(r.think_recent), q), r.think_prior, r.think_recent, th_hot))
+    body.push(pair_hot(if r.speed_matched { "Speed · matched" } else { "Speed · tok/s" }, speed(r.tps_prior_x10), speed(r.tps_recent_x10), r.tps_prior_x10, r.tps_recent_x10, sp_hot))
+    body.push(pair_hot(if r.ttft_matched { "First word · matched" } else { "First word" }, fmt_ms_human(r.ttft_prior), fmt_ms_human(r.ttft_recent), r.ttft_prior, r.ttft_recent, tt_hot))
+    body.push(pair_hot(if r.think_matched { "Thinking · matched" } else { "Thinking / call" }, shown(fmt_compact_u64(r.think_prior), p), shown(fmt_compact_u64(r.think_recent), q), r.think_prior, r.think_recent, th_hot))
     body.push(pair("Output / call", shown(fmt_compact_u64(r.raw_out_prior), p), shown(fmt_compact_u64(r.raw_out_recent), q), r.raw_out_prior, r.raw_out_recent))
     body.push(pair("Input / call", shown(fmt_compact_u64(r.prompt_prior), p), shown(fmt_compact_u64(r.prompt_recent), q), r.prompt_prior, r.prompt_recent))
     body.push(pair("Cache hit", shown(fmt_pct_x10(r.cache_prior_x10), p), shown(fmt_pct_x10(r.cache_recent_x10), q), r.cache_prior_x10, r.cache_recent_x10))

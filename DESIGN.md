@@ -72,7 +72,7 @@ Additional precision rules (implemented in `blood/core/format.blood`):
 - **Peak vs Off-Peak IST guard:** Clearly separates `Off-Peak (04–09 IST)`, `US Peak (18–04 IST)`, and `India Day (09–18 IST)` latency & speed so time-of-day load is never mistaken for a model change.
 - **Per-model shift cards (`Prior 7d → Now 7d`):** Two-number comparison pills with directional symbols for every active `model + reasoning effort` variant:
   - Speed (`tok/s`), Latency (first word, same-size adjusted), Thinking tokens, Output length, Cost & Cost/task, Using more/fewer tokens (prompt/workload), Time/call & Time/task, and Cache hit rate.
-  - Badge: `✓ STEADY`, `⚡ SHIFT`, or `~ Est.` when comparable samples are small.
+  - Badge: `✓ STEADY`, `⚡ SHIFT`, `Mix shift`, or `Est.` when comparable samples are small.
 
 ### Tab 4 — `Pattern` (`All` · 100% Lifetime Workload & Insights)
 - **Workload direction (`↑ Growing` / `↓ Lighter`):** Using more or less, tokens used, daily avg, rolling `7d` (`Prior → Now`), monthly, tasks/day, and multi-week arc.

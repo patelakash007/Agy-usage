@@ -23,6 +23,7 @@ priv fn is_private_findings_line(ln: str) -> bool {
         || contains_ci(ln, "weekly used")
         || contains_ci(ln, "cache saved")
         || contains_ci(ln, "vs 0%")
+        || contains_ci(ln, "compactions")
         || contains_ci(ln, "before cache")
 }
 
@@ -65,7 +66,7 @@ pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
         return export_err("empty_quick_status", "No publishable lines remain before <!-- end quick status -->.")
     }
     if is_blocked_public_span(out, 0, out.len()) || contains_ci(out, "cache saved")
-        || contains_ci(out, "vs 0%") || contains_ci(out, "before cache")
+        || contains_ci(out, "vs 0%") || contains_ci(out, "compactions") || contains_ci(out, "before cache")
         || contains_ci(out, "quota left") || contains_ci(out, "five-hour used") || contains_ci(out, "weekly used") {
         return export_err("blocked_term", "Publishable summary still contains a blocked or banned phrase.")
     }

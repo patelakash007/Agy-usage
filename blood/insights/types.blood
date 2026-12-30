@@ -110,6 +110,10 @@ pub struct BehaviorChangeRow {
     pub cache_recent_x10: u64
     pub tps_prior_x10: u64
     pub tps_recent_x10: u64
+    pub speed_shift: bool
+    pub speed_matched: bool
+    pub ttft_matched: bool
+    pub think_matched: bool
     pub verdict: str
 }
 

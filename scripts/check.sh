@@ -127,7 +127,7 @@ check_shell_scripts() {
 # ---------------------------------------------------------------------------
 is_forbidden_path() {
   case "$1" in
-    blood/agy_usage|*.o|.blood|.blood/*|*/.blood|*/.blood/*|\
+    blood/agy_usage|blood/agy_usage.*|*.o|.blood|.blood/*|*/.blood|*/.blood/*|\
     plans.csv|history.csv|daily_history.csv|cap_history.csv|\
     report.html|FINDINGS.md|archive|archive/*|\
     codex-thread-*|*/codex-thread-*|\

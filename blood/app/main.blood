@@ -196,9 +196,11 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     if cap_res.count > 0 {
         let cap_bytes = std.bytes.of_str(cap_res.text)
         let wc_loc: Option<()> = try std.sys.Fs.write_atomic("${root}/cap_history.csv", cap_bytes.view_of())
-        if wc_loc is .Some(_) {
-            cdata_final = cap_bytes
+        if wc_loc is .None {
+            fail_with("Failed to write ${root}/cap_history.csv.\n")?
+            return
         }
+        cdata_final = cap_bytes
     }
     let crows = parse_cap_table(cdata_final.view_of())
 

@@ -24,7 +24,12 @@ if [ ! -x "$bin" ] || [ -n "$(find "$root/blood" -name '*.blood' -newer "$bin" -
     exit 1
   fi
   export BLOOD_CC="${BLOOD_CC:-$(command -v clang)}"
-  (cd "$root/blood" && blood build --release --target android-arm64 -o "agy_usage.$$" && mv -f "agy_usage.$$" agy_usage)
+  tmp_bin="$root/blood/agy_usage.$$"
+  if ! (cd "$root/blood" && blood build --release --target android-arm64 -o "$tmp_bin"); then
+    rm -f "$tmp_bin"
+    exit 1
+  fi
+  mv -f "$tmp_bin" "$bin"
 fi
 
 branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
