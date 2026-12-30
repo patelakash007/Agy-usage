@@ -18,10 +18,13 @@ done
 root="$(CDPATH='' cd -- "$(dirname -- "$src")" && pwd)"
 bin="$root/blood/agy_usage"
 
-if [ ! -x "$bin" ]; then
-  echo "Missing compiled app at $bin." >&2
-  echo "Build with: BLOOD_CC=\"\$(command -v clang)\" && cd \"$root/blood\" && blood build --release --target android-arm64 -o agy_usage" >&2
-  exit 1
+if [ ! -x "$bin" ] || [ -n "$(find "$root/blood" -name '*.blood' -newer "$bin" -print -quit)" ]; then
+  if ! command -v blood >/dev/null 2>&1; then
+    echo "Agy-usage needs a build at $bin but the Blood compiler is unavailable." >&2
+    exit 1
+  fi
+  export BLOOD_CC="${BLOOD_CC:-$(command -v clang)}"
+  (cd "$root/blood" && blood build --release --target android-arm64 -o "agy_usage.$$" && mv -f "agy_usage.$$" agy_usage)
 fi
 
 branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
@@ -50,6 +53,11 @@ for f in history.csv daily_history.csv cap_history.csv FINDINGS.md; do
 done
 rm -rf "$stage_dir"
 trap - EXIT INT TERM
+
+if ! git -C "$root" remote get-url origin >/dev/null 2>&1; then
+  echo "Updated index.html and examples/ locally (no 'origin' remote configured to push)."
+  exit 0
+fi
 
 git -C "$root" add -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md
 if git -C "$root" diff --cached --quiet -- index.html examples/history.csv examples/daily_history.csv examples/cap_history.csv examples/FINDINGS.md; then

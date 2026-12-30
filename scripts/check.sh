@@ -167,7 +167,7 @@ check_forbidden_files() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Privacy scan on public files (16 blocked payment terms from blood/privacy/)
+# 3. Privacy scan on public files (payment, secret, session, and PII terms)
 # ---------------------------------------------------------------------------
 check_privacy_terms() {
   priv_ok=1
@@ -188,6 +188,29 @@ paid_usd
 paid-usd
 rupee
 ₹
+name="private-report"
+Manual bill period
+Bearer 
+sk-proj-
+sk-ant-
+ghp_
+gho_
+github_pat_
+thread_id
+turn_id
+conversation_id
+session_id
+@gmail.
+@outlook.
+private-note
+private_user_text
+private_tool_arguments
+EOF
+
+  exact_terms_file="$TMP_DIR/blocked_exact_terms.txt"
+  cat <<'EOF' > "$exact_terms_file"
+AIza
+AKIA
 EOF
 
   for rel in \
@@ -204,16 +227,29 @@ EOF
     fi
 
     matches_file="$TMP_DIR/privacy_matches.txt"
-    if grep -i -F -n -f "$terms_file" "$MATERIALIZED_PATH" > "$matches_file" 2>/dev/null \
+    : > "$matches_file"
+    if grep -i -F -n -f "$terms_file" "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null \
+      || grep -F -n -f "$exact_terms_file" "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null \
       || grep -i -E -n '(^|[^[:alnum:]_])rs\.' "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null; then
-      fail "Blocked payment term found in public file: $rel"
+      fail "Blocked private/payment term found in public file: $rel"
       sed "s|^|       $rel:|" "$matches_file" >&2
       priv_ok=0
     fi
   done
 
+  for rel in index.html examples/FINDINGS.md; do
+    if materialize_path "$rel" 0; then
+      for phrase in 'Five-hour used' 'Weekly used' 'Quota left' 'Cache saved' 'vs 0%' 'Compactions' 'Before cache'; do
+        if grep -iqF "$phrase" "$MATERIALIZED_PATH"; then
+          fail "Banned public phrase '$phrase' found in $rel"
+          priv_ok=0
+        fi
+      done
+    fi
+  done
+
   if [ "$priv_ok" -eq 1 ]; then
-    pass "Public files free of all 16 blocked payment terms"
+    pass "Public files free of blocked payment, secret, and PII terms"
   fi
 }
 
@@ -329,15 +365,22 @@ check_csv_files() {
 check_html_dashboard() {
   if ! materialize_path "index.html" 0 || [ ! -s "$MATERIALIZED_PATH" ]; then
     fail "HTML file missing or empty: index.html"
-  elif grep -iq '<script' "$MATERIALIZED_PATH"; then
-    fail "index.html must be zero-JS (found <script)"
-  else
-    pass "Zero-JS HTML dashboard smoke check passed"
+    return 0
+  fi
+  html_ok=1
+  for bad in '<script' '<table' '<details' 'Quota left' 'Cache saved' 'vs 0%' 'Compactions' 'Before cache'; do
+    if grep -iqF "$bad" "$MATERIALIZED_PATH"; then
+      fail "index.html contains banned token: $bad"
+      html_ok=0
+    fi
+  done
+  if [ "$html_ok" -eq 1 ]; then
+    pass "Zero-JS, table-free, quota-free HTML dashboard check passed"
   fi
 }
 
 # ---------------------------------------------------------------------------
-# 6. Optional Blood compiler checks (lint, check, test --engine vm)
+# 6. Optional Blood compiler checks (lint, dead-code, check, test --engine vm)
 # ---------------------------------------------------------------------------
 check_blood() {
   blood_bin=""
@@ -365,6 +408,16 @@ check_blood() {
     blood_ok=0
   fi
 
+  dead_out=""
+  if ! dead_out="$(cd "$ROOT/blood" && "$blood_bin" lint --dead --entry agy_usage.main 2>&1)"; then
+    fail "Blood dead-code lint failed ($blood_bin lint --dead)"
+    blood_ok=0
+  elif ! printf '%s\n' "$dead_out" | grep -q 'total: 0 dead'; then
+    fail "Blood dead-code lint found dead definitions"
+    printf '%s\n' "$dead_out" >&2
+    blood_ok=0
+  fi
+
   if ! (cd "$ROOT/blood" && "$blood_bin" check); then
     fail "Blood check failed ($blood_bin check)"
     blood_ok=0
@@ -376,7 +429,7 @@ check_blood() {
   fi
 
   if [ "$blood_ok" -eq 1 ]; then
-    pass "Blood lint, check, and VM tests passed"
+    pass "Blood lint, dead-code, check, and VM tests passed"
   fi
 }
 

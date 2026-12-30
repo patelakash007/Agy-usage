@@ -1,6 +1,6 @@
 # Agy-usage
 
-A fast, privacy-first **Antigravity CLI (`agy`)** usage tracker and zero-JavaScript mobile dashboard built in **Native Blood** (`v1.0.0`) for **Android Termux**, published directly to **GitHub Pages**.
+A fast, privacy-first **Antigravity CLI (`agy`)** usage tracker and zero-JavaScript mobile dashboard built in **Native Blood** for **Android Termux**, published directly to **GitHub Pages**.
 
 Live dashboard: **https://patelakash007.github.io/Agy-usage/**
 
@@ -22,7 +22,7 @@ No flags, subcommands, or background daemons to manage.
 
 ## What `agy-publish` Does
 
-Each run invokes the native Blood binary (`blood/agy_usage`) end-to-end:
+Each run rebuilds `blood/agy_usage` automatically when Blood sources change, then invokes it end-to-end:
 
 1. **Scans local chats (read-only metadata only).** Reads `~/.gemini/antigravity-cli/conversations/*.db` via SQLite + pure-Blood protobuf decoding to collect numeric metadata: model + reasoning effort, fresh input, cache read, visible output, hidden thinking, first-word latency, typing speed, total reply time, task run IDs, and fixed tool categories (including `MCP tools`). Never reads prompts, replies, or tool arguments.
 2. **Merges daily totals.** Updates `daily_history.csv` while keeping any older higher counts intact so pruning old chats never erases history.
@@ -30,7 +30,7 @@ Each run invokes the native Blood binary (`blood/agy_usage`) end-to-end:
 4. **Measures plan limits.** Rebuilds `cap_history.csv` from compatible pairs in `history.csv` to estimate 5-hour and weekly API-equivalent limits for both pools—automatically skipping resets, price-schedule changes, partial scans, unpriced-model changes, and off-device/Cloud Remote Agent drops.
 5. **Refreshes `FINDINGS.md`.** Updates the quick-status header (compact tokens like `1.22B` and live median limits) while keeping everything below `<!-- end quick status -->` untouched.
 6. **Renders `index.html`.** Generates a zero-JS, mobile-first HTML/CSS/SVG dashboard with exact fixed-point integer math and a light/dark mode toggle.
-7. **Sanitizes & publishes.** Passes public files through strict column allowlists and a 16-term payment blocker (fail-closed), commits only the 5 public outputs (`index.html` + `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`) on `main`, and pushes to GitHub Pages.
+7. **Sanitizes & publishes.** Passes public files through strict column allowlists and a payment/secret/PII blocker (fail-closed), commits only the 5 public outputs (`index.html` + `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`) on `main`, and pushes to GitHub Pages.
 
 ---
 
@@ -68,23 +68,23 @@ The **Practically unlimited** estimate checks whether a pool's weekly cap can co
 
 - **Never read:** Prompts, replies, tool arguments, and file contents are never extracted from `.db` files.
 - **Never published:** Local CSVs (`history.csv`, `daily_history.csv`, `cap_history.csv`, `plans.csv`), local `FINDINGS.md`, `archive/`, and `blood/agy_usage` are gitignored and blocked by `scripts/check.sh`.
-- **Fail-closed sanitizers:** Public exports in `examples/` enforce strict column allowlists (`42` / `15` / `8` columns), strip `Quota left:` and personal notes below `<!-- end quick status -->`, and abort publishing if any of the 16 blocked payment terms appear.
+- **Fail-closed sanitizers:** Public exports in `examples/` enforce strict column allowlists (`42` / `15` / `8` columns), strip current quota lines and personal notes below `<!-- end quick status -->`, and abort publishing if any blocked payment, secret, or PII term appears.
 
 ---
 
 ## Repository Layout
 
-Native Blood (`v1.0.0`): **10 batches**, **51 source files**, compiled into one `android-arm64` binary.
+Native Blood: **10 batches**, **51 source files**, compiled into one `android-arm64` binary.
 
 ```text
 agy-publish                  Single publish command (stages & pushes only public files)
 AGENTS.md                    Repo engineering rules & verification gate
 DESIGN.md                    Five-tab dashboard design guide
 blood/
-  package.blood              Blood manifest (v1.0.0, 10 batches)
+  package.blood              Blood manifest (10 batches)
   core/        (3 files)     Exact integer math, adaptive formatters & IST time helpers
   csv/         (2 files)     Single RFC-4180 CSV parser & typed table loaders
-  privacy/     (4 files)     Column allowlists, 16-term blocker & fail-closed sanitizers
+  privacy/     (4 files)     Column allowlists, term blocker & fail-closed sanitizers
   scan/        (5 files)     Read-only SQLite + protobuf metadata scanner & model catalog
   live/        (3 files)     `agy usage --json` probe, JSON extractor & quota snapshots
   analyze/     (4 files)     CSV summaries, rolling bridges & chart windows
@@ -110,6 +110,7 @@ export BLOOD_CC="$(command -v clang)"
 
 cd blood
 blood lint                                            # ok: 0 lint findings
+blood lint --dead --entry agy_usage.main              # 0 dead
 blood check                                           # ok: check
 blood test --engine vm                                # all unit tests
 blood build --release --target android-arm64 -o agy_usage
