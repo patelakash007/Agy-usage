@@ -59,7 +59,7 @@ The **Practically unlimited** estimate checks whether a pool's weekly cap can co
 - **Exact integer math only:** Scaled integers throughout (USD `×10,000`, micro-USD `×1,000,000`, quota `×10⁸`, cap ratio `×100,000`, percentages `×10`) with half-up rounding—zero floats.
 - **Readable adaptive precision:** Billions to 2 decimals (`1.22B`), `M`/`K` to 1 decimal (`135.3M`, `48.4K`), hours `≥24h` as `4d 17h`, minutes `1–9m` as `1m 52s`, non-zero costs `<$0.05` to 3 decimals (`$0.007`), totals `≥$100` as whole dollars (`$446`), speeds `≥100 tok/s` and deltas `≥100%` as whole numbers, counts `≥10,000` compacted (`13.3K`), and low-sample items labeled **`Est.`**.
 - **Cache vs. lifetime average:** Today, 7d, and per-model cache performance is always compared against your own lifetime average cache hit rate, computed per call at each model's exact token rate.
-- **Models always include effort:** Tracked across **30 verified enum IDs (29 variants)** in `blood/scan/models.blood` across Gemini (`~$30/5h`, `~$120/wk`, 4:1) and Claude & GPT (`~$2.21/5h`, `~$4.42/wk`, 2:1). Unrecognized future model IDs surface cleanly as `Unknown Model #<id>` and stay excluded from dollar totals until priced.
+- **Models always include effort:** Tracked across **31 verified enum IDs (29 variants)** in `blood/scan/models.blood` across Gemini (`~$30/5h`, `~$120/wk`, 4:1) and Claude & GPT (`~$2.21/5h`, `~$4.42/wk`, 2:1). Unrecognized future model IDs surface cleanly as `Unknown Model #<id>` and stay excluded from dollar totals until priced.
 - **Multi-device & Cloud aware:** Because Google shares quota across phones, laptops, and Cloud Remote Agents while `.db` files stay local, off-device meter drops are automatically skipped from `cap_history.csv`.
 
 ---

@@ -175,12 +175,13 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             force_append: totals_grew,
         })
         if app.appended {
-            let w_opt: Option<()> = try std.sys.write_text("${root}/history.csv", app.text)
+            let h_bytes = std.bytes.of_str(app.text)
+            let w_opt: Option<()> = try std.sys.Fs.write_atomic("${root}/history.csv", h_bytes.view_of())
             if w_opt is .None {
                 fail_with("Failed to write updated history.csv at ${root}/history.csv.\n")?
                 return
             }
-            hdata_final = std.bytes.of_str(app.text)
+            hdata_final = h_bytes
             appended = true
         }
         active_quota = live_snap
@@ -193,9 +194,10 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let cdata_final = cdata.clone()
     let cap_res = build_cap_history_csv(hrows.view_of())
     if cap_res.count > 0 {
-        let wc_loc: Option<()> = try std.sys.write_text("${root}/cap_history.csv", cap_res.text)
+        let cap_bytes = std.bytes.of_str(cap_res.text)
+        let wc_loc: Option<()> = try std.sys.Fs.write_atomic("${root}/cap_history.csv", cap_bytes.view_of())
         if wc_loc is .Some(_) {
-            cdata_final = std.bytes.of_str(cap_res.text)
+            cdata_final = cap_bytes
         }
     }
     let crows = parse_cap_table(cdata_final.view_of())
@@ -234,7 +236,8 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         fail_with(f_res.error)?
         return
     }
-    let wf_opt: Option<()> = try std.sys.write_text("${root}/FINDINGS.md", f_res.content)
+    let f_bytes = std.bytes.of_str(f_res.content)
+    let wf_opt: Option<()> = try std.sys.Fs.write_atomic("${root}/FINDINGS.md", f_bytes.view_of())
     if wf_opt is .None {
         fail_with("Failed to write ${root}/FINDINGS.md.\n")?
         return

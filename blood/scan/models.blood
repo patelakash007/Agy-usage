@@ -32,7 +32,7 @@ pub fn agy_model_by_enum(eid: u64) -> AgyModelInfo {
         AgyModelInfo { label: "Gemini Helium (Medium)", base_model: "Gemini Helium", effort: "Medium", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
     } else if eid == 1558 {
         AgyModelInfo { label: "Gemini Helium (Low)", base_model: "Gemini Helium", effort: "Low", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
-    } else if eid == 1559 {
+    } else if eid == 1559 || eid == 1562 {
         AgyModelInfo { label: "Gemini Helium (XHigh)", base_model: "Gemini Helium", effort: "XHigh", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
     } else if eid == 1525 || eid == 1530 {
         AgyModelInfo { label: "Gemini 4 Hydrogen (High)", base_model: "Gemini 4 Hydrogen", effort: "High", pool: "gemini", rate_fresh_x10000: 15000, rate_cache_x10000: 750, rate_out_x10000: 75000, known_price: true }
@@ -104,6 +104,14 @@ test "agy model enum pricing computes exact micro-USD without floats" {
     assert helium.base_model == "Gemini Helium"
     assert helium.effort == "Medium"
     assert token_micro_usd(1000000, helium.rate_cache_x10000) == 75000
+
+    let helium_xhigh_alt = agy_model_by_enum(1562)
+    assert helium_xhigh_alt.label == "Gemini Helium (XHigh)"
+    assert helium_xhigh_alt.base_model == "Gemini Helium"
+    assert helium_xhigh_alt.effort == "XHigh"
+    assert helium_xhigh_alt.pool == "gemini"
+    assert helium_xhigh_alt.known_price
+    assert token_micro_usd(1000000, helium_xhigh_alt.rate_fresh_x10000) == 1500000
 
     let carbon_low = agy_model_by_enum(1438)
     assert carbon_low.label == "Gemini 4 Carbon (Low)"
