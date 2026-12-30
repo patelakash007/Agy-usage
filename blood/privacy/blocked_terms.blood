@@ -87,6 +87,18 @@ pub fn is_blocked_public_line(ln: str) -> bool {
     is_blocked_public_span(ln, 0, ln.len())
 }
 
+fn contains_ci(ln: str, needle: str) -> bool {
+    let n = ln.len()
+    let i: u64 = 0
+    while i + needle.len() <= n {
+        if match_ci_at(ln, i, n, needle) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
 // ---------------------------------------------------------------------------
 // Unit tests (pure byte/string inputs for `blood test --engine vm`)
 // ---------------------------------------------------------------------------

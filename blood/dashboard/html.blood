@@ -93,6 +93,14 @@ fn speed(value: u64) -> str {
     fmt_tps_x10(value).replace(" tok/s", "")
 }
 
+fn money_html(v_x10000: u64) -> str {
+    html_escape(fmt_money_ui(v_x10000))
+}
+
+fn hours_html(hours: u64) -> str {
+    html_escape(fmt_hours_human(hours))
+}
+
 fn period_days(ins: AgyInsightsBundle) -> u64 {
     if ins.anchor_weeks.len() == 0 { return ins.lifetime.days }
     days_between(ins.anchor_weeks[0].start_day, ins.coverage_day) + 1

@@ -75,7 +75,7 @@ pub fn agy_model_by_enum(eid: u64) -> AgyModelInfo {
     } else if eid == 342 {
         AgyModelInfo { label: "GPT-OSS 120B (Medium)", base_model: "GPT-OSS 120B", effort: "Medium", pool: "3p", rate_fresh_x10000: 1500, rate_cache_x10000: 150, rate_out_x10000: 6000, known_price: true }
     } else {
-        AgyModelInfo { label: "Unknown Model #${eid}", base_model: "Unknown", effort: "Default", pool: "gemini", rate_fresh_x10000: 0, rate_cache_x10000: 0, rate_out_x10000: 0, known_price: false }
+        AgyModelInfo { label: "Unknown Model #${eid}", base_model: "Unknown", effort: "Default", pool: "unknown", rate_fresh_x10000: 0, rate_cache_x10000: 0, rate_out_x10000: 0, known_price: false }
     }
 }
 
@@ -125,5 +125,6 @@ test "agy model enum pricing computes exact micro-USD without floats" {
 
     let opus = agy_model_by_enum(1401)
     assert opus.pool == "3p"
-    assert !agy_model_by_enum(99999).known_price
+    let unk = agy_model_by_enum(99999)
+    assert !unk.known_price && unk.pool == "unknown"
 }

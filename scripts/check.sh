@@ -4,22 +4,27 @@ set -eu
 # Unified repository check script for Agy-usage.
 # Works on Android Termux and Ubuntu runners using POSIX sh and standard utilities.
 # Usage:
-#   ./scripts/check.sh           # Full repository checks
-#   ./scripts/check.sh --staged  # Pre-commit checks against the git index
+#   ./scripts/check.sh                    # Full repository checks
+#   ./scripts/check.sh --staged           # Pre-commit checks against the git index
+#   ./scripts/check.sh --require-blood    # Fail if the Blood compiler is missing
 
 MODE="full"
+REQUIRE_BLOOD=0
 for arg in "$@"; do
   case "$arg" in
     --staged)
       MODE="staged"
       ;;
+    --require-blood)
+      REQUIRE_BLOOD=1
+      ;;
     -h|--help)
-      printf 'Usage: %s [--staged]\n' "$0"
+      printf 'Usage: %s [--staged] [--require-blood]\n' "$0"
       exit 0
       ;;
     *)
       printf 'Unknown option: %s\n' "$arg" >&2
-      printf 'Usage: %s [--staged]\n' "$0" >&2
+      printf 'Usage: %s [--staged] [--require-blood]\n' "$0" >&2
       exit 2
       ;;
   esac
@@ -130,6 +135,7 @@ is_forbidden_path() {
     blood/agy_usage|blood/agy_usage.*|*.o|.blood|.blood/*|*/.blood|*/.blood/*|\
     plans.csv|history.csv|daily_history.csv|cap_history.csv|\
     report.html|FINDINGS.md|archive|archive/*|\
+    .publish-staging.*|\
     codex-thread-*|*/codex-thread-*|\
     .codex-attachments|.codex-attachments/*|*/.codex-attachments|*/.codex-attachments/*)
       return 0
@@ -228,11 +234,12 @@ EOF
 
     matches_file="$TMP_DIR/privacy_matches.txt"
     : > "$matches_file"
-    if grep -i -F -n -f "$terms_file" "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null \
-      || grep -F -n -f "$exact_terms_file" "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null \
-      || grep -i -E -n '(^|[^[:alnum:]_])rs\.' "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null; then
+    grep -i -F -n -f "$terms_file" "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null || true
+    grep -F -n -f "$exact_terms_file" "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null || true
+    grep -i -E -n '(^|[^[:alnum:]_])rs\.' "$MATERIALIZED_PATH" >> "$matches_file" 2>/dev/null || true
+    if [ -s "$matches_file" ]; then
       fail "Blocked private/payment term found in public file: $rel"
-      sed "s|^|       $rel:|" "$matches_file" >&2
+      cut -c1-200 "$matches_file" | sed "s|^|       $rel:|" >&2
       priv_ok=0
     fi
   done
@@ -374,8 +381,44 @@ check_html_dashboard() {
       html_ok=0
     fi
   done
+  if ! awk '
+    { content = content $0 "\n" }
+    END {
+      s0 = index(content, "<style>")
+      s1 = index(content, "</style>")
+      if (s0 == 0 || s1 <= s0) {
+        print "index.html: missing <style>...</style> block" > "/dev/stderr"
+        exit 1
+      }
+      style = substr(content, s0 + 7, s1 - s0 - 7)
+      rem = style
+      while (match(rem, /--[A-Za-z0-9_-]+[ \t]*:/)) {
+        tok = substr(rem, RSTART, RLENGTH)
+        sub(/[ \t]*:$/, "", tok)
+        defined[tok] = 1
+        rem = substr(rem, RSTART + RLENGTH)
+      }
+      rem = content
+      bad = 0
+      while (match(rem, /var\(--[A-Za-z0-9_-]+/)) {
+        tok = substr(rem, RSTART + 4, RLENGTH - 4)
+        if (tok != "--lag" && !(tok in defined) && !(tok in seen_missing)) {
+          seen_missing[tok] = 1
+          printf "index.html: undefined CSS variable %s\n", tok > "/dev/stderr"
+          bad = 1
+        }
+        rem = substr(rem, RSTART + RLENGTH)
+      }
+      if (bad) {
+        exit 1
+      }
+    }
+  ' "$MATERIALIZED_PATH"; then
+    fail "index.html references undefined CSS custom property"
+    html_ok=0
+  fi
   if [ "$html_ok" -eq 1 ]; then
-    pass "Zero-JS, table-free, quota-free HTML dashboard check passed"
+    pass "Zero-JS, table-free, quota-free, CSS-verified HTML dashboard check passed"
   fi
 }
 
@@ -383,12 +426,20 @@ check_html_dashboard() {
 # 6. Optional Blood compiler checks (lint, dead-code, check, test --engine vm)
 # ---------------------------------------------------------------------------
 check_blood() {
+  if [ "$MODE" = "staged" ]; then
+    staged_blood="$(git diff --cached --name-only -- blood/)"
+    if [ -z "$staged_blood" ]; then
+      pass "No staged blood/ changes; skipping Blood checks in --staged mode"
+      return 0
+    fi
+  fi
+
   blood_bin=""
   if [ -n "${BLOOD_BIN:-}" ]; then
     if command -v "$BLOOD_BIN" >/dev/null 2>&1 || [ -x "$BLOOD_BIN" ]; then
       blood_bin="$BLOOD_BIN"
     else
-      info "BLOOD_BIN='$BLOOD_BIN' not found or not executable; skipping Blood checks"
+      fail "BLOOD_BIN='$BLOOD_BIN' not found or not executable"
       return 0
     fi
   elif command -v blood-android-arm64 >/dev/null 2>&1; then
@@ -396,20 +447,37 @@ check_blood() {
   elif command -v blood >/dev/null 2>&1; then
     blood_bin="blood"
   else
-    info "Blood compiler (blood-android-arm64 / blood) not found on PATH; skipping Blood lint/check/test"
+    if [ "$REQUIRE_BLOOD" -eq 1 ]; then
+      fail "Blood compiler (blood-android-arm64 / blood) not found on PATH (--require-blood)"
+    else
+      info "Blood compiler (blood-android-arm64 / blood) not found on PATH; skipping Blood lint/check/test"
+    fi
     return 0
   fi
 
-  blood_ok=1
-  info "Running Blood checks with $blood_bin in blood/"
+  blood_work="$ROOT/blood"
+  if [ "$MODE" = "staged" ]; then
+    blood_work="$TMP_DIR/staged/blood"
+    mkdir -p "$blood_work"
+    git ls-files --cached -- blood/ > "$TMP_DIR/staged_blood_files.txt"
+    while IFS= read -r bp; do
+      [ -n "$bp" ] || continue
+      bp_dest="$TMP_DIR/staged/$bp"
+      mkdir -p "$(dirname -- "$bp_dest")"
+      git show ":$bp" > "$bp_dest"
+    done < "$TMP_DIR/staged_blood_files.txt"
+  fi
 
-  if ! (cd "$ROOT/blood" && "$blood_bin" lint); then
+  blood_ok=1
+  info "Running Blood checks with $blood_bin in $blood_work"
+
+  if ! (cd "$blood_work" && "$blood_bin" lint); then
     fail "Blood lint failed ($blood_bin lint)"
     blood_ok=0
   fi
 
   dead_out=""
-  if ! dead_out="$(cd "$ROOT/blood" && "$blood_bin" lint --dead --entry agy_usage.main 2>&1)"; then
+  if ! dead_out="$(cd "$blood_work" && "$blood_bin" lint --dead --entry agy_usage.main 2>&1)"; then
     fail "Blood dead-code lint failed ($blood_bin lint --dead)"
     blood_ok=0
   elif ! printf '%s\n' "$dead_out" | grep -q 'total: 0 dead'; then
@@ -418,12 +486,12 @@ check_blood() {
     blood_ok=0
   fi
 
-  if ! (cd "$ROOT/blood" && "$blood_bin" check); then
+  if ! (cd "$blood_work" && "$blood_bin" check); then
     fail "Blood check failed ($blood_bin check)"
     blood_ok=0
   fi
 
-  if ! (cd "$ROOT/blood" && "$blood_bin" test --engine vm); then
+  if ! (cd "$blood_work" && "$blood_bin" test --engine vm); then
     fail "Blood VM tests failed ($blood_bin test --engine vm)"
     blood_ok=0
   fi

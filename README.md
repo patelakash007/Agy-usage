@@ -68,13 +68,13 @@ The **Practically unlimited** estimate checks whether a pool's weekly cap can co
 
 - **Never read:** Prompts, replies, tool arguments, and file contents are never extracted from `.db` files.
 - **Never published:** Local CSVs (`history.csv`, `daily_history.csv`, `cap_history.csv`, `plans.csv`), local `FINDINGS.md`, `archive/`, and `blood/agy_usage` are gitignored and blocked by `scripts/check.sh`.
-- **Fail-closed sanitizers:** Public exports in `examples/` enforce strict column allowlists (`42` / `15` / `8` columns), strip current quota lines and personal notes below `<!-- end quick status -->`, and abort publishing if any blocked payment, secret, or PII term appears.
+- **Fail-closed sanitizers:** Public CSV exports in `examples/` enforce strict column allowlists (`42` / `15` / `8` columns), drop rows containing blocked payment, secret, or PII terms, and abort publishing if no valid rows remain, any row/quote is malformed, or canonical columns are missing. `examples/FINDINGS.md` strips current quota lines, blocked lines, and personal notes below `<!-- end quick status -->`, aborting if the marker is missing or no publishable lines remain. `index.html` is validated fail-closed for blocked terms and banned HTML/UI tokens before staging. *(Note: `index.html` and `examples/FINDINGS.md` never show current remaining-quota balances, while `examples/history.csv` intentionally retains historical quota fractions for reproducible `cap_history.csv` checks and recovery.)*
 
 ---
 
 ## Repository Layout
 
-Native Blood: **10 batches**, **51 source files**, compiled into one `android-arm64` binary.
+Native Blood: **10 batches**, **52 source files**, compiled into one `android-arm64` binary.
 
 ```text
 agy-publish                  Single publish command (stages & pushes only public files)
@@ -84,7 +84,7 @@ blood/
   package.blood              Blood manifest (10 batches)
   core/        (3 files)     Exact integer math, adaptive formatters & IST time helpers
   csv/         (2 files)     Single RFC-4180 CSV parser & typed table loaders
-  privacy/     (4 files)     Column allowlists, term blocker & fail-closed sanitizers
+  privacy/     (5 files)     Column allowlists, term blocker & fail-closed CSV/FINDINGS/HTML guards
   scan/        (5 files)     Read-only SQLite + protobuf metadata scanner & model catalog
   live/        (3 files)     `agy usage --json` probe, JSON extractor & quota snapshots
   analyze/     (4 files)     CSV summaries, rolling bridges & chart windows

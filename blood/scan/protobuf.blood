@@ -70,7 +70,7 @@ fn pb_skip_field(buf: [u8], wt: u64, pos: u64, end: u64) -> u64 {
         if pos + 8 <= end { pos + 8 } else { end }
     } else if wt == 2 {
         let ln = pb_read_varint(buf, pos, end)
-        if ln.ok && ln.next + ln.val <= end { ln.next + ln.val } else { end }
+        if ln.ok && ln.val <= end - ln.next { ln.next + ln.val } else { end }
     } else if wt == 5 {
         if pos + 4 <= end { pos + 4 } else { end }
     } else {

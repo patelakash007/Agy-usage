@@ -47,6 +47,7 @@ pub struct HistoryRow {
     pub has_last_5h_usd: bool
     pub rate_id: str
     pub quality: str
+    pub lifetime_unpriced_raw: str
     pub gemini_unpriced_raw: str
     pub third_party_unpriced_raw: str
 }
@@ -169,6 +170,7 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
         let r_5h_has_usd = false
         let r_rate_id = ""
         let r_quality = ""
+        let r_tot_unp = ""
         let r_gem_unp = ""
         let r_tp_unp = ""
         let row_done = false
@@ -215,6 +217,7 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
                     r_5h_has_usd = true
                 } else if col == 30 { r_rate_id = csv_field_str(data, f.start, f.end) }
                 else if col == 31 { r_quality = csv_field_str(data, f.start, f.end) }
+                else if col == 39 { r_tot_unp = csv_field_str(data, f.start, f.end) }
                 else if col == 40 { r_gem_unp = csv_field_str(data, f.start, f.end) }
                 else if col == 41 { r_tp_unp = csv_field_str(data, f.start, f.end) }
             }
@@ -258,6 +261,7 @@ pub fn parse_history_table(data: [u8]) -> Vec<HistoryRow> {
             has_last_5h_usd: r_5h_has_usd,
             rate_id: r_rate_id,
             quality: r_quality,
+            lifetime_unpriced_raw: r_tot_unp,
             gemini_unpriced_raw: r_gem_unp,
             third_party_unpriced_raw: r_tp_unp,
         })

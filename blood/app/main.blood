@@ -109,7 +109,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
             let info = agy_model_by_enum(c.model_eid)
             if info.pool == "3p" {
                 scan_tp_unpriced = scan_tp_unpriced + 1
-            } else {
+            } else if info.pool == "gemini" {
                 scan_gem_unpriced = scan_gem_unpriced + 1
             }
         }
@@ -255,12 +255,17 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
 
     let sh = sanitize_public_csv_strict("history", h_out_str)
     if !sh.ok { fail_with("Privacy check failed on history.csv (${sh.error_code}): ${sh.error_message}\n")?; return }
+    if !sh.content.starts_with("${canonical_csv_header("history")}\n") { fail_with("Privacy check failed on history.csv (incomplete_schema): missing canonical columns.\n")?; return }
     let sd = sanitize_public_csv_strict("daily", d_out_str)
     if !sd.ok { fail_with("Privacy check failed on daily_history.csv (${sd.error_code}): ${sd.error_message}\n")?; return }
+    if !sd.content.starts_with("${canonical_csv_header("daily")}\n") { fail_with("Privacy check failed on daily_history.csv (incomplete_schema): missing canonical columns.\n")?; return }
     let sc = sanitize_public_csv_strict("caps", c_out_str)
     if !sc.ok { fail_with("Privacy check failed on cap_history.csv (${sc.error_code}): ${sc.error_message}\n")?; return }
+    if !sc.content.starts_with("${canonical_csv_header("caps")}\n") { fail_with("Privacy check failed on cap_history.csv (incomplete_schema): missing canonical columns.\n")?; return }
     let sf = sanitize_public_findings_strict(f_res.content)
     if !sf.ok { fail_with("Privacy check failed on FINDINGS.md (${sf.error_code}): ${sf.error_message}\n")?; return }
+    let sp = validate_public_html_strict(page)
+    if !sp.ok { fail_with("Privacy check failed on index.html (${sp.error_code}): ${sp.error_message}\n")?; return }
 
     let w_idx: Option<()> = try std.sys.write_text("${stage}/index.html", page)
     if w_idx is .None { fail_with("Failed to write ${stage}/index.html.\n")?; return }

@@ -49,12 +49,12 @@ fn compare_value(m: ModelStat, key: str, ins: AgyInsightsBundle, demand: u64) ->
         return ("<div class='badge ${tone}'>${verdict}</div><div class='big space'>${fit}</div><small>tasks / Wk</small>", 0)
     }
     if key == "sample" { return ("${fmt_count_ui(m.calls)}<small>${fmt_count_ui(m.tasks)} tasks</small>", 0) }
-    if key == "task" { return (shown(fmt_money_ui(m.mean_cost_task_x10000), priced && m.tasks > 0), m.mean_cost_task_x10000) }
+    if key == "task" { return (shown(money_html(m.mean_cost_task_x10000), priced && m.tasks > 0), m.mean_cost_task_x10000) }
     if key == "call" {
         let avg = rounded_mean(m.cost_x10000, m.calls)
-        return (shown(fmt_money_ui(avg), priced), avg)
+        return (shown(money_html(avg), priced), avg)
     }
-    if key == "million" { return (shown(fmt_money_ui(m.cost_per_1m_x10000), priced), m.cost_per_1m_x10000) }
+    if key == "million" { return (shown(money_html(m.cost_per_1m_x10000), priced), m.cost_per_1m_x10000) }
     if key == "speed" { return (speed(m.tok_per_sec_x10), m.tok_per_sec_x10) }
     if key == "wait" { return (fmt_ms_human(m.ttft_p50_ms), m.ttft_p50_ms) }
     if key == "time" { return (fmt_ms_long(m.task_dur_p50_ms), m.task_dur_p50_ms) }

@@ -3,8 +3,8 @@ namespace agy_usage
 fn metered(label: str, spent: u64, cap: u64, color: str, valid: bool) -> str {
     let pct = pct_x10_ratio(spent, cap)
     let share = shown(fmt_pct_x10(pct), cap > 0 && valid)
-    let amount = shown(fmt_money_ui(spent), valid)
-    let limit = shown(fmt_money_ui(cap), cap > 0)
+    let amount = shown(money_html(spent), valid)
+    let limit = shown(money_html(cap), cap > 0)
     let fill = if valid { track(pct, color) } else { track(0, color) }
     "<div class='space'><div class='row'><h3>${label}</h3><b class='big'>${share}</b></div>${fill}<div class='barlabel' style='margin-top:5px'><span>${amount} used</span><span>${limit} cap</span></div></div>"
 }
@@ -18,8 +18,8 @@ fn cycle_tile(w: MeterWeekPair, cap: PoolCapacity, label: str, shade: str, valid
     let cost = w.current.cost_x10000
     let body = metered(label, cost, cap.cap_wk_p50_x10000, shade, ok)
     if ok {
-        let prev = shown(fmt_money_ui(w.prior_matched.cost_x10000), w.completed.len() > 0)
-        body.push("<div class='row space'><span class='chip'>${fmt_hours_human(w.matched_hours)} in</span><small>Prior · same time <b>${prev}</b></small></div>")
+        let prev = shown(money_html(w.prior_matched.cost_x10000), w.completed.len() > 0)
+        body.push("<div class='row space'><span class='chip'>${hours_html(w.matched_hours)} in</span><small>Prior · same time <b>${prev}</b></small></div>")
     }
     body
 }
@@ -39,7 +39,7 @@ fn short_stamp(s: str) -> str {
 fn history_strip(w: MeterWeekPair, name: str, cap: u64, shade: str) -> str {
     let n = w.completed.len()
     if n == 0 { return "" }
-    let cap_lbl = shown(fmt_money_ui(cap), cap > 0)
+    let cap_lbl = shown(money_html(cap), cap > 0)
     let html = "<div class='row space'><h3>${name}</h3><small>${cap_lbl} cap</small></div>"
     let start = if n > 4 { n - 4 } else { 0 }
     let i = n
@@ -49,7 +49,7 @@ fn history_strip(w: MeterWeekPair, name: str, cap: u64, shade: str) -> str {
         let pct = pct_x10_ratio(c.cost_x10000, cap)
         let pct_s = shown(fmt_pct_x10(pct), cap > 0)
         let span = "${short_stamp(c.start_label)} – ${short_stamp(c.end_label)}"
-        html.push(bar(span, "${fmt_money_ui(c.cost_x10000)} · ${pct_s}", pct, shade))
+        html.push(bar(span, "${money_html(c.cost_x10000)} · ${pct_s}", pct, shade))
     }
     html
 }
@@ -70,13 +70,13 @@ fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
     let p_label = if p.anchored { "Claude &amp; GPT" } else { "Claude &amp; GPT · rolling" }
     let burst = metered(g_label, g.live_5h_x10000, g.cap_5h_p50_x10000, "violet", valid)
     burst.push(metered(p_label, p.live_5h_x10000, p.cap_5h_p50_x10000, "teal", valid))
-    burst.push("<div class='two space'>${stat(fmt_money_ui(history.usd_5h_p50_x10000), "Typical · last 5h")}${stat(fmt_money_ui(history.usd_5h_peak_x10000), "Peak · last 5h")}</div>")
+    burst.push("<div class='two space'>${stat(money_html(history.usd_5h_p50_x10000), "Typical · last 5h")}${stat(money_html(history.usd_5h_peak_x10000), "Peak · last 5h")}</div>")
     html.push(card(Card { title: "Speed breaker", icon: "bolt", badge: "5h" }, burst))
 
     let month = metered("Gemini", g.month_mtd_x10000, g.month_cap_x10000, "violet", true)
     month.push(metered("Claude &amp; GPT", p.month_mtd_x10000, p.month_cap_x10000, "teal", true))
     let pace = rounded_mean(ins.month_mtd.cost_x10000 * days_in_month(ins.coverage_day), ins.month_mtd.days)
-    month.push("<div class='row space'><span class='chip'>Mo · pace</span><b>${fmt_money_ui(pace)} Est.</b></div>")
+    month.push("<div class='row space'><span class='chip'>Mo · pace</span><b>${money_html(pace)} Est.</b></div>")
     html.push(card(Card { title: "Month to date", icon: "time", badge: "Mo · Est." }, month))
 
     let wk = g.cap_wk_p50_x10000 + p.cap_wk_p50_x10000
@@ -118,8 +118,8 @@ fn usage(ins: AgyInsightsBundle, history: HistorySummary) -> str {
         let c = ins.discoveries.limits[i]
         let label = if c.pool == "3p" { "Claude &amp; GPT" } else { "Gemini" }
         if c.checks == 10 {
-            watch.push(pair("${label} · Wk", fmt_money_ui(c.prior_week), fmt_money_ui(c.recent_week), c.prior_week, c.recent_week))
-            watch.push(pair("${label} · 5h", fmt_money_ui(c.prior_short), fmt_money_ui(c.recent_short), c.prior_short, c.recent_short))
+            watch.push(pair("${label} · Wk", money_html(c.prior_week), money_html(c.recent_week), c.prior_week, c.recent_week))
+            watch.push(pair("${label} · 5h", money_html(c.prior_short), money_html(c.recent_short), c.prior_short, c.recent_short))
         } else { watch.push("<div style='grid-column:1/-1'>${stat("Est.", "${label} · ${c.checks}/10 checks")}</div>") }
         i = i + 1
     }

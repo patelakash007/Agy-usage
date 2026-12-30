@@ -1,0 +1,59 @@
+namespace agy_usage
+
+// ---------------------------------------------------------------------------
+// Public index.html privacy & zero-JS validator (strict, fail closed)
+// ---------------------------------------------------------------------------
+
+pub fn validate_public_html_strict(page: str) -> ExportSanitizeResult {
+    if page.len() == 0 {
+        return export_err("empty_input", "Rendered index.html is empty.")
+    }
+    if is_blocked_public_span(page, 0, page.len()) {
+        return export_err("blocked_term", "Rendered index.html contains a blocked payment, secret, or PII term.")
+    }
+    let banned: Vec<str> = [
+        "<script", "<table", "<details",
+        "quota left", "five-hour used", "weekly used",
+        "cache saved", "vs 0%", "compactions", "before cache",
+    ]
+    let i: u64 = 0
+    while i < banned.len() {
+        if contains_ci(page, banned[i]) {
+            return export_err("banned_token", "Rendered index.html contains banned token '${banned[i]}'.")
+        }
+        i = i + 1
+    }
+    export_ok("", 0, 0)
+}
+
+test "validate_public_html_strict fails closed on blocked terms and banned HTML tokens" {
+    assert !validate_public_html_strict("").ok
+    assert validate_public_html_strict("").error_code == "empty_input"
+
+    let ok_res = validate_public_html_strict("<!doctype html><html><body><h1>Agy</h1></body></html>")
+    assert ok_res.ok
+
+    let blocked_pay = validate_public_html_strict("<html><body>Plan cost ₹1999</body></html>")
+    assert !blocked_pay.ok && blocked_pay.error_code == "blocked_term"
+
+    let blocked_tok = validate_public_html_strict("<html><body>ghp_secret123</body></html>")
+    assert !blocked_tok.ok && blocked_tok.error_code == "blocked_term"
+
+    let js_res = validate_public_html_strict("<html><body><SCRIPT>alert(1)</SCRIPT></body></html>")
+    assert !js_res.ok && js_res.error_code == "banned_token"
+
+    let tbl_res = validate_public_html_strict("<html><body><table><tr><td>1</td></tr></table></body></html>")
+    assert !tbl_res.ok && tbl_res.error_code == "banned_token"
+
+    let det_res = validate_public_html_strict("<html><body><details><summary>x</summary></details></body></html>")
+    assert !det_res.ok && det_res.error_code == "banned_token"
+
+    let quota_res = validate_public_html_strict("<html><body>Quota left: 80%</body></html>")
+    assert !quota_res.ok && quota_res.error_code == "banned_token"
+
+    let cache_res = validate_public_html_strict("<html><body>Cache saved $10 vs 0%</body></html>")
+    assert !cache_res.ok && cache_res.error_code == "banned_token"
+
+    let comp_res = validate_public_html_strict("<html><body>Compactions: 3</body></html>")
+    assert !comp_res.ok && comp_res.error_code == "banned_token"
+}

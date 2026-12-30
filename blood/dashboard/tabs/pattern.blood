@@ -60,7 +60,7 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     let clock = "<div class='row'><b>${ins.night_share_pct}% night</b><small>20–04 IST</small></div>"
     clock.push(plot_rhythm_bars(ins.hour_12_calls.view_of()))
     clock.push("<div class='row muted'><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>")
-    clock.push("<div class='two space'>${stat(fmt_money_ui(ins.weekday_avg_usd_x10000), "Weekday / day")}${stat(fmt_money_ui(ins.weekend_avg_usd_x10000), "Weekend / day")}</div>")
+    clock.push("<div class='two space'>${stat(money_html(ins.weekday_avg_usd_x10000), "Weekday / day")}${stat(money_html(ins.weekend_avg_usd_x10000), "Weekend / day")}</div>")
     html.push(card(Card { title: "Daily rhythm", icon: "time", badge: "All · calls" }, clock))
 
     let sizes = [ins.prompt_under_50k, ins.prompt_50k_100k, ins.prompt_100k_200k, ins.prompt_over_200k]
@@ -101,10 +101,11 @@ fn pattern(ins: AgyInsightsBundle) -> str {
     reliability.push("<div class='two space'>")
     reliability.push(stat(fmt_count_ui(s.sessions), "Sessions"))
     reliability.push(stat(fmt_ms_long(s.median_session_sec * 1000), "Typical session"))
-    reliability.push(stat(fmt_money_ui(ins.busiest_day_usd_x10000), "Peak day · ${day_label(ins.busiest_day)}"))
-    reliability.push(stat(fmt_money_ui(t.cost_max_x10000), "Top task · ${day_label(t.cost_max_day)}"))
+    reliability.push(stat(money_html(ins.busiest_day_usd_x10000), "Peak day · ${day_label(ins.busiest_day)}"))
+    reliability.push(stat(money_html(t.cost_max_x10000), "Top task · ${day_label(t.cost_max_day)}"))
     reliability.push(stat(fmt_count_ui(ins.compactions), "Memory cleanups"))
-    let spike_lbl = if ins.anomaly_days.len() > 0 { "Spike days · ${day_label(ins.anomaly_days[0].day)}" } else { "Spike days" }
+    let spike_word = if ins.anomaly_days.len() == 1 { "Spike day" } else { "Spike days" }
+    let spike_lbl = if ins.anomaly_days.len() > 0 { "${spike_word} · ${day_label(ins.anomaly_days[0].day)}" } else { spike_word }
     reliability.push(stat(fmt_count_ui(ins.anomaly_days.len()), spike_lbl))
     reliability.push("</div>")
     html.push(card(Card { title: "Reliability", icon: "spark", badge: "All · success" }, reliability))

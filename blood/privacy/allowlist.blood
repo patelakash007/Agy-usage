@@ -99,6 +99,10 @@ fn allowlist_for_kind(kind: str) -> Vec<str> {
     }
 }
 
+pub fn canonical_csv_header(kind: str) -> str {
+    std.text.join(allowlist_for_kind(kind), ",")
+}
+
 // ---------------------------------------------------------------------------
 // Quote-aware, trailing-newline-safe CSV header & row projection helpers
 // ---------------------------------------------------------------------------

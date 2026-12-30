@@ -136,20 +136,27 @@ fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now
 }
 
 // Reset timestamps belong to a pool. Only use a live 5h anchor while it is
-// current. Expired/offline readings fall back to a labelled rolling window.
+// current, with a 120s grace window so the triggering call (whose request
+// start t1 precedes server reset_time - 5h by seconds) is included.
+// Expired/offline readings fall back to a labelled rolling window.
 fn burst_cutoff(reset: str, now: u64) -> (u64, bool) {
+    let grace_sec: u64 = 120
     if (try std.time.parse_rfc3339(reset)).ok() is .Some(ts) {
         let end = (ts.ns / 1000000000).to_u64()
-        if end > now && end >= 18000 && end - 18000 <= now {
-            return (end - 18000, true)
+        if end > now && end >= 18000 && end - 18000 <= now + grace_sec {
+            let raw_start = end - 18000
+            let start = if raw_start > grace_sec { raw_start - grace_sec } else { 0 }
+            return (start, true)
         }
     }
     (if now > 18000 { now - 18000 } else { 0 }, false)
 }
 
-test "5h meter starts at the account anchor and expires safely" {
+test "5h meter starts at the account anchor with trigger grace and expires safely" {
     let (a, live) = burst_cutoff("1970-01-02T05:00:00Z", 90000)
+    let (t, trig) = burst_cutoff("1970-01-02T05:00:00Z", 86396)
     let (b, stale) = burst_cutoff("1970-01-02T05:00:00Z", 108000)
-    assert live && a == 86400
+    assert live && a == 86280
+    assert trig && t == 86280
     assert !stale && b == 90000
 }

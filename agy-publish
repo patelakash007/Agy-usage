@@ -6,6 +6,7 @@ set -eu
 # sanitizes examples/, commits on main, and pushes to GitHub Pages.
 
 # Follow symlink so ~/.local/bin/agy-publish resolves to the real repo directory
+export TZ=Asia/Kolkata
 src="$0"
 while [ -L "$src" ]; do
   dir="$(CDPATH='' cd -- "$(dirname -- "$src")" && pwd)"
@@ -23,7 +24,14 @@ if [ ! -x "$bin" ] || [ -n "$(find "$root/blood" -name '*.blood' -newer "$bin" -
     echo "Agy-usage needs a build at $bin but the Blood compiler is unavailable." >&2
     exit 1
   fi
-  export BLOOD_CC="${BLOOD_CC:-$(command -v clang)}"
+  if [ -z "${BLOOD_CC:-}" ]; then
+    BLOOD_CC="$(command -v clang || true)"
+  fi
+  if [ -z "$BLOOD_CC" ] || [ ! -x "$BLOOD_CC" ]; then
+    echo "Agy-usage needs clang to build $bin (set BLOOD_CC or install clang)." >&2
+    exit 1
+  fi
+  export BLOOD_CC
   tmp_bin="$root/blood/agy_usage.$$"
   if ! (cd "$root/blood" && blood build --release --target android-arm64 -o "$tmp_bin"); then
     rm -f "$tmp_bin"

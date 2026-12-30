@@ -78,6 +78,27 @@ fn unpriced_changed(before_raw: str, after_raw: str) -> bool {
     bv != av
 }
 
+fn parse_unpriced_opt(raw: str) -> Option<u64> {
+    let t = raw.trim()
+    if t.len() == 0 { return .Some(0) }
+    (try std.num.parse_u64(t)).ok()
+}
+
+fn unknown_unpriced_changed(before: HistoryRow, after: HistoryRow) -> bool {
+    let bt = before.lifetime_unpriced_raw.trim()
+    let at = after.lifetime_unpriced_raw.trim()
+    if bt.len() == 0 && at.len() == 0 { return false }
+    if bt.len() > 0 && at.len() == 0 { return true }
+    let .Some(b_tot) = parse_unpriced_opt(bt) else { return true }
+    let .Some(a_tot) = parse_unpriced_opt(at) else { return true }
+    let .Some(b_gem) = parse_unpriced_opt(before.gemini_unpriced_raw) else { return true }
+    let .Some(a_gem) = parse_unpriced_opt(after.gemini_unpriced_raw) else { return true }
+    let .Some(b_tp) = parse_unpriced_opt(before.third_party_unpriced_raw) else { return true }
+    let .Some(a_tp) = parse_unpriced_opt(after.third_party_unpriced_raw) else { return true }
+    if b_tot < b_gem + b_tp || a_tot < a_gem + a_tp { return true }
+    (b_tot - b_gem - b_tp) != (a_tot - a_gem - a_tp)
+}
+
 fn eval_cap_interval(before: HistoryRow, after: HistoryRow, pool: str) -> Option<CapInterval> {
     if before.rate_id != after.rate_id { return .None }
     if before.quality == "partial" || after.quality == "partial" { return .None }
@@ -122,7 +143,7 @@ fn eval_cap_interval(before: HistoryRow, after: HistoryRow, pool: str) -> Option
 
     let b_unp = if pool == "3p" { before.third_party_unpriced_raw } else { before.gemini_unpriced_raw }
     let a_unp = if pool == "3p" { after.third_party_unpriced_raw } else { after.gemini_unpriced_raw }
-    if unpriced_changed(b_unp, a_unp) { return .None }
+    if unpriced_changed(b_unp, a_unp) || unknown_unpriced_changed(before, after) { return .None }
 
     .Some(CapInterval {
         short_x1e8: b_5h - a_5h,
@@ -305,4 +326,11 @@ test "build_cap_history_csv skips off-device drops, respects rate/partial bounda
     // Genuine 50% nerf ($15/5h, $60/wk) is NOT filtered out.
     assert !is_off_device(CapInterval { short_x1e8: 10000000, week_x1e8: 2500000, delta_x10000: 15000 }, "gemini")
     assert parse_local_ts_sec("2026-12-29 22:11").is_some()
+
+    // An unknown-pool unpriced call (lifetime_unpriced increases while gemini/3p unpriced stay 0)
+    // must guard BOTH gemini and 3p cap intervals.
+    let u1 = "2026-12-28 11:00:00,1.6.5,0.90000000,0.50000000,r5,rw,0.90000000,0.85000000,t5,tw,1,1,1,1,90,1,1,1,100.0000,90.0000,10.0000,1,1,1,1,1,1,1,,,rid1,complete,manual,,,,,,,0,0,0\n"
+    let u2 = "2026-12-28 11:10:00,1.6.5,0.85000000,0.48750000,r5,rw,0.80000000,0.80000000,t5,tw,2,2,2,2,90,2,2,2,101.7220,91.5000,10.2220,2,2,2,2,2,2,2,,,rid1,complete,manual,,,,,,,1,0,0\n"
+    let urows = parse_history_table(std.bytes.of_str("${hdr}${u1}${u2}").view_of())
+    assert build_cap_history_csv(urows.view_of()).count == 0
 }

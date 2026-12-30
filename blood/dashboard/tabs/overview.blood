@@ -10,7 +10,7 @@ fn overview(ins: AgyInsightsBundle, daily: DailySummary) -> str {
     let since = if ins.anchor_weeks.len() > 0 { day_label(ins.anchor_weeks[0].start_day) } else { "—" }
     let html = "<div class='hero'>${planet()}<div class='kicker'>Lifetime tokens</div><div class='total'>${fmt_compact_u64(life.total_tokens)}</div><small>Since ${since} · ${ins.active_days} days active</small>"
     let tasks = shown(fmt_count_ui(life.tasks), ins.has_scan)
-    html.push(trio(stat(fmt_money_ui(life.cost_x10000), "API value"), stat(tasks, "Tasks"), stat(fmt_count_ui(life.calls), "Calls")))
+    html.push(trio(stat(money_html(life.cost_x10000), "API value"), stat(tasks, "Tasks"), stat(fmt_count_ui(life.calls), "Calls")))
     html.push("</div>")
     if !ins.has_scan { html.push("<div class='band'>Saved history · Est.</div>") }
     let mix = token_donut(life)
@@ -35,17 +35,17 @@ fn overview(ins: AgyInsightsBundle, daily: DailySummary) -> str {
     if c.valid {
         let pts = if c.diff_abs_x10 == 0 { "" } else if c.diff_neg { "−" } else { "+" }
         let delta = if c.delta_usd_x10000 == 0 { "" } else if c.saved_more { "−" } else { "+" }
-        let cost = shown("${delta}${fmt_money_ui(c.delta_usd_x10000)}", !c.has_unpriced)
+        let cost = shown("${delta}${money_html(c.delta_usd_x10000)}", !c.has_unpriced)
         let content = "<div class='two'>${pair("Hit rate", fmt_pct_x10(c.baseline_x10), fmt_pct_x10(c.hit_x10), c.baseline_x10, c.hit_x10)}${stat(cost, "${pts}${fmt_x10_plain(c.diff_abs_x10)} pts · vs avg")}</div>"
         html.push(card(Card { title: "Cache", icon: "bolt", badge: "All → Today" }, content))
     }
     let summary = "<div class='quad'>"
     summary.push(tile("Me", shown(fmt_x10_plain(ins.task_insights.tasks_per_active_day_x10), ins.has_scan), "Tasks / active day"))
-    summary.push(tile("Plan", shown(fmt_money_ui(life.avg_cost_task_x10000), life.tasks > 0), "API value / task"))
+    summary.push(tile("Plan", shown(money_html(life.avg_cost_task_x10000), life.tasks > 0), "API value / task"))
     summary.push(tile("Agy CLI", speed(ins.overall_tps_p50_x10), "tok/s · median"))
     summary.push(tile("Google", fmt_pct_x10(pct_x10_ratio(daily.gemini_cost_x10000, daily.cost_x10000)), "Gemini · API share"))
     summary.push("</div>")
-    summary.push(bar("Gemini · ${fmt_money_ui(daily.gemini_cost_x10000)}", "3P · ${fmt_money_ui(daily.third_party_cost_x10000)}", pct_x10_ratio(daily.gemini_cost_x10000, daily.cost_x10000), "violet"))
+    summary.push(bar("Gemini · ${money_html(daily.gemini_cost_x10000)}", "3P · ${money_html(daily.third_party_cost_x10000)}", pct_x10_ratio(daily.gemini_cost_x10000, daily.cost_x10000), "violet"))
     html.push(card(Card { title: "At a glance", icon: "spark", badge: "All" }, summary))
     html
 }

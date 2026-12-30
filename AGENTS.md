@@ -21,11 +21,11 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 
 ## Architecture (Native Blood)
 
-`blood/` contains `package.blood` plus **51 source files across 10 batches**:
+`blood/` contains `package.blood` plus **52 source files across 10 batches**:
 
 1. **`core/` (`.Early`, 3 files)** — `format.blood` (adaptive money, compact tokens/counts, percentages, durations, hours, fractions), `math.blood` (exact fixed-point arithmetic & rounding), `time.blood` (local/IST dates, day windows, week boundaries).
 2. **`csv/` (`.Early`, 2 files)** — `reader.blood` (the single RFC-4180 CSV parser and exact scaled-integer parsers), `tables.blood` (typed row structs & parsers for `history.csv`, `daily_history.csv`, `cap_history.csv`).
-3. **`privacy/` (`.Early`, 4 files)** — `blocked_terms.blood` (payment, secret, session, and PII blocker), `allowlist.blood` (42 / 15 / 8 public CSV column allowlists), `sanitize_csv.blood`, `sanitize_findings.blood` (strict fail-closed sanitizers; strips current quota lines, banned cache phrases, and everything from `<!-- end quick status -->` downward).
+3. **`privacy/` (`.Early`, 5 files)** — `blocked_terms.blood` (payment, secret, session, and PII blocker), `allowlist.blood` (42 / 15 / 8 public CSV column allowlists & canonical headers), `sanitize_csv.blood`, `sanitize_findings.blood`, `sanitize_html.blood` (strict fail-closed CSV/FINDINGS/HTML guards; strips current quota lines, banned cache phrases, and everything from `<!-- end quick status -->` downward, and blocks any leaked or banned token in `index.html`).
 4. **`scan/` (`.Early`, 5 files)** — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, `models.blood` (read-only SQLite + protobuf metadata scanner, 31 verified model enum IDs / 29 variants with reasoning effort, exact micro-USD token pricing, 512B tool tail slice).
 5. **`live/` (`.Early`, 3 files)** — `probe.blood` (`agy usage --json` + `agy --version` runner), `json.blood` (hand-written JSON extractor), `quota.blood` (`LiveQuota` / `QuotaSnapshot` with 8-decimal `x1e8` fractions).
 6. **`analyze/` (`.Early`, 4 files)** — `types.blood`, `summaries.blood`, `trends.blood`, `chart_windows.blood` (exact integer summaries and rolling period bridges over parsed CSV tables).

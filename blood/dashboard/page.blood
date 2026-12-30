@@ -144,6 +144,32 @@ test "Five tabs, live variant defaults and public dashboard boundaries" {
     let html = render_insights_dashboard(s, d, ins)
     assert !html.contains("<script") && !html.contains("<table") && !html.contains("<details")
     assert !html.contains("Quota left") && !html.contains("Cache saved") && !html.contains("vs 0%")
+    assert validate_public_html_strict(html).ok
+    assert money_html(4) == "&lt;$0.001" && hours_html(0) == "&lt;1h"
+    // Every CSS custom property referenced via var(--...) must be defined in <style> (except inline --lag).
+    let s0 = (try html.find("<style>")).ok() ?? 0
+    let s1 = (try html.find("</style>")).ok() ?? 0
+    assert s1 > s0
+    let style_block = html[s0..s1].clone()
+    assert style_block.contains("--teal:")
+    let scan_pos: u64 = 0
+    while scan_pos < html.len() {
+        let vpos = (try html.find_from("var(--", scan_pos)).ok() ?? std.u64.MAX
+        if vpos == std.u64.MAX { break }
+        let nstart = vpos + 4
+        let nend = nstart
+        while nend < html.len() {
+            let ch = html.byte(nend)
+            let is_name = (ch >= 97 && ch <= 122) || (ch >= 65 && ch <= 90) || (ch >= 48 && ch <= 57) || ch == 45 || ch == 95
+            if !is_name { break }
+            nend = nend + 1
+        }
+        let vname = html[nstart..nend].clone()
+        if vname != "--lag" {
+            assert style_block.contains("${vname}:")
+        }
+        scan_pos = nend
+    }
     assert html.contains("Lifetime tokens") && html.contains("60.0M")
     assert html.contains("@media (prefers-reduced-motion: no-preference){@keyframes")
     assert html.contains("class='satellite far'") && html.contains("class='satellite near'")
@@ -155,6 +181,9 @@ test "Five tabs, live variant defaults and public dashboard boundaries" {
     assert html.contains("Prior 7d") && html.contains("Speed breaker")
     assert html.contains("Memory cleanups") && !html.contains("Compactions")
     assert html.contains("Spike days") && !html.contains("Peak outliers")
+    ins.anomaly_days = [DayHeatCell { day: "2026-12-27", tokens: 1000000, cost_x10000: 10000, calls: 5, level: 4 }]
+    assert render_insights_dashboard(s, d, ins).contains("Spike day · Dec 27")
+    ins.anomaly_days = []
     assert html.contains("class='pair hot'") && html.contains("Speed · matched") && html.contains("Thinking · matched")
     assert html.contains("id='p4'") && !html.contains("id='p5'")
     assert pair("Cap", "$119", "$119", 1189000, 1191000).contains("<i>→</i>")

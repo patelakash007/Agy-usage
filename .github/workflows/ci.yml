@@ -38,4 +38,12 @@ jobs:
           "$HOME/.blood-host/blood" --version
 
       - name: Run unified checks
-        run: ./scripts/check.sh
+        run: ./scripts/check.sh --require-blood
+
+      - name: Verify native Blood build
+        run: |
+          set -euo pipefail
+          export BLOOD_CC="$(command -v clang)"
+          cd blood
+          blood build --dev -o "$RUNNER_TEMP/agy_usage_ci"
+          rm -f "$RUNNER_TEMP/agy_usage_ci"

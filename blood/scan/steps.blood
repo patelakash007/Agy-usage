@@ -29,7 +29,7 @@ fn pb_extract_tool_name(buf: [u8], start: u64, end: u64) -> str {
         let wt = k.val % 8
         if fnum == 2 && wt == 2 {
             let ln = pb_read_varint(buf, k.next, end)
-            if ln.ok && ln.next + ln.val <= end && ln.val > 0 && ln.val <= 64 {
+            if ln.ok && ln.val <= end - ln.next && ln.val > 0 && ln.val <= 64 {
                 return std.bytes.to_str(buf[ln.next..ln.next + ln.val]) ?? ""
             }
             return ""
@@ -128,16 +128,16 @@ fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) n
             let wt = k.val % 8
             if fnum == 1 && wt == 2 && t1_ms == 0 {
                 let ln = pb_read_varint(hview, k.next, hn)
-                if ln.ok && ln.next + ln.val <= hn {
+                if ln.ok && ln.val <= hn - ln.next {
                     t1_ms = pb_ts_ms(hview, ln.next, ln.next + ln.val)
                     i = ln.next + ln.val
                 } else { break }
             } else if fnum == 4 && wt == 2 {
                 let ln = pb_read_varint(hview, k.next, hn)
                 if ln.ok {
-                    let sub_end = if ln.next + ln.val <= hn { ln.next + ln.val } else { hn }
+                    let sub_end = if ln.val <= hn - ln.next { ln.next + ln.val } else { hn }
                     tname = pb_extract_tool_name(hview, ln.next, sub_end)
-                    if t1_ms > 0 || ln.next + ln.val > hn { break }
+                    if t1_ms > 0 || ln.val > hn - ln.next { break }
                     i = ln.next + ln.val
                 } else { break }
             } else {
@@ -180,23 +180,23 @@ fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) n
             let wt = k.val % 8
             if fnum == 1 && wt == 2 && t1_ms == 0 {
                 let ln = pb_read_varint(buf, k.next, n)
-                if ln.ok && ln.next + ln.val <= n { t1_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                if ln.ok && ln.val <= n - ln.next { t1_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
                 else { break }
             } else if fnum == 6 && wt == 2 {
                 let ln = pb_read_varint(buf, k.next, n)
-                if ln.ok && ln.next + ln.val <= n { t6_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                if ln.ok && ln.val <= n - ln.next { t6_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
                 else { break }
             } else if fnum == 7 && wt == 2 {
                 let ln = pb_read_varint(buf, k.next, n)
-                if ln.ok && ln.next + ln.val <= n { t7_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                if ln.ok && ln.val <= n - ln.next { t7_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
                 else { break }
             } else if fnum == 8 && wt == 2 {
                 let ln = pb_read_varint(buf, k.next, n)
-                if ln.ok && ln.next + ln.val <= n { t8_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
+                if ln.ok && ln.val <= n - ln.next { t8_ms = pb_ts_ms(buf, ln.next, ln.next + ln.val); i = ln.next + ln.val }
                 else { break }
             } else if fnum == 9 && wt == 2 {
                 let ln = pb_read_varint(buf, k.next, n)
-                if ln.ok && ln.next + ln.val <= n {
+                if ln.ok && ln.val <= n - ln.next {
                     usage = pb_parse_usage(buf, ln.next, ln.next + ln.val)
                     has_usage = true
                     i = ln.next + ln.val
@@ -208,7 +208,7 @@ fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) n
                 i = v.next
             } else if fnum == 12 && wt == 2 {
                 let ln = pb_read_varint(buf, k.next, n)
-                if ln.ok && ln.next + ln.val <= n {
+                if ln.ok && ln.val <= n - ln.next {
                     if ln.val > 0 && ln.val <= 64 {
                         run_str = std.bytes.to_str(buf[ln.next..ln.next + ln.val]) ?? ""
                     }

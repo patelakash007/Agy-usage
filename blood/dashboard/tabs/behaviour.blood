@@ -22,10 +22,10 @@ fn shift_card(r: BehaviorChangeRow, m: ModelStat) -> str {
     body.push(pair("Time / call", fmt_ms_long(r.wall_prior_ms), fmt_ms_long(r.wall_recent_ms), r.wall_prior_ms, r.wall_recent_ms))
     let tag = if a.tasks < 5 || b.tasks < 5 { " · Est." } else { "" }
     body.push(pair("Time / task${tag}", fmt_ms_long(a.duration_ms), fmt_ms_long(b.duration_ms), a.duration_ms, b.duration_ms))
-    body.push(pair("API value", shown(fmt_money_ui(r.prior_cost), p && m.unpriced == 0), shown(fmt_money_ui(r.recent_cost), q && m.unpriced == 0), r.prior_cost, r.recent_cost))
+    body.push(pair("API value", shown(money_html(r.prior_cost), p && m.unpriced == 0), shown(money_html(r.recent_cost), q && m.unpriced == 0), r.prior_cost, r.recent_cost))
     let ca = rounded_mean(a.cost_micro, a.tasks * 100)
     let cb = rounded_mean(b.cost_micro, b.tasks * 100)
-    body.push(pair("Cost / task${tag}", shown(fmt_money_ui(ca), a.tasks > 0 && m.unpriced == 0), shown(fmt_money_ui(cb), b.tasks > 0 && m.unpriced == 0), ca, cb))
+    body.push(pair("Cost / task${tag}", shown(money_html(ca), a.tasks > 0 && m.unpriced == 0), shown(money_html(cb), b.tasks > 0 && m.unpriced == 0), ca, cb))
     body.push("</div>")
     body.push(bar("Input size × IST band", "${r.matched_pct}% matched", r.matched_pct * 10, "teal"))
     card(Card { title: "Model shift", icon: "Behaviour", badge: "Prior 7d → Now 7d" }, body)
