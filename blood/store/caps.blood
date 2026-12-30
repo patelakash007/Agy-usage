@@ -194,9 +194,9 @@ fn collect_pool_caps(hrows: [HistoryRow], pool: str, mut out: Vec<CapPoint>) {
                     anchor = i
                 } else if combined.short_x1e8 >= 500000 && combined.week_x1e8 > 20000 && combined.delta_x10000 >= 500 {
                     let rid = if hrows[i].rate_id.len() > 0 { hrows[i].rate_id.clone() } else { "legacy" }
-                    let ratio = (combined.short_x1e8 * 100000 + combined.week_x1e8 / 2) / combined.week_x1e8
-                    let cap_5h = (combined.delta_x10000 * 100000000 + combined.short_x1e8 / 2) / combined.short_x1e8
-                    let cap_wk = (combined.delta_x10000 * 100000000 + combined.week_x1e8 / 2) / combined.week_x1e8
+                    let ratio = mul_div_u64(combined.short_x1e8, 100000, combined.week_x1e8)
+                    let cap_5h = mul_div_u64(combined.delta_x10000, 100000000, combined.short_x1e8)
+                    let cap_wk = mul_div_u64(combined.delta_x10000, 100000000, combined.week_x1e8)
                     out.push(CapPoint {
                         start: hrows[anchor].timestamp_local.clone(),
                         end: hrows[i].timestamp_local.clone(),

@@ -23,14 +23,27 @@ fn mul_div_u64(a: u64, b: u64, den: u64) -> u64 {
     } else if r <= std.u64.MAX / y {
         rounded_mean(r * y, den)
     } else {
-        // Scale down both operands by powers of 10 until r * y fits in u64.
-        let r2 = r
-        let d2 = den
-        while r2 > std.u64.MAX / y && d2 >= 10 {
-            r2 = (r2 + 5) / 10
-            d2 = (d2 + 5) / 10
+        // Exact bitwise long division of r*y so no significant digits are lost
+        // and intermediate products never overflow u64.
+        let bit: u64 = 1
+        while bit <= y / 2 { bit = bit * 2 }
+        let rem: u64 = 0
+        let whole: u64 = 0
+        while bit > 0 {
+            whole = whole * 2
+            if rem >= den - rem {
+                rem = rem - (den - rem)
+                whole = whole + 1
+            } else { rem = rem + rem }
+            if (y / bit) % 2 == 1 {
+                if rem >= den - r {
+                    rem = rem - (den - r)
+                    whole = whole + 1
+                } else { rem = rem + r }
+            }
+            bit = bit / 2
         }
-        if d2 == 0 { 0 } else { rounded_mean(r2 * y, d2) }
+        whole + rounded_mean(rem, den)
     }
     q * y + tail
 }
@@ -87,6 +100,7 @@ test "mul_div_u64 handles multi-year token totals without overflow" {
     assert mul_div_u64(1200000, 1240000000, 4510000) == 329933481
     // 100B tokens * $100,000 budget (10^9 x10000) would overflow naive u64 multiply (10^20 > 1.84e19)
     assert mul_div_u64(1000000000, 100000000000, 500000000) == 200000000000
+    assert mul_div_u64(12345678901, 9876543210, 20000000003) == 6096631555
     assert percentile_u64([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90) == 9
     assert median_u64([2, 3]) == 3
 }

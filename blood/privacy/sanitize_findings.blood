@@ -64,6 +64,11 @@ pub fn sanitize_public_findings_strict(text: str) -> ExportSanitizeResult {
     if !has_non_blank {
         return export_err("empty_quick_status", "No publishable lines remain before <!-- end quick status -->.")
     }
+    if is_blocked_public_span(out, 0, out.len()) || contains_ci(out, "cache saved")
+        || contains_ci(out, "vs 0%") || contains_ci(out, "before cache")
+        || contains_ci(out, "quota left") || contains_ci(out, "five-hour used") || contains_ci(out, "weekly used") {
+        return export_err("blocked_term", "Publishable summary still contains a blocked or banned phrase.")
+    }
     export_ok(out, 0, dropped_rows)
 }
 
