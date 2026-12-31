@@ -84,7 +84,7 @@ fn task_number(mut tasks: Map<str, u64>, chat_idx: str, run_id: str) -> u64 {
     next_id
 }
 
-fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) needs { std.sys.Clock } {
+fn parse_step_line(line: str, mut data: AgyScanData, mut tasks: Map<str, u64>) {
     // Format: S|<chat_idx>|<step_type>|<status>|<has_err>|<hex_or_head:tail>
     if !line.starts_with("S|") { return }
     let p1 = (try line.find_from("|", 2)).ok() ?? std.u64.MAX

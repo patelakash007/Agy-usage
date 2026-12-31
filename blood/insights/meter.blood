@@ -1,6 +1,6 @@
 namespace agy_usage
 
-fn slice_meter_window(calls: [AgyCallSample], pool: str, start_sec: u64, end_sec: u64, complete: bool) -> MeterCycle needs { std.sys.Clock } {
+fn slice_meter_window(calls: [AgyCallSample], pool: str, start_sec: u64, end_sec: u64, complete: bool) -> MeterCycle {
     let task_set = std.Set.new<u64>()
     let n_calls: u64 = 0
     let fresh: u64 = 0
@@ -52,7 +52,7 @@ fn empty_meter_cycle(pool: str) -> MeterCycle {
     }
 }
 
-fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now_sec: u64) -> MeterWeekPair needs { std.sys.Clock } {
+fn build_meter_weeks(hrows: [HistoryRow], calls: [AgyCallSample], pool: str, now_sec: u64) -> MeterWeekPair {
     // Collect distinct weekly reset timestamps (deduplicated within 3600s jitter).
     let resets = Vec.new<u64>()
     let i: u64 = 0

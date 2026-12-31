@@ -51,9 +51,8 @@ pub fn pb_read_varint(buf: [u8], pos: u64, end: u64) -> PbVarint {
             mult = mult * 2
             s = s + 1
         }
-        if shift < 63 || low <= 1 {
-            val = val + low * mult
-        }
+        if shift == 63 && low > 1 { return PbVarint { val: 0, next: end, ok: false } }
+        val = val + low * mult
         if b < 128 {
             return PbVarint { val, next: i, ok: true }
         }
@@ -67,12 +66,12 @@ fn pb_skip_field(buf: [u8], wt: u64, pos: u64, end: u64) -> u64 {
         let v = pb_read_varint(buf, pos, end)
         if v.ok { v.next } else { end }
     } else if wt == 1 {
-        if pos + 8 <= end { pos + 8 } else { end }
+        if pos <= end && end - pos >= 8 { pos + 8 } else { end }
     } else if wt == 2 {
         let ln = pb_read_varint(buf, pos, end)
         if ln.ok && ln.val <= end - ln.next { ln.next + ln.val } else { end }
     } else if wt == 5 {
-        if pos + 4 <= end { pos + 4 } else { end }
+        if pos <= end && end - pos >= 4 { pos + 4 } else { end }
     } else {
         end
     }
@@ -172,4 +171,12 @@ test "agy protobuf decoder extracts exact tokens, thinking split, and timestamps
     assert u.thinking == 73
     assert u.visible == 87
     assert u.split_known
+}
+
+test "protobuf rejects overflowing lengths and varints" {
+    let huge: Vec<u8> = [255,255,255,255,255,255,255,255,255,1]
+    let too_large: Vec<u8> = [255,255,255,255,255,255,255,255,255,2]
+    assert pb_read_varint(huge.view_of(), 0, huge.len()).val == std.u64.MAX
+    assert !pb_read_varint(too_large.view_of(), 0, too_large.len()).ok
+    assert pb_skip_field(huge.view_of(), 2, 0, huge.len()) == huge.len()
 }

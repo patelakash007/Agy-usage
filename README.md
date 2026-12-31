@@ -64,11 +64,13 @@ The **Practically unlimited** estimate checks whether a pool's weekly cap can co
 
 ---
 
+Database scans isolate each conversation and wait briefly for busy databases. Dates stay in IST even when the host timezone differs. A partial scan keeps saved totals and can raise daily counts from readable databases; cap estimates stay partial.
+
 ## Privacy by Design
 
 - **Never read:** Prompts, replies, tool arguments, and file contents are never extracted from `.db` files.
 - **Never published:** Local CSVs (`history.csv`, `daily_history.csv`, `cap_history.csv`, `plans.csv`), local `FINDINGS.md`, `archive/`, and `blood/agy_usage` are gitignored and blocked by `scripts/check.sh`.
-- **Fail-closed sanitizers:** Public CSV exports in `examples/` enforce strict column allowlists (`42` / `15` / `8` columns), drop rows containing blocked payment, secret, or PII terms, and abort publishing if no valid rows remain, any row/quote is malformed, or canonical columns are missing. `examples/FINDINGS.md` strips current quota lines, blocked lines, and personal notes below `<!-- end quick status -->`, aborting if the marker is missing or no publishable lines remain. `index.html` is validated fail-closed for blocked terms and banned HTML/UI tokens before staging. *(Note: `index.html` and `examples/FINDINGS.md` never show current remaining-quota balances, while `examples/history.csv` intentionally retains historical quota fractions for reproducible `cap_history.csv` checks and recovery.)*
+- **Fail-closed sanitizers:** Public CSV exports in `examples/` enforce strict column allowlists (`42` / `15` / `8` columns). Publishing aborts if any retained field contains blocked payment, secret, or PII terms, no valid rows remain, any row/quote is malformed, or canonical columns are missing. `examples/FINDINGS.md` strips current quota lines, blocked lines, and personal notes below `<!-- end quick status -->`, aborting if the marker is missing or no publishable lines remain. `index.html` is validated fail-closed for blocked terms and banned HTML/UI tokens before staging. *(Note: `index.html` and `examples/FINDINGS.md` never show current remaining-quota balances, while `examples/history.csv` intentionally retains historical quota fractions for reproducible `cap_history.csv` checks and recovery.)*
 
 ---
 

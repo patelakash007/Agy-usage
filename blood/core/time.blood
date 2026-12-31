@@ -72,9 +72,14 @@ fn days_between(start_day: str, end_day: str) -> u64 {
 // Meter-aligned weekly comparisons (by weekly reset timestamp)
 // ---------------------------------------------------------------------------
 
-fn fmt_epoch_short(ts_sec: u64) -> str needs { std.sys.Clock } {
+// Keep dates, traffic bands, and quota windows in IST regardless of host TZ.
+fn ist_datetime(t: std.time.Timestamp) -> std.time.DateTime {
+    std.time.utc(std.time.Timestamp { ns: t.ns + 19800000000000 })
+}
+
+fn fmt_epoch_short(ts_sec: u64) -> str {
     let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
-    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    let dt = ist_datetime(t)
     std.time.format_civil(dt, "%b %d %H:%M")
 }
 
@@ -84,9 +89,9 @@ struct LocalDayTime {
     weekday: u64
 }
 
-fn local_day_hour_wday(ts_sec: u64) -> LocalDayTime needs { std.sys.Clock } {
+fn local_day_hour_wday(ts_sec: u64) -> LocalDayTime {
     let t = std.time.Timestamp { ns: ts_sec.to_i64() * 1000000000 }
-    let dt = (try std.time.local(t)).ok() ?? std.time.utc(t)
+    let dt = ist_datetime(t)
     let day = std.time.format_date(dt.date)
     let hour = dt.time.hour.to_u64()
     let weekday: u64 = match std.time.weekday(dt.date) {
@@ -99,4 +104,11 @@ fn local_day_hour_wday(ts_sec: u64) -> LocalDayTime needs { std.sys.Clock } {
         .Sun => 6,
     }
     LocalDayTime { day, hour, weekday }
+}
+
+test "IST calendar helpers do not depend on the host timezone" {
+    let epoch = local_day_hour_wday(0)
+    assert epoch.day == "1970-01-01" && epoch.hour == 5
+    assert local_day_hour_wday(66600).day == "1970-01-02"
+    assert local_day_hour_wday(66599).day == "1970-01-01"
 }

@@ -4,27 +4,10 @@ namespace agy_usage
 // Small system & file helpers
 // ---------------------------------------------------------------------------
 
-fn current_timestamp_local() -> str needs { std.sys.Env, std.sys.Process } {
+fn current_timestamp_local() -> str needs { std.sys.Env, std.sys.Clock } {
     let env_now: str = (try std.os.env("AGY_NOW")).ok() ?? ""
-    if env_now.trim().len() > 0 {
-        return env_now.trim()
-    }
-    let argv: Vec<str> = ["date", "+%Y-%m-%d %H:%M:%S"]
-    let command = std.sys.argv_command(argv)
-    command.stdout = .Capture
-    command.stderr = .Null
-    command.timeout_ns = 5000000000
-    let out: Option<std.sys.Output> = try std.sys.Process.run_status(command)
-    match out {
-        .Some(res) => {
-            if exit_code_u64(res.status) == 0 && res.stdout.trim().len() > 0 {
-                res.stdout.trim()
-            } else {
-                "unknown"
-            }
-        }
-        .None => "unknown",
-    }
+    if env_now.trim().len() > 0 { return env_now.trim() }
+    std.time.format_civil(ist_datetime(std.sys.Clock.wall()), "%Y-%m-%d %H:%M:%S")
 }
 
 fn fail_with(msg: str) needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {

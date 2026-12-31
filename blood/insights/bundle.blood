@@ -11,7 +11,7 @@ pub fn build_agy_insights(
     crows: [CapRow],
     now_sec: u64,
     today_str: str,
-) -> AgyInsightsBundle needs { std.sys.Clock } {
+) -> AgyInsightsBundle {
     let calls = scan.calls.view_of()
     let tools = scan.tools.view_of()
 

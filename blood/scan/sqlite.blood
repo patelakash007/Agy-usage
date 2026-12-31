@@ -86,26 +86,32 @@ pub fn scan_agy_conversations() -> AgyScanData needs { std.sys.Clock, std.sys.En
     }
     db_paths.sort()
 
-    // Stream in batches of 50 DBs so each sqlite3 stdin payload stays small and fast.
+    // Open each database in its own process. A locked/corrupt DB cannot poison
+    // the next ATTACH or contribute partially streamed rows to the totals.
     let tasks = Map.new<str, u64>()
-    let batch_size: u64 = 50
     let idx: u64 = 0
     let all_ok = true
     while idx < db_paths.len() {
-        let sql = ".mode list\n.separator |\nPRAGMA busy_timeout = 3000;\n"
-        let end = if idx + batch_size < db_paths.len() { idx + batch_size } else { db_paths.len() }
-        let j = idx
-        while j < end {
-            let esc = sqlite_uri_escape(db_paths[j])
-            sql.push("ATTACH DATABASE 'file:${esc}?mode=ro' AS d;\n")
-            sql.push("SELECT 'S',${j},step_type,status,CASE WHEN error_details IS NOT NULL THEN 1 ELSE 0 END,CASE WHEN step_type=132 THEN hex(substr(metadata,1,160))||':'||hex(substr(metadata,max(1,length(metadata)-512))) ELSE hex(metadata) END FROM d.steps WHERE step_type IN (14,15,23,132) AND metadata IS NOT NULL ORDER BY idx;\n")
-            sql.push("DETACH DATABASE d;\n")
-            j = j + 1
-        }
-        if !stream_sqlite_scan(sql, mut data, mut tasks) {
+        let esc = sqlite_uri_escape(db_paths[idx])
+        let sql = ".bail on\n.mode list\n.separator |\nPRAGMA busy_timeout = 3000;\nATTACH DATABASE 'file:${esc}?mode=ro' AS d;\nSELECT 'S',${idx},step_type,status,CASE WHEN error_details IS NOT NULL THEN 1 ELSE 0 END,CASE WHEN step_type=132 THEN hex(substr(metadata,1,160))||':'||hex(substr(metadata,max(1,length(metadata)-512))) ELSE hex(metadata) END FROM d.steps WHERE step_type IN (14,15,23,132) AND metadata IS NOT NULL ORDER BY idx;\n"
+        let db_data = empty_agy_scan()
+        if stream_sqlite_scan(sql, mut db_data, mut tasks) {
+            data.compactions = data.compactions + db_data.compactions
+            data.user_prompts = data.user_prompts + db_data.user_prompts
+            let i: u64 = 0
+            while i < db_data.calls.len() {
+                data.calls.push(db_data.calls[i].clone())
+                i = i + 1
+            }
+            i = 0
+            while i < db_data.tools.len() {
+                data.tools.push(db_data.tools[i].clone())
+                i = i + 1
+            }
+        } else {
             all_ok = false
         }
-        idx = end
+        idx = idx + 1
     }
     data.ok = all_ok
     data

@@ -23,10 +23,10 @@ Before editing any dashboard UI or tab layout, also read `DESIGN.md`.
 
 `blood/` contains `package.blood` plus **52 source files across 10 batches**:
 
-1. **`core/` (`.Early`, 3 files)** — `format.blood` (adaptive money, compact tokens/counts, percentages, durations, hours, fractions), `math.blood` (exact fixed-point arithmetic & rounding), `time.blood` (local/IST dates, day windows, week boundaries).
+1. **`core/` (`.Early`, 3 files)** — `format.blood` (adaptive money, compact tokens/counts, percentages, durations, hours, fractions), `math.blood` (exact fixed-point arithmetic & rounding), `time.blood` (host-independent IST dates, day windows, week boundaries).
 2. **`csv/` (`.Early`, 2 files)** — `reader.blood` (the single RFC-4180 CSV parser and exact scaled-integer parsers), `tables.blood` (typed row structs & parsers for `history.csv`, `daily_history.csv`, `cap_history.csv`).
 3. **`privacy/` (`.Early`, 5 files)** — `blocked_terms.blood` (payment, secret, session, and PII blocker), `allowlist.blood` (42 / 15 / 8 public CSV column allowlists & canonical headers), `sanitize_csv.blood`, `sanitize_findings.blood`, `sanitize_html.blood` (strict fail-closed CSV/FINDINGS/HTML guards; strips current quota lines, banned cache phrases, and everything from `<!-- end quick status -->` downward, and blocks any leaked or banned token in `index.html`).
-4. **`scan/` (`.Early`, 5 files)** — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, `models.blood` (read-only SQLite + protobuf metadata scanner, 31 verified model enum IDs / 29 variants with reasoning effort, exact micro-USD token pricing, 512B tool tail slice).
+4. **`scan/` (`.Early`, 5 files)** — `types.blood`, `protobuf.blood`, `steps.blood`, `sqlite.blood`, `models.blood` (per-database read-only SQLite processes with busy timeout and isolated failures; protobuf metadata scanner, 31 verified model enum IDs / 29 variants with reasoning effort, exact micro-USD token pricing, 512B tool tail slice).
 5. **`live/` (`.Early`, 3 files)** — `probe.blood` (`agy usage --json` + `agy --version` runner), `json.blood` (hand-written JSON extractor), `quota.blood` (`LiveQuota` / `QuotaSnapshot` with 8-decimal `x1e8` fractions).
 6. **`analyze/` (`.Early`, 4 files)** — `types.blood`, `summaries.blood`, `trends.blood`, `chart_windows.blood` (exact integer summaries and rolling period bridges over parsed CSV tables).
 7. **`insights/` (`.Early`, 14 files)** — `types.blood`, `slices.blood`, `models.blood`, `meter.blood`, `behavior.blood`, `rhythm.blood`, `capacity.blood`, `comparison.blood` (per-variant task windows, observed cache TTL, and weekly-only Practically Unlimited fit), `tools.blood`, `weeks.blood`, `tasks.blood`, `coverage.blood`, `discoveries.blood` (exact per-call cache vs. lifetime average, cache-after-breaks, limit-change comparisons, refills), and `bundle.blood`.
@@ -100,6 +100,7 @@ blood build --release --target android-arm64 -o agy_usage
 cd ..
 
 ./scripts/check.sh   # shell, forbidden files, privacy terms, CSV schemas, zero-JS HTML, Blood checks
+python3 scripts/test-scan.py blood/agy_usage  # isolated synthetic DB regression; CI runs this too
 ```
 
 CI (`.github/workflows/ci.yml`) installs the verified Blood compiler and runs `./scripts/check.sh` on every push to `main` and every pull request. Local pre-commit checks can be enabled with `git config core.hooksPath .githooks`.

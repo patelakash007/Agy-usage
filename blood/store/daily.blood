@@ -111,6 +111,16 @@ pub fn merge_scan_into_daily_csv(existing_rows: Vec<DailyRow>, scan: AgyScanData
                 if ov.calls > sv.calls || ov.total_tokens > sv.total {
                     use_old = true
                 }
+                // A partial scan may only raise saved totals, never revise any
+                // token or spend component downward from a missing database.
+                if !scan.ok && (ov.fresh_in > sv.fresh_in || ov.cache_read > sv.cache_read
+                    || ov.out > sv.out || ov.thinking > sv.thinking || ov.visible > sv.visible
+                    || ov.cost_x10000 > micro_to_x10000(sv.cost_micro)
+                    || ov.gemini_cost_x10000 > micro_to_x10000(sv.gem_micro)
+                    || ov.third_party_cost_x10000 > micro_to_x10000(sv.tp_micro)
+                    || ov.cache_saved_x10000 > micro_to_x10000(sv.saved_micro)) {
+                    use_old = true
+                }
             }
         }
         if use_old {

@@ -44,6 +44,10 @@ jobs:
         run: |
           set -euo pipefail
           export BLOOD_CC="$(command -v clang)"
-          cd blood
-          blood build --dev -o "$RUNNER_TEMP/agy_usage_ci"
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq sqlite3 >/dev/null
+          fi
+          (cd blood && blood build --dev -o "$RUNNER_TEMP/agy_usage_ci")
+          python3 scripts/test-scan.py "$RUNNER_TEMP/agy_usage_ci"
           rm -f "$RUNNER_TEMP/agy_usage_ci"

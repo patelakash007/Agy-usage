@@ -138,8 +138,8 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
     }
 
     let kept_count = proj_cols.len()
-    if kept_count == 0 {
-        return export_err("invalid_header", "CSV header contains no allowlisted columns for the requested schema.")
+    if kept_count < 2 {
+        return export_err("invalid_header", "CSV header must contain at least two allowlisted columns for the requested schema.")
     }
     let dropped_columns = h_starts.len() - kept_count
 
@@ -218,7 +218,7 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
                     }
                     if canonical_identity && field_count == kept_count {
                         if is_blocked_public_span(text, row_start, row_end) {
-                            dropped_rows = dropped_rows + 1
+                            return export_err("blocked_term", "CSV data contains a blocked payment, secret, or PII term.")
                         } else {
                             out.push(text[row_start..row_end].clone())
                             out.push("\n")
@@ -237,7 +237,7 @@ pub fn sanitize_public_csv_strict(kind: str, text: str) -> ExportSanitizeResult 
                             p = p + 1
                         }
                         if blocked {
-                            dropped_rows = dropped_rows + 1
+                            return export_err("blocked_term", "CSV data contains a blocked payment, secret, or PII term.")
                         } else {
                             let c: u64 = 0
                             while c < kept_count {
@@ -332,10 +332,10 @@ test "csv projector strips unknown private columns, handles quoted commas, and m
     // Quoted commas inside allowlisted columns are preserved.
     let h_raw = "timestamp_local,billing_note,gemini_models\n2026-12-27 10:00:00,private,\"Gemini 4 Neon, Gemini 4 Carbon\"\n2026-12-27 11:00:00,private,\"Paid-Inr 500\""
     let h_res = sanitize_public_csv_strict("history", h_raw)
-    assert h_res.ok
-    assert h_res.dropped_columns == 1
-    assert h_res.dropped_rows == 1
-    assert h_res.content == "timestamp_local,gemini_models\n2026-12-27 10:00:00,\"Gemini 4 Neon, Gemini 4 Carbon\"\n"
+    assert !h_res.ok && h_res.error_code == "blocked_term"
+    let clean = sanitize_public_csv_strict("history", "timestamp_local,gemini_models\n2026-12-27 10:00:00,\"Gemini 4 Neon, Gemini 4 Carbon\"\n")
+    assert clean.ok
+    assert clean.content == "timestamp_local,gemini_models\n2026-12-27 10:00:00,\"Gemini 4 Neon, Gemini 4 Carbon\"\n"
 }
 
 test "sanitize_public_csv_strict returns structured error codes on invalid inputs" {
@@ -365,9 +365,15 @@ test "sanitize_public_csv_strict returns structured error codes on invalid input
 
     let all_blocked = sanitize_public_csv_strict("history", "timestamp_local,gemini_models\n2026-12-27 10:00:00,\"Paid-Inr 500\"\n")
     assert !all_blocked.ok
-    assert all_blocked.error_code == "no_rows"
+    assert all_blocked.error_code == "blocked_term"
 
     let bad_cols = sanitize_public_csv_strict("daily", "day,calls\n2026-12-27\n")
     assert !bad_cols.ok
     assert bad_cols.error_code == "invalid_row"
+}
+
+test "CSV publication rejects one-column schemas and blocked canonical rows" {
+    assert !sanitize_public_csv_strict("daily", "day\n2026-12-27\n").ok
+    let res = sanitize_public_csv_strict("history", "timestamp_local,gemini_models\n2026-12-27,Paid-Inr 500\n")
+    assert !res.ok && res.error_code == "blocked_term"
 }

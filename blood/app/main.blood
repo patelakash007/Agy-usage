@@ -17,7 +17,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
         (now_wall.ns / 1000000000).to_u64()
     }
     let today_str = if ts.len() >= 10 { ts[0..10].clone() } else {
-        let dt = (try std.time.local(now_wall)).ok() ?? std.time.utc(now_wall)
+        let dt = ist_datetime(now_wall)
         std.time.format_date(dt.date)
     }
 
@@ -47,7 +47,7 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     // 2. Scan local Antigravity conversation DBs (metadata only, read-only)
     let scan = scan_agy_conversations()
     let ddata_final = ddata.clone()
-    if scan.ok && scan.calls.len() > 0 {
+    if scan.calls.len() > 0 {
         let merged_daily = merge_scan_into_daily_csv(drows_initial, scan, ts, today_str)
         let merged_bytes = std.bytes.of_str(merged_daily)
         let merged_rows = parse_daily_table(merged_bytes.view_of())
@@ -283,7 +283,10 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let snap_msg = if live_ok { if appended { "live (saved new snapshot)" } else { "live (unchanged)" } } else { "offline (used saved CSV)" }
     std.sys.Stdio.write_out("Agy Publish\n")?
     std.sys.Stdio.write_out("  Quota   : ${snap_msg}\n")?
-    if scan.ok {
+    if !scan.ok && scan.db_count > 0 {
+        std.sys.Stdio.write_err_bytes("Warning: some conversation databases were unavailable; retained saved totals and merged readable metadata. Cap estimates remain partial.\n")?
+    }
+    if scan.db_count > 0 {
         std.sys.Stdio.write_out("  DB Scan : ${fmt_commas(scan.db_count)} .db -> ${fmt_commas(scan.calls.len())} calls, ${fmt_commas(scan.tools.len())} tools (metadata only)\n")?
     }
     std.sys.Stdio.write_out("  Lifetime: ${fmt_commas(ds.calls_sum)} calls | ${fmt_compact_u64(ds.total_tokens)} tokens | ${fmt_dollars_x10000(ds.cost_x10000)}\n")?
