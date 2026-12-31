@@ -28,7 +28,7 @@ Each run rebuilds `blood/agy_usage` automatically when Blood sources change, the
 2. **Merges daily totals.** Updates `daily_history.csv` while keeping any older higher counts intact so pruning old chats never erases history.
 3. **Probes live quota.** Calls `agy usage --json` and appends a deduplicated reading (8-decimal quota fractions, 4-decimal USD, unpriced counts) to `history.csv`. Falls back cleanly to saved CSVs when offline.
 4. **Measures plan limits.** Rebuilds `cap_history.csv` from compatible pairs in `history.csv` to estimate 5-hour and weekly API-equivalent limits for both pools—automatically skipping resets, price-schedule changes, partial scans, unpriced-model changes, and off-device/Cloud Remote Agent drops.
-5. **Refreshes `FINDINGS.md`.** Updates the quick-status header (compact tokens like `1.22B` and live median limits) while keeping everything below `<!-- end quick status -->` untouched.
+5. **Refreshes `FINDINGS.md`.** Updates the quick-status header (compact tokens like `1.22B` and live median limits) while keeping everything below `<!-- end quick status -->` untouched. If an existing notes file cannot be read, publishing stops before changing saved files.
 6. **Renders `index.html`.** Generates a zero-JS, mobile-first HTML/CSS/SVG dashboard with exact fixed-point integer math and a light/dark mode toggle.
 7. **Sanitizes & publishes.** Passes public files through strict column allowlists and a payment/secret/PII blocker (fail-closed), commits only the 5 public outputs (`index.html` + `examples/{history.csv,daily_history.csv,cap_history.csv,FINDINGS.md}`) on `main`, and pushes to GitHub Pages.
 

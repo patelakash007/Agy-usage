@@ -87,7 +87,39 @@ def main():
             lock.close()
         (dbs / "3-corrupt.db").unlink()
         run(3, False)
+
+        # An existing notes file must be readable before any saved file changes.
+        findings = repo / "FINDINGS.md"
+        saved_names = ("history.csv", "daily_history.csv", "cap_history.csv")
+        saved_before = {name: (repo / name).read_bytes() for name in saved_names}
+        staged_before = {path.name: path.read_bytes() for path in (stage / "examples").iterdir()}
+        index_before = (stage / "index.html").read_bytes()
+
+        def check_notes_failure(content, mode):
+            findings.write_bytes(content)
+            findings.chmod(mode)
+            try:
+                result = subprocess.run([binary, repo, stage], env=env, text=True,
+                                        capture_output=True, timeout=30)
+            finally:
+                findings.chmod(0o600)
+            assert result.returncode != 0, "Unreadable notes were accepted"
+            assert "Cannot read FINDINGS.md" in result.stderr
+            assert findings.read_bytes() == content, "Existing notes were replaced"
+            assert {name: (repo / name).read_bytes() for name in saved_names} == saved_before
+            assert {path.name: path.read_bytes() for path in (stage / "examples").iterdir()} == staged_before
+            assert (stage / "index.html").read_bytes() == index_before
+
+        check_notes_failure(b"Summary\n<!-- end quick status -->\nSynthetic notes\xff\n", 0o600)
+        if os.geteuid() != 0:
+            check_notes_failure(b"Summary\n<!-- end quick status -->\nSynthetic private notes\n", 0)
+
+        tail = "<!-- end quick status -->\nSynthetic private notes\n"
+        findings.write_text("Old summary\n" + tail)
+        run(3, False)
+        assert findings.read_text().endswith(tail), "Readable private notes were not preserved"
         print("Native scanner: locked/corrupt database isolation, URI escaping, recovery, and saved totals passed")
+        print("Notes: unreadable files abort without writes; readable private notes are preserved")
 
 
 if __name__ == "__main__":

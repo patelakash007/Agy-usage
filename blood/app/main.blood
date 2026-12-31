@@ -22,7 +22,12 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     }
 
     // 1. Read local CSVs and pre-validate FINDINGS.md privacy marker before writing anything
-    let existing_findings: str = (try std.sys.Fs.read_text("${root}/FINDINGS.md")).ok() ?? ""
+    let notes: Option<str> = try std.sys.Fs.read_text("${root}/FINDINGS.md")
+    if notes.is_none() && std.sys.Fs.exists("${root}/FINDINGS.md")? {
+        fail_with("Cannot read FINDINGS.md. Existing files are preserved.\n")?
+        return
+    }
+    let existing_findings = notes ?? ""
     if existing_findings.len() > 0 && !existing_findings.contains("<!-- end quick status -->") {
         fail_with("FINDINGS.md is missing '<!-- end quick status -->'; refusing to overwrite to protect private notes.\n")?
         return
