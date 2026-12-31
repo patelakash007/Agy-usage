@@ -118,8 +118,39 @@ def main():
         findings.write_text("Old summary\n" + tail)
         run(3, False)
         assert findings.read_text().endswith(tail), "Readable private notes were not preserved"
+
+        # Validate original saved bytes before merging, even when a scan is usable.
+        protected = (*saved_names, "FINDINGS.md")
+        baseline = {name: (repo / name).read_bytes() for name in protected}
+        public_before = {path.relative_to(stage): path.read_bytes()
+                         for path in stage.rglob("*") if path.is_file()}
+        for name in saved_names:
+            text = baseline[name].decode()
+            csv_header, body = text.split("\n", 1)
+            first = body.splitlines()[0]
+            cases = [
+                csv_header + '\n"' + first + "\n" + first + "\n",
+                csv_header + "\n" + first.rsplit(",", 1)[0] + "\n",
+                csv_header + "\n" + first + ",extra\n",
+                "wrong," + csv_header.split(",", 1)[1] + "\n" + body,
+            ]
+            if name == "daily_history.csv":
+                cases.append(header + '\n2026-12-20,stamp,"test,1,10,0,0,0,0,10,0,0,0,0,0\n'
+                             + "2026-12-21,stamp,test,9,9999,0,0,0,0,9999,0,0,0,0,0\n")
+            for damaged in cases:
+                (repo / name).write_text(damaged)
+                before = {item: (repo / item).read_bytes() for item in protected}
+                result = subprocess.run([binary, repo, stage], env=env, text=True,
+                                        capture_output=True, timeout=30)
+                assert result.returncode != 0, f"Malformed {name} was accepted"
+                assert "Invalid saved CSV" in result.stderr, result.stderr
+                assert {item: (repo / item).read_bytes() for item in protected} == before
+                assert {path.relative_to(stage): path.read_bytes()
+                        for path in stage.rglob("*") if path.is_file()} == public_before
+                (repo / name).write_bytes(baseline[name])
         print("Native scanner: locked/corrupt database isolation, URI escaping, recovery, and saved totals passed")
         print("Notes: unreadable files abort without writes; readable private notes are preserved")
+        print("Saved CSVs: malformed quotes, rows, and schemas abort without local or public writes")
 
 
 if __name__ == "__main__":

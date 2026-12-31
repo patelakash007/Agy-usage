@@ -26,6 +26,7 @@ Read this alongside `AGENTS.md` before designing, editing, or rebuilding the `Ag
   - The dashboard is **always modular** in native Blood: each tab lives in its own file under `blood/dashboard/tabs/`, shared SVG visuals in `blood/dashboard/charts/`, shared theme & smooth animations in `blood/dashboard/shell.blood`, and shared building blocks in `blood/dashboard/html.blood`.
   - Every number and visual refreshes automatically via `agy-publish` — nothing hardcoded or stale.
 - Partial database scans retain higher saved daily totals and keep cap verdicts marked `Est.`.
+- Malformed saved CSVs abort before merging or writing; keep the existing dashboard and saved history intact.
 
 ---
 

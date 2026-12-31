@@ -25,7 +25,7 @@ No flags, subcommands, or background daemons to manage.
 Each run rebuilds `blood/agy_usage` automatically when Blood sources change, then invokes it end-to-end:
 
 1. **Scans local chats (read-only metadata only).** Reads `~/.gemini/antigravity-cli/conversations/*.db` via SQLite + pure-Blood protobuf decoding to collect numeric metadata: model + reasoning effort, fresh input, cache read, visible output, hidden thinking, first-word latency, typing speed, total reply time, task run IDs, and fixed tool categories (including `MCP tools`). Never reads prompts, replies, or tool arguments.
-2. **Merges daily totals.** Updates `daily_history.csv` while keeping any older higher counts intact so pruning old chats never erases history.
+2. **Merges daily totals.** Checks saved CSV quoting, row widths, and column order before writing anything. Damaged CSVs abort without changing saved or public files. Updates `daily_history.csv` while keeping any older higher counts intact so pruning old chats never erases history.
 3. **Probes live quota.** Calls `agy usage --json` and appends a deduplicated reading (8-decimal quota fractions, 4-decimal USD, unpriced counts) to `history.csv`. Falls back cleanly to saved CSVs when offline.
 4. **Measures plan limits.** Rebuilds `cap_history.csv` from compatible pairs in `history.csv` to estimate 5-hour and weekly API-equivalent limits for both pools—automatically skipping resets, price-schedule changes, partial scans, unpriced-model changes, and off-device/Cloud Remote Agent drops.
 5. **Refreshes `FINDINGS.md`.** Updates the quick-status header (compact tokens like `1.22B` and live median limits) while keeping everything below `<!-- end quick status -->` untouched. If an existing notes file cannot be read, publishing stops before changing saved files.
@@ -97,6 +97,7 @@ blood/
 scripts/
   check.sh                   Full check suite (shell, privacy, CSVs, zero-JS HTML, Blood)
   golden.sh                  Byte-identical baseline comparison harness
+  test-scan.py               Native scanner, notes, and malformed saved-CSV regressions
 index.html                   Generated zero-JS GitHub Pages dashboard
 examples/                    Sanitized public CSVs & `FINDINGS.md`
 ```

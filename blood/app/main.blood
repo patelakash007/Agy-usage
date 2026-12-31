@@ -36,6 +36,13 @@ pub fn main() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, s
     let ddata = read_required_file(FileSpec { path: "${root}/daily_history.csv", label: "daily_history.csv" })?
     let cdata = read_required_file(FileSpec { path: "${root}/cap_history.csv", label: "cap_history.csv" })?
 
+    if !valid_saved_csv(hdata.view_of(), canonical_csv_header("history"))
+        || !valid_saved_csv(ddata.view_of(), canonical_csv_header("daily"))
+        || !valid_saved_csv(cdata.view_of(), canonical_csv_header("caps")) {
+        fail_with("Invalid saved CSV quoting, columns, or schema. Existing files are preserved.\n")?
+        return
+    }
+
     let hrows_initial = parse_history_table(hdata.view_of())
     let drows_initial = parse_daily_table(ddata.view_of())
     if (try std.time.parse_date(today_str)).is_err() {
